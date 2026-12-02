@@ -215,7 +215,7 @@ function RuleEditor({ file, rule }: { file: PFile; rule: CssRule }) {
             <input className="field h-8 w-[42%] font-mono text-[12px] max-md:text-[16px]" list={listId} value={d.prop} onChange={(e) => set(i, { prop: e.target.value })} placeholder={t('خاصية', 'property')} aria-label={t('خاصية CSS', 'CSS property')} />
             <span className="text-muted">:</span>
             <input className="field h-8 min-w-0 flex-1 font-mono text-[12px] max-md:text-[16px]" value={d.value} onChange={(e) => set(i, { value: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} placeholder={t('قيمة', 'value')} aria-label={`${t('قيمة', 'Value of')} ${d.prop || 'property'}`} />
-            {/colou?r|background|fill|stroke|border/i.test(d.prop) && (
+            {/^(colou?r|background(-color)?|fill|stroke|outline-color|caret-color|accent-color|text-decoration-color|border(-(top|right|bottom|left|block|inline))?-color)$/i.test(d.prop.trim()) && (
               <input type="color" className="h-7 w-7 shrink-0 cursor-pointer rounded border border-line bg-transparent p-0.5" value={toHex(d.value)} onChange={(e) => set(i, { value: e.target.value })} aria-label={`${t('اختيار لون', 'Pick a colour for')} ${d.prop}`} />
             )}
             <button className="icon-btn h-8 w-7 shrink-0 hover:text-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`${t('حذف', 'Remove')} ${d.prop}`}><Trash2 size={13} /></button>
