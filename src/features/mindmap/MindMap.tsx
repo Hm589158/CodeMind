@@ -155,6 +155,15 @@ export function MindMap({ onInspect }: MindMapProps) {
     requestAnimationFrame(() => initialView());
   }, [laid, fitKey, initialView]);
 
+  // a map that grows by many topics at once (code pasted, a file imported) is fitted again so nothing ends up off-screen
+  const lastCount = useRef(0);
+  useEffect(() => {
+    if (!laid) return;
+    const n = laid.list.length, before = lastCount.current;
+    lastCount.current = n;
+    if (before && n - before >= 6 && n > before * 1.5) requestAnimationFrame(() => fit());
+  }, [laid, fit]);
+
   // wheel: pan, ctrl/⌘ + wheel (and trackpad pinch): zoom
   useEffect(() => {
     const el = wrap.current; if (!el) return;
@@ -203,6 +212,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const pendingEdit = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
+  const [insertSignal, setInsertSignal] = useState(0);
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
   const phone = usePhone();
   const coarse = useCoarse();
@@ -279,8 +289,8 @@ export function MindMap({ onInspect }: MindMapProps) {
   const startEdit = (id: string, text?: string) => { const n = laid?.list.find((x) => x.ref === id); if (n) setEditing({ id, text: text ?? n.label }); };
   const addChildTopic = useCallback((parentRef: string) => {
     if (design) { const n = addChild(parentRef, 'note'); if (n) pendingEdit.current = n.id; }
-    else onInspect?.('details');
-  }, [design, onInspect]);
+    else setInsertSignal((x) => x + 1); // code maps: a box to type the new element in
+  }, [design]);
   const addSiblingTopic = useCallback((ref: string) => {
     if (!root || ref === root.id) return addChildTopic(ref);
     if (design) {
@@ -515,7 +525,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   return (
     <div
       ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={onContextMenu}
-      className={`mm-canvas relative h-full w-full overflow-hidden outline-none ${connectFrom ? 'cursor-crosshair' : 'cursor-grab'}`}
+      className={`mm-canvas @container relative h-full w-full overflow-hidden outline-none ${connectFrom ? 'cursor-crosshair' : 'cursor-grab'}`}
       aria-label={t('الخريطة الذهنية', 'Mind map')} role="application"
     >
       <div ref={world} className="mm-world absolute left-0 top-0" style={{ transformOrigin: '0 0' }}>
@@ -579,7 +589,7 @@ export function MindMap({ onInspect }: MindMapProps) {
           <NodeToolbar
             n={selNode} design={design} isRoot={selNode.depth === 0}
             onAddChild={() => addChildTopic(selNode.ref)} onAddSibling={() => addSiblingTopic(selNode.ref)} onEdit={() => startEdit(selNode.ref)}
-            onConnect={() => setConnectFrom(selNode.ref)} onInspect={onInspect}
+            onConnect={() => setConnectFrom(selNode.ref)} onInspect={onInspect} insertSignal={insertSignal}
             compact={phone} onMore={() => setMenu({ ref: selNode.ref, x: 0, y: 0 })}
           />
         )}

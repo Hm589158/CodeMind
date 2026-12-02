@@ -3,6 +3,8 @@ import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spli
 import { useApp } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { addChild, deleteNodes } from '../../state/actions';
+import { nodeFromLabel } from '../../core/formats';
+import { langFromFilename } from '../../core/languages';
 import { KIND_NAME, KindIcon, PALETTE } from '../../shared/kinds';
 import type { Kind, UIProps } from '../../core/types';
 import { BRANCH_COLORS } from './theme';
@@ -14,24 +16,36 @@ const SHAPES: [UIProps['shape'] | undefined, string, string][] = [[undefined, '�
 interface Props {
   n: MapNode; design: boolean; isRoot: boolean;
   onAddChild: () => void; onAddSibling: () => void; onEdit: () => void; onConnect: () => void;
+  /** changes each time the insert box should open (Tab in a code map) */
+  insertSignal?: number;
   onInspect?: (tab?: 'format' | 'details' | 'explain' | 'ai') => void;
   /** Phones: show only the essential actions; the rest live in the actions menu. */
   compact?: boolean; onMore?: () => void;
 }
 
 /** Floating contextual toolbar shown above the selected topic. */
-export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore }: Props) {
+export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore, insertSignal }: Props) {
   const t = useT();
   const [pop, setPop] = useState<'color' | 'emoji' | 'note' | 'insert' | null>(null);
   const [note, setNote] = useState(n.ui?.note || '');
   useEffect(() => { setPop(null); setNote(n.ui?.note || ''); }, [n.ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (insertSignal) setPop('insert'); }, [insertSignal]);
+  const [typed, setTyped] = useState('');
+  const lang = useApp((s) => langFromFilename(s.project?.activeFile || '')?.id);
+  const example = lang === 'html' ? '<p>Hello</p>' : lang === 'css' ? 'color: teal' : lang === 'python' ? 'print(total)' : 'if x > 0';
+  const insertTyped = () => {
+    const v = typed.trim(); if (!v) return;
+    const node = nodeFromLabel(v);
+    addChild(n.ref, node.kind, { name: node.name, props: node.props, children: node.children });
+    setTyped(''); setPop(null);
+  };
   const style = (ui: UIProps) => useApp.getState().setStyle(n.ref, ui);
   const Btn = ({ icon: I, label, on, active, danger }: { icon: typeof Plus; label: string; on: () => void; active?: boolean; danger?: boolean }) => (
     <button className={`icon-btn ${active ? 'bg-brand-soft text-brand' : ''} ${danger ? 'hover:text-danger' : ''}`} title={label} aria-label={label} onClick={on}><I size={16} /></button>
   );
   return (
     <div
-      className="mm-ui mm-toolbar no-print absolute left-1/2 top-3 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 max-md:bottom-16 max-md:top-auto"
+      className="mm-ui mm-toolbar no-print absolute left-1/2 top-3 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 max-md:bottom-16 max-md:top-auto md:@max-[820px]:top-[58px]"
       onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
     >
       <div className="pill mm-scroll flex items-center gap-0.5 overflow-x-auto p-1">
@@ -87,6 +101,16 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
           )}
           {pop === 'insert' && (
             <div className="mm-scroll grid max-h-[46vh] w-[300px] grid-cols-2 gap-0.5 overflow-auto">
+              {!design && (
+                <form className="col-span-2 mb-1" onSubmit={(e) => { e.preventDefault(); insertTyped(); }}>
+                  <input
+                    autoFocus className="input h-9 w-full font-mono text-[12.5px]" value={typed} onChange={(e) => setTyped(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setPop(null); } }}
+                    placeholder={`${t('اكتب العنصر الجديد، مثل', 'Type the new element, e.g.')} ${example}`} aria-label={t('العنصر الجديد', 'New element')}
+                  />
+                  <span className="mt-1 block px-1 text-[11.5px] text-muted">{t('Enter للإضافة — أو اختر نوعًا:', 'Enter to add — or pick a kind:')}</span>
+                </form>
+              )}
               {PALETTE.map((kind: Kind) => (
                 <button key={kind} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-start text-[12.5px] hover:bg-hover" onClick={() => { addChild(n.ref, kind); setPop(null); }}>
                   <KindIcon kind={kind} />{t(...(KIND_NAME[kind] || [kind, kind]))}

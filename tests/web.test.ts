@@ -5,6 +5,7 @@ import { generate, genSnippet } from '../src/core/codegen';
 import { fromIndentedText, nodeFromLabel } from '../src/core/formats';
 import { walk, type CNode } from '../src/core/types';
 import { runFiles } from './run-lang';
+import { applyEdit } from '../src/core/sync';
 
 const tags = (r: CNode) => { const o: string[] = []; walk(r, (n) => { if (n.kind === 'element') o.push(n.props.tag + (n.props.attrs ? `[${n.props.attrs}]` : '')); }); return o; };
 const rules = (r: CNode) => { const o: string[] = []; walk(r, (n) => { if (n.kind === 'rule') o.push(`${n.props.selector}{${n.children.filter((c) => c.kind === 'statement').map((c) => c.props.text).join('')}}`); }); return o; };
@@ -85,5 +86,42 @@ describe('live page preview', () => {
     expect(html).toContain('<!-- missing.js is not in the project -->');
     expect(html).toContain('https://cdn.example/x.css');
     expect(buildPreview([{ path: 'a.css', lang: 'css', content: 'p{}' }], { path: 'a.css', lang: 'css', content: 'p{}' }).note).toBe('no-html');
+  });
+});
+
+describe('editing HTML and CSS from the map', () => {
+  const PAGE = '<!DOCTYPE html>\n<html>\n<body>\n  <h1 class="big">Sweet Bakery</h1>\n  <section id="menu">\n    <h2>Menu</h2>\n  </section>\n</body>\n</html>\n';
+  const find = (r: CNode, f: (n: CNode) => boolean) => { let x: CNode | undefined; walk(r, (n) => { if (!x && f(n)) x = n; }); return x!; };
+
+  it('editing an element topic changes its text and keeps the tag and attributes', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const h1 = find(a.root, (n) => n.kind === 'element' && n.props.tag === 'h1');
+    const r = await applyEdit(PAGE, a, { type: 'set', id: h1.id, field: 'element', value: '<h1> Sweet Home Bakery' });
+    expect(r.code).toContain('<h1 class="big">Sweet Home Bakery</h1>');
+    const r2 = await applyEdit(PAGE, a, { type: 'set', id: h1.id, field: 'element', value: '<h2> Sweet Bakery' });
+    expect(r2.code).toContain('<h2 class="big">Sweet Bakery</h2>');
+    expect(await valid(r2.code, 'html')).toEqual([]);
+  });
+
+  it('an element holding other elements only changes its tag', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const sec = find(a.root, (n) => n.kind === 'element' && n.props.tag === 'section');
+    const r = await applyEdit(PAGE, a, { type: 'set', id: sec.id, field: 'element', value: '<article> Menu' });
+    expect(r.code).toContain('<article id="menu">\n    <h2>Menu</h2>\n  </article>');
+  });
+
+  it('a new element topic under <body> is inserted as markup', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const body = find(a.root, (n) => n.kind === 'element' && n.props.tag === 'body');
+    const r = await applyEdit(PAGE, a, { type: 'add', parentId: body.id, node: nodeFromLabel('<p>Open daily</p>') });
+    expect(r.code).toMatch(/<\/section>\n\s*<p>Open daily<\/p>\n<\/body>/);
+  });
+
+  it('renaming a CSS rule changes its selector only', async () => {
+    const css = '.title {\n  color: red;\n}\n';
+    const a = await analyzeCode(css, 'css', 'style.css');
+    const rule = find(a.root, (n) => n.kind === 'rule');
+    const r = await applyEdit(css, a, { type: 'set', id: rule.id, field: 'selector', value: 'h1.title' });
+    expect(r.code).toBe('h1.title {\n  color: red;\n}\n');
   });
 });

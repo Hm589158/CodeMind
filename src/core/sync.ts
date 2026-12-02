@@ -12,7 +12,7 @@ import { paramsText } from './labels';
  */
 export type EditOp =
   | { type: 'rename'; id: string; name: string }
-  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op'; value: string }
+  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector'; value: string }
   | { type: 'delete'; id: string }
   | { type: 'add'; parentId: string; node: CNode }
   | { type: 'move'; id: string; parentId: string };
@@ -149,6 +149,31 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       const n = node!;
       const R = n.ranges || {};
       const val = op.value;
+      if (op.field === 'element' && R.node) {
+        // value: "<tag> text" — change the tag name and/or the text of an HTML element, keeping its attributes
+        const orig = code.slice(R.node.start.index, R.node.end.index);
+        const m = val.trim().match(/^<\s*([A-Za-z][\w-]*)[^>]*>\s*([\s\S]*?)\s*(?:<\/\s*\1\s*>)?$/);
+        const open = orig.match(/^<\s*([A-Za-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/);
+        if (!open) { warnings.push('This element cannot be edited from the map; edit the code directly.'); break; }
+        const tag = m ? m[1] : open[1];
+        const text = m ? m[2] : val.trim();
+        const close = orig.match(new RegExp(`<\\/\\s*${open[1]}\\s*>$`, 'i'));
+        const inner = close ? orig.slice(open[0].length, orig.length - close[0].length) : '';
+        const nested = /<[A-Za-z]/.test(inner);
+        if (nested && text !== (n.props.text || '').trim()) warnings.push('Only the tag was changed: this element contains other elements, edit their text on their own topics.');
+        const newInner = nested || !close ? inner : text;
+        changes.push({ start: R.node.start.index, end: R.node.end.index, text: `<${tag}${open[2]}>${close ? newInner + `</${tag}>` : ''}` });
+        break;
+      }
+      if (op.field === 'selector' && R.node) {
+        // CSS rule: replace the selector before "{"
+        const orig = code.slice(R.node.start.index, R.node.end.index);
+        const brace = orig.indexOf('{');
+        if (brace < 0) break;
+        const ws = orig.slice(0, brace).match(/\s*$/)![0] || ' ';
+        changes.push({ start: R.node.start.index, end: R.node.start.index + brace, text: val.trim().replace(/\s*\{.*$/, '') + ws });
+        break;
+      }
       const map: Record<string, Range | undefined> = { condition: R.cond, value: R.value, header: R.header, params: R.params, text: R.node };
       const r = map[op.field];
       if (r) {

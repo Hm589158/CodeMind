@@ -216,6 +216,8 @@ export function commitLabel(id: string, text: string, opts: { fresh?: boolean } 
     else updateNode(id, { name: v, props: n.kind === 'note' ? { description: v } : {} }, h);
     return;
   }
+  if (n.kind === 'element') { performEdit({ type: 'set', id, field: 'element', value: v }); return; }
+  if (n.kind === 'rule') { performEdit({ type: 'set', id, field: 'selector', value: v }); return; }
   if (['if', 'elif', 'while', 'switch', 'case'].includes(n.kind)) updateNode(id, { props: { condition: v.replace(/^(else if|elif|if|while|switch|case|when)\s+/i, '') } });
   else if (n.kind === 'for') updateNode(id, { props: { header: v.replace(/^for\s+/, '') } });
   else if (['variable', 'constant', 'assign', 'field'].includes(n.kind) && /=/.test(v)) updateNode(id, { props: { value: v.split(/[+\-*/]?=/).slice(1).join('=').trim() } });
