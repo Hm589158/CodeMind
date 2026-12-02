@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { CNode, FileAnalysis, UIProps } from '../core/types';
-import { newId } from '../core/types';
+import { newId, findNode, walk } from '../core/types';
 import type { PatchResult, EditOp } from '../core/sync';
 import type { DiagramId } from '../core/diagrams';
 import { storage } from './storage';
@@ -73,7 +73,7 @@ interface AppState {
   patchProject(p: Partial<Project>, history?: boolean): void;
   setCode(path: string, content: string, opts?: { history?: boolean }): void;
   analyzeNow(path?: string): Promise<void>;
-  addFile(f: ProjectFile): void;
+  addFile(f: ProjectFile, opts?: { activate?: boolean }): void;
   removeFile(path: string): void;
   setActiveFile(path: string): void;
   setMap(root: CNode, history?: boolean): void;
@@ -86,6 +86,7 @@ interface AppState {
   setStyle(id: string, ui: UIProps): void;
 }
 
+const analyzedCode = new Map<string, string>(); // the text each analysis was made from
 let analyzeTimer: ReturnType<typeof setTimeout> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -164,15 +165,39 @@ export const useApp = create<AppState>((set, get) => ({
       const r = await engine.analyze(f.content, f.lang, f.path);
       const fresh = new Set<string>();
       if (prev) { const old = new Set<string>(); collectIds(prev.root, old); collectFresh(r.root, old, fresh); }
-      set({ analyses: { ...get().analyses, [f.path]: r }, fresh });
+      // keep the selection on the same topic when its id changed (renamed, new class…): same kind on the same line
+      let selected = get().selected;
+      const before = analyzedCode.get(f.path);
+      analyzedCode.set(f.path, f.content);
+      if (prev && selected && f.path === cur.activeFile && !findNode(r.root, selected)) {
+        const old = findNode(prev.root, selected);
+        const row = old?.ranges?.node?.start.row;
+        let match: string | null = null;
+        if (old && row !== undefined) {
+          // where that line is now: lines added or removed above it move it
+          const a = (before ?? '').split('\n'), b = f.content.split('\n');
+          let first = 0; while (first < a.length && first < b.length && a[first] === b[first]) first++;
+          const target = before !== undefined && row >= first ? row + (b.length - a.length) : row;
+          let best = Infinity;
+          walk(r.root, (x) => {
+            const xr = x.ranges?.node?.start.row;
+            if (x.kind !== old.kind || xr === undefined) return;
+            const d = Math.abs(xr - target) * 2 + (x.props.tag !== old.props.tag ? 5 : 0) + ((x.props.text || '') !== (old.props.text || '') ? 1 : 0);
+            if (d < best && Math.abs(xr - target) <= 3) { best = d; match = x.id; }
+          });
+        }
+        selected = match;
+      }
+      set({ analyses: { ...get().analyses, [f.path]: r }, fresh, ...(selected !== get().selected ? { selected } : {}) });
     } catch (e) { get().log_('error', String(e)); }
     set({ analyzing: false });
   },
 
-  addFile(f) {
+  addFile(f, opts = {}) {
     const cur = get().project; if (!cur) return;
     if (cur.files.some((x) => x.path === f.path)) { get().setCode(f.path, f.content); return; }
-    set({ project: { ...cur, files: [...cur.files, f], activeFile: f.path, openFiles: [...new Set([...cur.openFiles, f.path])], mode: 'code' } });
+    const activate = opts.activate !== false;
+    set({ project: { ...cur, files: [...cur.files, f], activeFile: activate ? f.path : cur.activeFile, openFiles: [...new Set([...cur.openFiles, f.path])], mode: 'code' } });
     setTimeout(() => get().analyzeNow(f.path), 0);
     scheduleSave();
   },

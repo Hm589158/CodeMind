@@ -322,7 +322,7 @@ try {
     await pg.keyboard.type('console.log("added")'); await pg.keyboard.press('Enter'); await wait(1500);
     const txt = await ed3.innerText();
     step('code maps: Tab under a statement adds code right after it', /const price = 4;\s*console\.log\("added"\);\s*console\.log\(price \* 2\)/.test(txt), txt.replace(/\n/g, ' | ').slice(0, 120));
-    await pg.locator('[data-key]', { hasText: 'price * 2' }).first().click(); await wait(300);
+    await pg.locator('[data-key]', { hasText: 'price * 2' }).first().click(); await wait(900);
     await pg.keyboard.type('let done = true'); await pg.keyboard.press('Enter'); await wait(1500);
     const txt2 = await ed3.innerText();
     step('code maps: just typing on a selected topic adds code after it', /console\.log\(price \* 2\);\s*let done = true;/.test(txt2), txt2.replace(/\n/g, ' | ').slice(0, 160));
@@ -374,6 +374,35 @@ try {
     await pg.getByRole('button', { name: /Save to code/ }).click(); await wait(2500);
     const code = await pg.locator('.cm-content').first().innerText();
     step('function card: parameters, calls and name change in the code', code.includes('def grade(score: float, pass_mark: int) -> str:') && code.includes('grade(avg, 60)') && !code.includes('classify('));
+  }
+
+  // 13l. HTML + CSS + JS from the element card: a new class with its style rule, and a click handler
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    const ed5 = pg.locator('.cm-content').first();
+    await ed5.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('<!DOCTYPE html>\n<html>\n<head>\n  <title>Shop</title>\n</head>\n<body>\n  <button>Buy now</button>\n</body>\n</html>\n');
+    await wait(1500);
+    await pg.locator('[data-key]', { hasText: 'Buy now' }).first().click(); await wait(500);
+    await pg.getByRole('tab', { name: /Style/ }).click();
+    await pg.getByRole('combobox', { name: 'Selector' }).selectOption('+class');
+    await pg.getByRole('textbox', { name: 'New class name' }).fill('buy');
+    await pg.getByRole('button', { name: /Add to style.css/ }).click(); await wait(1300);
+    await pg.getByRole('combobox', { name: 'CSS property' }).first().fill('background');
+    await pg.getByRole('textbox', { name: /Value of/ }).first().fill('#e07a2f');
+    await pg.getByRole('button', { name: /Save to style.css/ }).click(); await wait(1000);
+    await pg.getByRole('tab', { name: /Behaviour/ }).click();
+    await pg.getByRole('button', { name: 'Change text' }).click();
+    await pg.getByRole('button', { name: /Add to script.js/ }).click(); await wait(1300);
+    await pg.getByRole('button', { name: /^Preview/ }).first().click(); await wait(1500);
+    const btn = pg.frameLocator('iframe').first().locator('button');
+    const bg = await btn.evaluate((e) => getComputedStyle(e).backgroundColor);
+    await btn.click(); await wait(300);
+    step('element card links HTML, CSS and JavaScript (preview shows the style and runs the handler)', bg === 'rgb(224, 122, 47)' && (await btn.innerText()) === 'Done!', bg);
   }
 
   // 14. dashboard lists the projects

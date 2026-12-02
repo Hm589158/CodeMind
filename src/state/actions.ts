@@ -128,6 +128,23 @@ export function addChild(parentId: string, kind: Kind, extra: Partial<CNode> = {
   return node;
 }
 
+/**
+ * Edits that connect a page with its stylesheet and script: several files changed (or created) as one undo step.
+ * Files that do not exist yet are created next to the page without leaving it.
+ */
+export function applyFileEdits(edits: { path: string; content: string }[]) {
+  const s = S(); const p = s.project; if (!p || !edits.length) return;
+  s.pushHistory();
+  for (const e of edits) {
+    const f = S().project?.files.find((x) => x.path === e.path);
+    if (f) { if (f.content !== e.content) S().setCode(e.path, e.content); }
+    else S().addFile({ path: e.path, content: e.content, lang: langFromFilename(e.path)?.id || 'text' }, { activate: false });
+  }
+  const active = S().project?.activeFile;
+  if (active && edits.some((e) => e.path === active)) setTimeout(() => S().analyzeNow(active), 50);
+  for (const e of edits) if (e.path !== active) setTimeout(() => S().analyzeNow(e.path), 80);
+}
+
 /** Replace the attributes of an HTML element topic (code maps patch its opening tag). */
 export function setElementAttrs(id: string, attrs: string) {
   if (isDesign()) { updateNode(id, { props: { attrs: attrs || undefined } }); return; }

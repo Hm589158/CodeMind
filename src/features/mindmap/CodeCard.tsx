@@ -8,6 +8,7 @@ import { findNode, walk, type Param, type NodeProps } from '../../core/types';
 import { formatParams } from '../../core/params';
 import type { EditOp } from '../../core/sync';
 import { performEdits, updateNode } from '../../state/actions';
+import { elementsMatching } from '../../core/webLinks';
 
 const KEY = 'cm-code-card-open';
 const FN = ['function', 'method', 'constructor'];
@@ -30,7 +31,7 @@ const FIELDS: Record<string, { key: 'name' | 'condition' | 'value' | 'header' | 
   struct: [{ key: 'name', label: ['الاسم', 'Name'] }],
   interface: [{ key: 'name', label: ['الاسم', 'Name'] }],
 };
-export const hasCodeCard = (kind: string) => FN.includes(kind) || !!FIELDS[kind];
+export const hasCodeCard = (kind: string) => FN.includes(kind) || !!FIELDS[kind] || kind === 'rule';
 
 type Row = Param & { orig?: number; callValue?: string };
 
@@ -185,6 +186,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
               {onAddInside && <button className="mt-1 flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخلها', 'Add code inside')}</button>}
             </div>
           </>}
+          {node.kind === 'rule' && <RuleUses selector={node.props.selector || node.name || ''} />}
           {!isFn && (FIELDS[node.kind] || []).map((f) => (
             <label key={f.key} className="block"><span className="label">{t(...f.label)}</span>
               {f.key === 'text'
@@ -202,6 +204,22 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
           {!design && !dirty && <p className="text-[11.5px] text-muted">{t('عدّل هنا ثم احفظ: يتغير الكود الأصلي مباشرة (Ctrl+Z للتراجع).', 'Edit here, then save: the original code changes at once (Ctrl+Z to undo).')}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** CSS rule card: the elements of the project's pages that the rule styles. */
+function RuleUses({ selector }: { selector: string }) {
+  const t = useT();
+  const files = useApp((s) => s.project?.files);
+  const hits = useMemo(() => (files || []).filter((f) => f.lang === 'html').flatMap((f) => elementsMatching(f.content, selector).map((h) => ({ file: f.path, ...h }))), [files, selector]);
+  return (
+    <div>
+      <span className="label">{t('يُطبّق على', 'Applies to')} ({hits.length})</span>
+      {hits.length === 0 && <p className="text-muted">{t('لا يوجد عنصر في صفحات المشروع يطابق هذا المحدد.', 'No element in the project pages matches this selector.')}</p>}
+      <ul className="space-y-1">
+        {hits.slice(0, 10).map((h) => <li key={h.file + h.line} className="rounded-md bg-canvas px-2 py-1 font-mono text-[11.5px]"><span className="text-muted">{h.file}:{h.line}</span> {h.tag}</li>)}
+      </ul>
     </div>
   );
 }
