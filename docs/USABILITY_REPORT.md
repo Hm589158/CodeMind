@@ -124,3 +124,5 @@ Problems found and fixed while building and testing them (desktop and phone, inc
 | 48 | iPhone SE: the home page header icons overlapped the logo | Tighter header on very small screens |
 | 49 | Phones: after Run, the output was squeezed to nothing by the Program input box | Output first with a minimum height; compact input row with its Run button |
 | 50 | Phones: small text buttons and links (Add parameter, All templates, footer links, outline arrows) were hard to tap | Finger-sized targets on touch screens |
+
+Results: **130 unit tests, 38 desktop browser steps and 29 phone/touch steps — all passing.** The phone exploratory pass (every page and workflow on a 320 px iPhone SE) reports nothing too wide, off screen or too small to tap.
