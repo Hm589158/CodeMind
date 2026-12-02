@@ -1,0 +1,341 @@
+import type { Node as TSNode } from 'web-tree-sitter';
+import type { CNode, FileAnalysis, Range } from './types';
+import { findNode, findParent, walk } from './types';
+import { LANG_BY_ID } from './languages';
+import { parse } from './parser';
+import { genSnippet, CODEGEN_TARGETS, expr } from './codegen';
+import { paramsText } from './labels';
+
+/**
+ * Two-way sync: an edit on the mind map becomes a minimal text patch on the source.
+ * Untouched code (formatting, comments, names) is preserved byte-for-byte.
+ */
+export type EditOp =
+  | { type: 'rename'; id: string; name: string }
+  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op'; value: string }
+  | { type: 'delete'; id: string }
+  | { type: 'add'; parentId: string; node: CNode }
+  | { type: 'move'; id: string; parentId: string };
+
+export interface TextChange { start: number; end: number; text: string }
+export interface PatchResult {
+  code: string;
+  changes: TextChange[];
+  warnings: string[];
+  valid: boolean;           // no new syntax errors introduced
+  errorsBefore: number;
+  errorsAfter: number;
+  infoLoss?: boolean;
+}
+
+const IDENT = /^(identifier|simple_identifier|type_identifier|constant|name|word|field_identifier|property_identifier|variable_name|shorthand_property_identifier|namespace_identifier)$/;
+const BRANCH = new Set(['elif', 'else']);
+const HANDLER = new Set(['catch', 'finally']);
+
+function lineStart(code: string, idx: number) { return code.lastIndexOf('\n', idx - 1) + 1; }
+function lineEnd(code: string, idx: number) { const e = code.indexOf('\n', idx); return e === -1 ? code.length : e; }
+function indentAt(code: string, idx: number) { const s = lineStart(code, idx); return code.slice(s, idx).match(/^[ \t]*/)![0]; }
+function lineIndent(code: string, idx: number) { const s = lineStart(code, idx); return code.slice(s).match(/^[ \t]*/)![0]; }
+
+function detectUnit(code: string, langId: string): string {
+  const spec = LANG_BY_ID[langId];
+  const m = code.match(/\n(\t+|[ ]{2,8})\S/);
+  if (m) return m[1].startsWith('\t') ? '\t' : ' '.repeat(Math.min(...[...code.matchAll(/\n([ ]+)\S/g)].map((x) => x[1].length).filter((n) => n > 0)) || m[1].length);
+  return spec?.indent || '    ';
+}
+
+function applyChanges(code: string, changes: TextChange[]): string {
+  const sorted = [...changes].sort((a, b) => b.start - a.start);
+  let out = code;
+  for (const c of sorted) out = out.slice(0, c.start) + c.text + out.slice(c.end);
+  return out;
+}
+
+async function errorCount(code: string, langId: string): Promise<number> {
+  const t = await parse(langId, code);
+  if (!t) return 0;
+  let n = 0;
+  const rec = (x: TSNode) => { if (x.type === 'ERROR' || x.isMissing) n++; if (x.hasError) for (const c of x.children) if (c) rec(c); };
+  rec(t.rootNode);
+  t.delete();
+  return n;
+}
+
+function enclosingScope(root: CNode, id: string): CNode {
+  let cur: CNode | null = findParent(root, id);
+  while (cur && !['function', 'method', 'constructor', 'file', 'program'].includes(cur.kind)) cur = findParent(root, cur.id);
+  return cur || root;
+}
+
+function stmtKids(n: CNode): CNode[] {
+  return n.children.filter((c) => !c.props.inline && !BRANCH.has(c.kind) && !HANDLER.has(c.kind) && c.ranges?.node);
+}
+
+function fullLineRange(code: string, r: Range): { start: number; end: number; full: boolean } {
+  const s = r.start.index, e = r.end.index;
+  const ls = lineStart(code, s);
+  const le = lineEnd(code, e);
+  const before = code.slice(ls, s);
+  const after = code.slice(e, le);
+  if (/^\s*$/.test(before) && /^\s*[;,]?\s*$/.test(after)) {
+    return { start: ls, end: Math.min(le + 1, code.length), full: true };
+  }
+  return { start: s, end: e, full: false };
+}
+
+function reindent(text: string, indent: string): string {
+  const ls = text.split('\n');
+  const minIndent = Math.min(...ls.slice(1).filter((l) => l.trim()).map((l) => l.match(/^\s*/)![0].length), Infinity);
+  return ls.map((l, i) => (i === 0 ? indent + l.trimStart() : l.trim() ? indent + l.slice(Number.isFinite(minIndent) ? minIndent : 0).replace(/^\s*/, (m) => m) : l)).join('\n');
+}
+
+function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode): string | null {
+  const target = langId === 'c' ? 'cpp' : langId;
+  if (node.props.text && node.kind === 'statement') return node.props.text;
+  if (node.kind === 'comment') return `${LANG_BY_ID[langId]?.comment || '//'} ${node.props.text || node.name || ''}`;
+  if (!(CODEGEN_TARGETS as readonly string[]).includes(target)) return null;
+  return genSnippet(node, target, 0, unit, inClass);
+}
+
+export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp): Promise<PatchResult> {
+  const langId = analysis.language;
+  const root = analysis.root;
+  const warnings: string[] = [];
+  const changes: TextChange[] = [];
+  const unit = detectUnit(code, langId);
+  const py = langId === 'python';
+  const braces = !['python', 'ruby', 'bash', 'r', 'matlab', 'sql'].includes(langId);
+  const before = await errorCount(code, langId);
+  let infoLoss = false;
+
+  const node = 'id' in op ? findNode(root, op.id) : null;
+  if ('id' in op && !node) throw new Error('Node not found: ' + op.id);
+
+  switch (op.type) {
+    case 'rename': {
+      const n = node!;
+      const old = n.name || '';
+      if (!old || old === op.name) break;
+      if (/[.\->]/.test(old)) {
+        const r = n.ranges?.name;
+        if (r) changes.push({ start: r.start.index, end: r.end.index, text: op.name });
+        warnings.push('Only the selected occurrence was renamed (member expression).');
+        break;
+      }
+      const global = ['function', 'method', 'class', 'interface', 'struct', 'enum', 'constructor', 'constant', 'table', 'module'].includes(n.kind) || n.scope === 'global';
+      const scope = global ? root : enclosingScope(root, n.id);
+      const sr = scope.ranges?.node;
+      const lo = sr ? sr.start.index : 0, hi = sr ? sr.end.index : code.length;
+      const tree = await parse(langId, code);
+      if (!tree) break;
+      const allowProps = ['method', 'function', 'field', 'constructor'].includes(n.kind);
+      const rec = (x: TSNode) => {
+        if (x.endIndex < lo || x.startIndex > hi) return;
+        if (IDENT.test(x.type) && x.text.replace(/^\$/, '') === old) {
+          if (!allowProps && /property_identifier|field_identifier/.test(x.type)) return;
+          const pre = x.text.startsWith('$') ? '$' : '';
+          changes.push({ start: x.startIndex, end: x.endIndex, text: pre + op.name });
+          return;
+        }
+        for (const c of x.namedChildren) if (c) rec(c);
+      };
+      rec(tree.rootNode);
+      tree.delete();
+      if (!changes.length && n.ranges?.name) changes.push({ start: n.ranges.name.start.index, end: n.ranges.name.end.index, text: op.name });
+      if (changes.length > 1) warnings.push(`Renamed ${changes.length} occurrences of "${old}" in ${global ? 'the file' : 'the enclosing scope'}.`);
+      break;
+    }
+    case 'set': {
+      const n = node!;
+      const R = n.ranges || {};
+      const val = op.value;
+      const map: Record<string, Range | undefined> = { condition: R.cond, value: R.value, header: R.header, params: R.params, text: R.node };
+      const r = map[op.field];
+      if (r) {
+        let text = val;
+        if (op.field === 'params') {
+          const orig = code.slice(r.start.index, r.end.index);
+          const keepSelf = py && /^\(\s*(self|cls)\b/.test(orig) && !/^\s*(self|cls)\b/.test(val) ? orig.match(/^\(\s*(self|cls)/)![1] + (val.trim() ? ', ' : '') : '';
+          text = orig.startsWith('(') ? `(${keepSelf}${val})` : val;
+        }
+        if (op.field === 'condition' || op.field === 'value') text = expr(val, langId === 'c' ? 'cpp' : langId);
+        changes.push({ start: r.start.index, end: r.end.index, text });
+        break;
+      }
+      // fallback: regenerate the statement from updated props
+      const updated: CNode = JSON.parse(JSON.stringify(n));
+      if (op.field === 'args') updated.props.args = val;
+      else if (op.field === 'returnType') updated.props.returnType = val;
+      else if (op.field === 'op') updated.props.op = val;
+      else (updated.props as Record<string, unknown>)[op.field] = val;
+      updated.origin = 'map';
+      if (['function', 'method', 'class', 'if', 'for', 'while', 'try', 'switch'].includes(n.kind)) {
+        warnings.push(`This property cannot be edited in place for "${n.kind}" nodes; edit the code directly.`);
+        break;
+      }
+      const snip = snippetFor(updated, langId, unit);
+      if (!snip || !R.node) { warnings.push('Editing this property is not supported for this language yet.'); break; }
+      const fr = fullLineRange(code, R.node);
+      const ind = lineIndent(code, R.node.start.index);
+      const body = reindent(snip, ind);
+      changes.push(fr.full ? { start: fr.start, end: fr.end, text: body + '\n' } : { start: R.node.start.index, end: R.node.end.index, text: snip.trim().replace(/;$/, code.slice(R.node.end.index, R.node.end.index + 1) === ';' ? '' : ';') });
+      infoLoss = true;
+      warnings.push('Statement regenerated from the map (its original formatting was replaced).');
+      break;
+    }
+    case 'delete': {
+      const n = node!;
+      const r = n.ranges?.node;
+      if (!r) throw new Error('Node has no source range');
+      if (n.props.inline) { warnings.push('Inline expressions cannot be deleted from the map; edit the parent statement.'); break; }
+      const fr = fullLineRange(code, r);
+      let start = fr.start, end = fr.end;
+      if (!fr.full && braces && (n.kind === 'elif' || n.kind === 'else')) {
+        // " else if (...) {...}" → remove including preceding whitespace
+        while (start > 0 && /[ \t]/.test(code[start - 1])) start--;
+      }
+      // also remove attached comment lines directly above
+      if (fr.full && n.comments?.length) {
+        let s = start;
+        for (let i = 0; i < n.comments.length; i++) {
+          const prevEnd = s - 1;
+          if (prevEnd <= 0) break;
+          const ps = lineStart(code, prevEnd);
+          const line = code.slice(ps, prevEnd).trim();
+          if (/^(#|\/\/|--|%|\/\*|\*)/.test(line)) s = ps; else break;
+        }
+        start = s;
+      }
+      let replacement = '';
+      const parent = findParent(root, n.id);
+      if (py && parent && n.kind !== 'elif' && n.kind !== 'else' && n.kind !== 'catch' && n.kind !== 'finally') {
+        const siblings = stmtKids(parent).filter((k) => k.kind !== 'comment');
+        if (siblings.length === 1 && parent.kind !== 'file') replacement = lineIndent(code, r.start.index) + 'pass\n';
+      }
+      if (n.kind === 'if' && py === false) { /* deleting whole chain incl. branches */ }
+      changes.push({ start, end, text: replacement });
+      break;
+    }
+    case 'add': {
+      const parent = findNode(root, op.parentId);
+      if (!parent) throw new Error('Parent not found');
+      const child = op.node;
+      const inClass = ['class', 'struct', 'interface'].includes(parent.kind) ? parent : undefined;
+      // ---- branches (elif/else/catch/finally) are attached to their chain
+      if (BRANCH.has(child.kind) || HANDLER.has(child.kind)) {
+        const pr = parent.ranges?.node;
+        if (!pr) throw new Error('Parent has no range');
+        const ind = lineIndent(code, pr.start.index);
+        const existingElse = parent.children.find((c) => c.kind === (BRANCH.has(child.kind) ? 'else' : 'finally'));
+        const condRaw = child.props.condition || 'true';
+        const cond = expr(condRaw, langId === 'c' ? 'cpp' : langId);
+        const kidsText = child.children.map((k) => snippetFor(k, langId, unit, inClass)).filter((x): x is string => !!x).map((s) => reindent(s, ind + unit)).join('\n');
+        let text = '';
+        if (py) {
+          const head = child.kind === 'elif' ? `elif ${cond}:` : child.kind === 'else' ? 'else:' : child.kind === 'catch' ? `except ${child.props.exception || 'Exception'}${child.props.alias ? ' as ' + child.props.alias : ''}:` : 'finally:';
+          text = `${ind}${head}\n${kidsText || ind + unit + 'pass'}\n`;
+          const at = existingElse && child.kind !== existingElse.kind && existingElse.ranges?.node ? lineStart(code, existingElse.ranges.node.start.index) : Math.min(lineEnd(code, pr.end.index) + 1, code.length);
+          changes.push({ start: at, end: at, text: at === code.length && !code.endsWith('\n') ? '\n' + text : text });
+        } else if (braces) {
+          const go = langId === 'go';
+          const head = child.kind === 'elif' ? `else if ${go ? cond : `(${cond})`}` : child.kind === 'else' ? 'else' : child.kind === 'catch' ? `catch (${child.props.exception ? child.props.exception + ' ' : ''}${child.props.alias || 'e'})` : 'finally';
+          const blockText = `${head} {\n${kidsText ? kidsText + '\n' : ''}${ind}}`;
+          if (existingElse && child.kind !== existingElse.kind && existingElse.ranges?.node) {
+            const at = existingElse.ranges.node.start.index;
+            changes.push({ start: at, end: at, text: blockText + ' ' });
+          } else {
+            changes.push({ start: pr.end.index, end: pr.end.index, text: ' ' + blockText });
+          }
+        } else {
+          warnings.push('Adding branches is not supported for this language yet.');
+        }
+        break;
+      }
+      const snip = snippetFor(child, langId, unit, inClass);
+      if (!snip) { warnings.push(`Code generation for ${LANG_BY_ID[langId]?.name} is AI-assisted; the node was added to the map only.`); break; }
+      const kids = stmtKids(parent).filter((k) => !(parent.kind === 'class' && k.kind === 'comment'));
+      if (parent.kind === 'file' || parent.kind === 'program') {
+        const isDecl = ['function', 'class', 'struct', 'interface', 'enum', 'import', 'constant'].includes(child.kind);
+        if (['java', 'csharp'].includes(langId) && !(langId === 'csharp' && !isDecl)) warnings.push(`In ${LANG_BY_ID[langId].name}, top-level ${child.kind} declarations must be placed inside a class. Add it under a class node instead.`);
+        if (['go', 'c', 'cpp', 'rust'].includes(langId) && !isDecl) warnings.push('Executable statements must be placed inside a function (e.g. main) in this language.');
+        let at = code.length;
+        let text = (code.endsWith('\n') || !code ? '' : '\n') + (isDecl && code.trim() ? '\n' : '') + snip + '\n';
+        if (child.kind === 'import') {
+          const imps = kids.filter((k) => k.kind === 'import');
+          const last = imps[imps.length - 1];
+          at = last?.ranges?.node ? Math.min(lineEnd(code, last.ranges.node.end.index) + 1, code.length) : 0;
+          text = snip + '\n';
+        } else if (py && !isDecl) {
+          // keep statements before a trailing `if __name__ == "__main__":` guard? append at end is fine
+        }
+        changes.push({ start: at, end: at, text });
+        break;
+      }
+      const body = parent.ranges?.body;
+      if (kids.length) {
+        const anchor = kids[kids.length - 1];
+        const ar = anchor.ranges!.node!;
+        let ind = lineIndent(code, ar.start.index);
+        let at = lineEnd(code, ar.end.index);
+        if (body && at > body.end.index - 1) { at = ar.end.index; if (lineStart(code, ar.start.index) === lineStart(code, parent.ranges!.node!.start.index)) ind += unit; }
+        const sep = ['function', 'method', 'class', 'constructor'].includes(child.kind) ? '\n' : '';
+        changes.push({ start: at, end: at, text: '\n' + sep + reindent(snip, ind) });
+      } else if (body) {
+        const pInd = lineIndent(code, parent.ranges!.node!.start.index);
+        const ind = pInd + unit;
+        if (py) {
+          const at = lineEnd(code, body.end.index);
+          changes.push({ start: at, end: at, text: '\n' + reindent(snip, ind) });
+        } else {
+          const bodyText = code.slice(body.start.index, body.end.index);
+          const open = bodyText.indexOf('{');
+          const close = bodyText.lastIndexOf('}');
+          if (open !== -1 && close > open) {
+            changes.push({ start: body.start.index + open + 1, end: body.start.index + close, text: '\n' + reindent(snip, ind) + '\n' + pInd });
+          } else {
+            const at = lineEnd(code, body.end.index);
+            changes.push({ start: at, end: at, text: '\n' + reindent(snip, ind) });
+          }
+        }
+      } else {
+        warnings.push('Could not find where to insert code for this parent.');
+      }
+      break;
+    }
+    case 'move': {
+      const n = node!;
+      const r = n.ranges?.node;
+      const target = findNode(root, op.parentId);
+      if (!r || !target) throw new Error('Cannot move node');
+      let inside = false;
+      walk(n, (x) => { if (x.id === target.id) inside = true; });
+      if (inside) throw new Error('Cannot move a node into itself');
+      const fr = fullLineRange(code, r);
+      const raw = code.slice(fr.full ? lineStart(code, r.start.index) : r.start.index, fr.full ? lineEnd(code, r.end.index) : r.end.index);
+      const del = await applyEdit(code, analysis, { type: 'delete', id: n.id });
+      // re-analyse not needed: compute insertion on original then shift — simpler: two-phase on text
+      const tmpNode: CNode = { id: 'tmp', kind: 'statement', props: { text: raw.trim() }, children: [], origin: 'map' };
+      const ins = await applyEdit(code, analysis, { type: 'add', parentId: target.id, node: tmpNode });
+      const all = [...del.changes, ...ins.changes];
+      // guard: overlapping changes are not allowed
+      const sorted = [...all].sort((a, b) => a.start - b.start);
+      for (let i = 1; i < sorted.length; i++) if (sorted[i].start < sorted[i - 1].end) throw new Error('Move target overlaps the moved node');
+      // multi-line raw text: re-indent relative to destination
+      changes.push(...del.changes, ...ins.changes.map((c) => ({ ...c, text: c.text.replace(raw.trim(), raw.trim()) })));
+      warnings.push(...del.warnings, ...ins.warnings);
+      break;
+    }
+  }
+  const newCode = applyChanges(code, changes);
+  const after = newCode === code ? before : await errorCount(newCode, langId);
+  return { code: newCode, changes, warnings, valid: after <= before, errorsBefore: before, errorsAfter: after, infoLoss };
+}
+
+export function describeNodeForEdit(n: CNode): { field: string; value: string }[] {
+  const out: { field: string; value: string }[] = [];
+  if (n.props.condition !== undefined) out.push({ field: 'condition', value: n.props.condition });
+  if (n.props.value !== undefined) out.push({ field: 'value', value: n.props.value });
+  if (n.props.header !== undefined) out.push({ field: 'header', value: n.props.header });
+  if (n.props.params) out.push({ field: 'params', value: paramsText(n) });
+  return out;
+}

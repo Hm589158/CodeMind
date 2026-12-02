@@ -1,0 +1,135 @@
+{
+ "id": "n_mx50xupn_p_fv5a",
+ "kind": "program",
+ "name": "Grades",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupo_q_cqu8",
+   "kind": "constant",
+   "name": "PASS_MARK",
+   "props": {
+    "value": "50"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "const PASS_MARK = 50"
+  },
+  {
+   "id": "n_mx50xupo_r_n7cf",
+   "kind": "function",
+   "name": "classify",
+   "props": {
+    "params": [
+     {
+      "name": "score",
+      "type": "int"
+     }
+    ],
+    "returnType": "str"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupo_s_olwo",
+     "kind": "if",
+     "props": {
+      "condition": "score >= 90"
+     },
+     "children": [
+      {
+       "id": "n_mx50xupo_t_tv16",
+       "kind": "return",
+       "props": {
+        "value": "\"A\""
+       },
+       "children": [],
+       "origin": "import",
+       "label": "return \"A\""
+      },
+      {
+       "id": "n_mx50xupo_u_wsfv",
+       "kind": "elif",
+       "props": {
+        "condition": "score >= PASS_MARK"
+       },
+       "children": [
+        {
+         "id": "n_mx50xupo_v_moey",
+         "kind": "return",
+         "props": {
+          "value": "\"Pass\""
+         },
+         "children": [],
+         "origin": "import",
+         "label": "return \"Pass\""
+        }
+       ],
+       "origin": "import",
+       "label": "else if score >= PASS_MARK"
+      },
+      {
+       "id": "n_mx50xupo_w_vwdt",
+       "kind": "else",
+       "props": {},
+       "children": [
+        {
+         "id": "n_mx50xupo_x_j46a",
+         "kind": "return",
+         "props": {
+          "value": "\"Fail\""
+         },
+         "children": [],
+         "origin": "import",
+         "label": "return \"Fail\""
+        }
+       ],
+       "origin": "import",
+       "label": "else"
+      }
+     ],
+     "origin": "import",
+     "label": "if score >= 90"
+    }
+   ],
+   "origin": "import",
+   "label": "classify(score: int) → str"
+  },
+  {
+   "id": "n_mx50xupo_y_xboq",
+   "kind": "variable",
+   "name": "scores",
+   "props": {
+    "value": "[95, 72, 40]"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "scores = [95, 72, 40]"
+  },
+  {
+   "id": "n_mx50xupo_z_pcps",
+   "kind": "for",
+   "props": {
+    "iterVar": "s",
+    "iterable": "scores"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupo_10_iiva",
+     "kind": "io",
+     "name": "print",
+     "props": {
+      "direction": "out",
+      "args": "s, classify(s)"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "🖨 print(s, classify(s))"
+    }
+   ],
+   "origin": "import",
+   "label": "for s in scores"
+  }
+ ],
+ "origin": "import",
+ "label": "Grades"
+}

@@ -1,0 +1,130 @@
+{
+ "id": "n_mx50xupl_4_fvgh",
+ "kind": "program",
+ "name": "Calculator",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupl_5_hho6",
+   "kind": "function",
+   "name": "calculate",
+   "props": {
+    "params": [
+     {
+      "name": "a",
+      "type": "float"
+     },
+     {
+      "name": "b",
+      "type": "float"
+     },
+     {
+      "name": "op",
+      "type": "str"
+     }
+    ],
+    "returnType": "float"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupm_6_p8yd",
+     "kind": "if",
+     "props": {
+      "condition": "op == \"+\""
+     },
+     "children": [
+      {
+       "id": "n_mx50xupm_7_a7vp",
+       "kind": "return",
+       "props": {
+        "value": "a + b"
+       },
+       "children": [],
+       "origin": "import",
+       "label": "return a + b"
+      },
+      {
+       "id": "n_mx50xupm_8_hg0f",
+       "kind": "elif",
+       "props": {
+        "condition": "op == \"-\""
+       },
+       "children": [
+        {
+         "id": "n_mx50xupm_9_s0ib",
+         "kind": "return",
+         "props": {
+          "value": "a - b"
+         },
+         "children": [],
+         "origin": "import",
+         "label": "return a - b"
+        }
+       ],
+       "origin": "import",
+       "label": "else if op == \"-\""
+      },
+      {
+       "id": "n_mx50xupm_a_jzsy",
+       "kind": "elif",
+       "props": {
+        "condition": "op == \"*\""
+       },
+       "children": [
+        {
+         "id": "n_mx50xupm_b_0igo",
+         "kind": "return",
+         "props": {
+          "value": "a * b"
+         },
+         "children": [],
+         "origin": "import",
+         "label": "return a * b"
+        }
+       ],
+       "origin": "import",
+       "label": "else if op == \"*\""
+      },
+      {
+       "id": "n_mx50xupm_c_78zi",
+       "kind": "else",
+       "props": {},
+       "children": [
+        {
+         "id": "n_mx50xupm_d_u3q3",
+         "kind": "return",
+         "props": {
+          "value": "a / b"
+         },
+         "children": [],
+         "origin": "import",
+         "label": "return a / b"
+        }
+       ],
+       "origin": "import",
+       "label": "else"
+      }
+     ],
+     "origin": "import",
+     "label": "if op == \"+\""
+    }
+   ],
+   "origin": "import",
+   "label": "calculate(a: float, b: float, op: str) → float"
+  },
+  {
+   "id": "n_mx50xupm_e_cosg",
+   "kind": "io",
+   "name": "print",
+   "props": {
+    "direction": "out",
+    "args": "calculate(6, 3, \"+\"), calculate(6, 3, \"*\")"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "🖨 print(calculate(6, 3, \"+\"), calculate(6…)"
+  }
+ ],
+ "origin": "import",
+ "label": "Calculator"
+}

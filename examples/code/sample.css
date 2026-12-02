@@ -1,0 +1,4 @@
+:root { --main: #3355ff; }
+body { margin: 0; font-family: sans-serif; }
+header h1 { color: var(--main); }
+@media (max-width: 600px) { body { font-size: 14px; } }

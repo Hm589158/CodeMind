@@ -1,0 +1,225 @@
+{
+ "id": "n_mx50xupo_11_kbev",
+ "kind": "program",
+ "name": "Bank",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupo_12_i3cm",
+   "kind": "class",
+   "name": "Account",
+   "props": {
+    "bases": []
+   },
+   "children": [
+    {
+     "id": "n_mx50xupo_13_h92z",
+     "kind": "field",
+     "name": "owner",
+     "props": {
+      "dataType": "str"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "owner: str"
+    },
+    {
+     "id": "n_mx50xupo_14_z5mo",
+     "kind": "field",
+     "name": "balance",
+     "props": {
+      "dataType": "float",
+      "value": "0.0"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "balance: float = 0.0"
+    },
+    {
+     "id": "n_mx50xupo_15_6vfu",
+     "kind": "function",
+     "name": "deposit",
+     "props": {
+      "params": [
+       {
+        "name": "amount",
+        "type": "float"
+       }
+      ]
+     },
+     "children": [
+      {
+       "id": "n_mx50xupo_16_btmb",
+       "kind": "if",
+       "props": {
+        "condition": "amount <= 0"
+       },
+       "children": [
+        {
+         "id": "n_mx50xupo_17_qsbh",
+         "kind": "throw",
+         "props": {
+          "value": "\"Amount must be positive\""
+         },
+         "children": [],
+         "origin": "import",
+         "label": "throw \"Amount must be positive\""
+        }
+       ],
+       "origin": "import",
+       "label": "if amount <= 0"
+      },
+      {
+       "id": "n_mx50xupo_18_p1ub",
+       "kind": "assign",
+       "name": "self.balance",
+       "props": {
+        "op": "+=",
+        "value": "amount"
+       },
+       "children": [],
+       "origin": "import",
+       "label": "self.balance += amount"
+      }
+     ],
+     "origin": "import",
+     "label": "deposit(amount: float)"
+    },
+    {
+     "id": "n_mx50xupo_19_jja8",
+     "kind": "function",
+     "name": "withdraw",
+     "props": {
+      "params": [
+       {
+        "name": "amount",
+        "type": "float"
+       }
+      ]
+     },
+     "children": [
+      {
+       "id": "n_mx50xupo_1a_ykil",
+       "kind": "if",
+       "props": {
+        "condition": "amount > self.balance"
+       },
+       "children": [
+        {
+         "id": "n_mx50xupo_1b_dc7e",
+         "kind": "throw",
+         "props": {
+          "value": "\"Insufficient funds\""
+         },
+         "children": [],
+         "origin": "import",
+         "label": "throw \"Insufficient funds\""
+        }
+       ],
+       "origin": "import",
+       "label": "if amount > self.balance"
+      },
+      {
+       "id": "n_mx50xupo_1c_jljx",
+       "kind": "assign",
+       "name": "self.balance",
+       "props": {
+        "op": "-=",
+        "value": "amount"
+       },
+       "children": [],
+       "origin": "import",
+       "label": "self.balance -= amount"
+      }
+     ],
+     "origin": "import",
+     "label": "withdraw(amount: float)"
+    }
+   ],
+   "origin": "import",
+   "label": "class Account"
+  },
+  {
+   "id": "n_mx50xupo_1d_eifx",
+   "kind": "variable",
+   "name": "acc",
+   "props": {
+    "value": "Account(\"Mona\")"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "acc = Account(\"Mona\")"
+  },
+  {
+   "id": "n_mx50xupo_1e_pecb",
+   "kind": "call",
+   "name": "acc.deposit",
+   "props": {
+    "callee": "acc.deposit",
+    "args": "100"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "acc.deposit(100)"
+  },
+  {
+   "id": "n_mx50xupo_1f_5w4f",
+   "kind": "try",
+   "props": {},
+   "children": [
+    {
+     "id": "n_mx50xupo_1g_r9jb",
+     "kind": "call",
+     "name": "acc.withdraw",
+     "props": {
+      "callee": "acc.withdraw",
+      "args": "500"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "acc.withdraw(500)"
+    },
+    {
+     "id": "n_mx50xupo_1h_4vbh",
+     "kind": "catch",
+     "props": {
+      "exception": "Exception",
+      "alias": "e"
+     },
+     "children": [
+      {
+       "id": "n_mx50xupo_1i_xl29",
+       "kind": "io",
+       "name": "print",
+       "props": {
+        "direction": "out",
+        "args": "\"Error:\", e"
+       },
+       "children": [],
+       "origin": "import",
+       "label": "🖨 print(\"Error:\", e)"
+      }
+     ],
+     "origin": "import",
+     "label": "catch Exception e"
+    }
+   ],
+   "origin": "import",
+   "label": "try"
+  },
+  {
+   "id": "n_mx50xupo_1j_wmia",
+   "kind": "io",
+   "name": "print",
+   "props": {
+    "direction": "out",
+    "args": "\"Balance:\", acc.balance"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "🖨 print(\"Balance:\", acc.balance)"
+  }
+ ],
+ "origin": "import",
+ "label": "Bank"
+}

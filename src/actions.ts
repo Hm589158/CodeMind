@@ -1,0 +1,314 @@
+import JSZip from 'jszip';
+import { useApp, currentRoot, blankProject, type Project, type ProjectFile } from './store';
+import { engine } from './engine/client';
+import type { CNode, FileAnalysis, Kind, NodeProps } from './core/types';
+import { newId, findNode, findParent, cloneWithNewIds, walk } from './core/types';
+import type { EditOp } from './core/sync';
+import { labelOf, paramsText } from './core/labels';
+import { langFromFilename, LANG_BY_ID } from './core/languages';
+import { trNow } from './i18n';
+import { importText, fromXMindContent, fixBranches } from './core/formats';
+import { storage } from './storage';
+
+const S = () => useApp.getState();
+
+export function activeAnalysis(): FileAnalysis | null {
+  const s = S(); const p = s.project; if (!p) return null;
+  return s.analyses[p.activeFile] || null;
+}
+
+export function blankNode(kind: Kind, extra: Partial<CNode> = {}): CNode {
+  const defaults = {
+    if: { condition: 'x > 0' }, elif: { condition: 'x < 0' }, while: { condition: 'i < 10' }, for: { iterVar: 'i', rangeStart: '0', rangeEnd: '10', rangeStep: '1' },
+    variable: { value: '0' }, constant: { value: '1' }, assign: { op: '=', value: '1' }, return: { value: 'result' }, io: { direction: 'out', args: '"Hello"' },
+    call: { callee: 'myFunction', args: '' }, function: { params: [] }, method: { params: [] }, catch: { exception: 'Exception', alias: 'e' }, throw: { value: '"error"' },
+    statement: { text: '' }, comment: { text: 'TODO' }, note: {}, field: { dataType: 'int' }, switch: { condition: 'x' }, case: { condition: '1' },
+  } as unknown as Partial<Record<Kind, NodeProps>>;
+  const names = { function: 'myFunction', method: 'myMethod', class: 'MyClass', variable: 'x', constant: 'LIMIT', assign: 'x', field: 'value', io: 'print', call: 'myFunction', note: trNow('فكرة', 'Idea'), import: 'math' } as unknown as Partial<Record<Kind, string>>;
+  const n: CNode = { id: newId(), kind, name: names[kind], props: { ...(defaults[kind] || {}) }, children: [], origin: 'map', ...extra };
+  if (kind === 'import') n.props.module = 'math';
+  n.label = labelOf(n);
+  return n;
+}
+
+// ---------------------------------------------------------------- code-linked edits
+
+export async function performEdit(op: EditOp): Promise<void> {
+  const s = S(); const p = s.project; const a = activeAnalysis();
+  if (!p || !a) return;
+  const file = p.files.find((f) => f.path === p.activeFile)!;
+  try {
+    const result = await engine.edit(file.content, a, op);
+    for (const w of result.warnings) s.log_('warn', w);
+    if (!result.changes.length) { if (!result.warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return; }
+    if (s.settings.autoApply && result.valid && !result.infoLoss) applyPatch(file.path, result.code);
+    else s.setPending({ result, op, path: file.path });
+  } catch (e) {
+    s.log_('error', String((e as Error).message || e));
+  }
+}
+
+export function applyPatch(path: string, code: string) {
+  S().setCode(path, code, { history: true });
+  S().setPending(null);
+  S().log_('info', trNow('تم تطبيق التعديل على الكود', 'Change applied to the code'));
+}
+
+// ---------------------------------------------------------------- unified node editing (design or code)
+
+function isDesign() { return S().project?.mode === 'design'; }
+
+function mutateMap(fn: (root: CNode) => void) {
+  const p = S().project; if (!p?.map) return;
+  const root = structuredClone(p.map);
+  fn(root);
+  walk(root, (n) => { n.label = labelOf(n); });
+  S().setMap(root);
+}
+
+export function addChild(parentId: string, kind: Kind, extra: Partial<CNode> = {}) {
+  const node = blankNode(kind, extra);
+  if (isDesign()) {
+    mutateMap((r) => {
+      const par = findNode(r, parentId) || r;
+      if (kind === 'elif' || kind === 'else') {
+        // branches belong to an if; if the parent is not an if, add to its last if child
+        const host = par.kind === 'if' ? par : [...par.children].reverse().find((c) => c.kind === 'if');
+        if (host) { const elseIdx = host.children.findIndex((c) => c.kind === 'else'); if (kind === 'elif' && elseIdx >= 0) host.children.splice(elseIdx, 0, node); else host.children.push(node); return; }
+      }
+      par.children.push(node);
+      par.ui = { ...(par.ui || {}), collapsed: false };
+    });
+    S().select(node.id);
+    return node;
+  }
+  performEdit({ type: 'add', parentId, node });
+  return node;
+}
+
+export function addSibling(id: string, kind?: Kind) {
+  const p = S().project; const root = currentRoot(S()); if (!p || !root) return;
+  const par = findParent(root, id);
+  const self = findNode(root, id);
+  if (!par || !self) return;
+  const k = kind || (['elif', 'else'].includes(self.kind) ? 'statement' : self.kind);
+  if (isDesign()) {
+    const node = blankNode(k);
+    mutateMap((r) => { const pr = findNode(r, par.id)!; const idx = pr.children.findIndex((c) => c.id === id); pr.children.splice(idx + 1, 0, node); });
+    S().select(node.id);
+  } else addChild(par.id, k);
+}
+
+export function deleteNodes(ids: string[]) {
+  const root = currentRoot(S()); if (!root) return;
+  const targets = ids.filter((id) => id !== root.id);
+  if (!targets.length) return;
+  if (isDesign()) {
+    mutateMap((r) => { for (const id of targets) { const pr = findParent(r, id); if (pr) pr.children = pr.children.filter((c) => c.id !== id); } });
+    S().select(null);
+    return;
+  }
+  if (targets.length > 1) S().log_('warn', trNow('في وضع الكود يتم حذف عقدة واحدة في كل مرة مع معاينة الفرق.', 'In code mode nodes are deleted one at a time with a diff preview.'));
+  performEdit({ type: 'delete', id: targets[0] });
+}
+
+/** Apply a property change. In code mode it becomes a source patch; in design mode it edits the tree. */
+export function updateNode(id: string, patch: { name?: string; props?: Partial<NodeProps>; kind?: Kind }) {
+  const root = currentRoot(S()); if (!root) return;
+  if (isDesign()) {
+    mutateMap((r) => { const n = findNode(r, id); if (!n) return; if (patch.name !== undefined) n.name = patch.name; if (patch.kind) n.kind = patch.kind; if (patch.props) n.props = { ...n.props, ...patch.props }; });
+    return;
+  }
+  const n = findNode(root, id); if (!n) return;
+  if (patch.name !== undefined && patch.name !== n.name) { performEdit({ type: 'rename', id, name: patch.name }); return; }
+  const pr = patch.props || {};
+  const fieldMap: [keyof NodeProps, 'condition' | 'value' | 'header' | 'args' | 'returnType' | 'op'][] = [['condition', 'condition'], ['value', 'value'], ['header', 'header'], ['args', 'args'], ['returnType', 'returnType'], ['op', 'op']];
+  for (const [k, f] of fieldMap) if (pr[k] !== undefined && pr[k] !== n.props[k]) { performEdit({ type: 'set', id, field: f, value: String(pr[k]) }); return; }
+  if (pr.params) { const tmp = { ...n, props: { ...n.props, params: pr.params } }; performEdit({ type: 'set', id, field: 'params', value: paramsText(tmp) }); return; }
+  if (pr.text !== undefined && pr.text !== n.props.text) { performEdit({ type: 'set', id, field: 'text', value: pr.text }); return; }
+  if (pr.description !== undefined) S().setStyle(id, { note: pr.description });
+}
+
+export function moveNode(id: string, newParentId: string) {
+  if (id === newParentId) return;
+  if (isDesign()) {
+    mutateMap((r) => {
+      const n = findNode(r, id); const np = findNode(r, newParentId); if (!n || !np) return;
+      let inside = false; walk(n, (x) => { if (x.id === newParentId) inside = true; });
+      if (inside) return;
+      const op = findParent(r, id); if (op) op.children = op.children.filter((c) => c.id !== id);
+      np.children.push(n);
+    });
+    return;
+  }
+  performEdit({ type: 'move', id, parentId: newParentId });
+}
+
+let clipboard: CNode[] = [];
+export function copyNodes(ids: string[]) { const root = currentRoot(S()); if (!root) return; clipboard = ids.map((id) => findNode(root, id)).filter((x): x is CNode => !!x).map((n) => structuredClone(n)); S().log_('info', trNow(`نُسخت ${clipboard.length} عقدة`, `Copied ${clipboard.length} node(s)`)); }
+export function pasteNodes(parentId: string) {
+  if (!clipboard.length) return;
+  if (isDesign()) { mutateMap((r) => { const par = findNode(r, parentId) || r; for (const c of clipboard) par.children.push(cloneWithNewIds(c)); }); return; }
+  const p = S().project!; const f = p.files.find((x) => x.path === p.activeFile)!;
+  const c = clipboard[0];
+  const text = c.ranges?.node ? f.content.slice(c.ranges.node.start.index, c.ranges.node.end.index) : undefined;
+  performEdit({ type: 'add', parentId, node: text ? { id: newId(), kind: 'statement', props: { text }, children: [], origin: 'map' } : cloneWithNewIds(c) });
+}
+export function duplicateNode(id: string) { copyNodes([id]); const root = currentRoot(S()); const par = root && findParent(root, id); if (par) pasteNodes(par.id); }
+
+export function groupNodes(ids: string[]) {
+  if (!isDesign() || ids.length < 2) { S().log_('warn', trNow('التجميع متاح في وضع التصميم لعقدتين أو أكثر.', 'Grouping works in design mode with 2+ nodes.')); return; }
+  mutateMap((r) => {
+    const first = findParent(r, ids[0]); if (!first) return;
+    const group: CNode = { id: newId(), kind: 'note', name: trNow('مجموعة', 'Group'), props: {}, children: [], origin: 'map', ui: { shape: 'rect' } };
+    const idx = first.children.findIndex((c) => c.id === ids[0]);
+    for (const id of ids) { const pr = findParent(r, id); const n = findNode(r, id); if (pr && n) { pr.children = pr.children.filter((c) => c.id !== id); group.children.push(n); } }
+    first.children.splice(Math.max(0, idx), 0, group);
+  });
+}
+
+export function toggleCollapse(id: string) {
+  const p = S().project; if (!p) return;
+  const set = new Set(p.collapsed);
+  set.has(id) ? set.delete(id) : set.add(id);
+  S().patchProject({ collapsed: [...set] });
+}
+
+/** Copy the code-derived IR into a free design map (detached), keeping all props → can be regenerated in any language. */
+export function codeToDesignMap() {
+  const s = S(); const a = activeAnalysis(); const p = s.project; if (!a || !p) return;
+  const root = structuredClone(a.root);
+  walk(root, (n) => { n.origin = n.origin === 'code' ? 'code' : n.origin; });
+  root.kind = 'program';
+  root.props.description = root.doc || root.props.description;
+  (root.props as NodeProps & { sourceLang?: string } as Record<string, unknown>).sourceLang = a.language;
+  s.patchProject({ map: root, mode: 'design', targetLang: a.language }, true);
+  s.log_('info', trNow('تم نسخ خريطة الكود إلى وضع التصميم الحر', 'Code map copied into free design mode'));
+}
+
+export function sourceLangOf(root: CNode | null): string | undefined {
+  return root ? ((root.props as Record<string, unknown>).sourceLang as string | undefined) : undefined;
+}
+
+// ---------------------------------------------------------------- projects
+
+export async function createProject(opts: { name?: string; mode: 'code' | 'design'; lang?: string; content?: string; map?: CNode; files?: ProjectFile[] }) {
+  const p = blankProject(opts.name || trNow('مشروع جديد', 'New project'), opts.mode, opts.lang || S().settings.defaultTarget, opts.content || '');
+  if (opts.files?.length) { p.files = opts.files; p.activeFile = opts.files[0].path; p.openFiles = [opts.files[0].path]; p.mode = 'code'; }
+  if (opts.map) { p.map = opts.map; p.mode = 'design'; }
+  await storage.saveProject(p);
+  await S().openProject(p);
+  location.hash = `#/workspace/${p.id}`;
+  return p;
+}
+
+export async function loadProjectById(id: string): Promise<Project | null> {
+  const p = await storage.getProject(id);
+  if (p && S().project?.id !== id) await S().openProject(p);
+  return p || null;
+}
+
+// ---------------------------------------------------------------- import
+
+const MAX_FILE = 2 * 1024 * 1024;
+const MAX_TOTAL = 40 * 1024 * 1024;
+const MAX_FILES = 2000;
+
+export function isCodeFile(name: string) { return !!langFromFilename(name) && !/(^|\/)(node_modules|\.git|dist|build|vendor|__pycache__|\.venv)\//.test(name); }
+
+/** Validates and loads code files (individual files, folder uploads, ZIP archives). Untrusted content is only read as text. */
+export async function readUploads(list: FileList | File[]): Promise<{ files: ProjectFile[]; skipped: string[]; maps: CNode[] }> {
+  const files: ProjectFile[] = []; const skipped: string[] = []; const maps: CNode[] = [];
+  let total = 0;
+  for (const f of Array.from(list)) {
+    const path = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(/^\/+/, '');
+    if (f.size > 60 * 1024 * 1024) { skipped.push(`${path} (too large)`); continue; }
+    if (/\.zip$/i.test(path)) {
+      const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const names = Object.keys(zip.files).filter((k) => !zip.files[k].dir);
+      const top = names[0]?.split('/')[0] + '/';
+      const strip = names.length > 0 && names.every((k) => k.startsWith(top)) ? top.length : 0;
+      for (const [p, entry] of Object.entries(zip.files)) {
+        if (entry.dir) continue;
+        if (files.length >= MAX_FILES) { skipped.push(`${p} (file limit)`); continue; }
+        if (p.includes('..') || p.startsWith('/')) { skipped.push(`${p} (unsafe path)`); continue; }
+        if (!isCodeFile(p)) continue;
+        const text = await entry.async('string');
+        if (text.length > MAX_FILE) { skipped.push(`${p} (>2MB)`); continue; }
+        total += text.length; if (total > MAX_TOTAL) { skipped.push(`${p} (project size limit)`); continue; }
+        files.push({ path: p.slice(strip), content: text, lang: langFromFilename(p)!.id });
+      }
+      continue;
+    }
+    if (/\.xmind$/i.test(path)) {
+      const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const c = zip.file('content.json');
+      if (c) maps.push(fromXMindContent(JSON.parse(await c.async('string'))));
+      else skipped.push(`${path} (legacy XMind 8 XML format is not supported; export as .xmind from XMind 2020+ or OPML)`);
+      continue;
+    }
+    if (/\.(opml|mm|md|markdown|mmd|mermaid|json)$/i.test(path)) {
+      const t = await f.text();
+      try { const m = importText(path, t); if (m) { maps.push(fixBranches(m)); continue; } } catch (e) { skipped.push(`${path} (${(e as Error).message})`); continue; }
+    }
+    if (!isCodeFile(path)) { skipped.push(`${path} (unsupported type)`); continue; }
+    if (f.size > MAX_FILE) { skipped.push(`${path} (>2MB)`); continue; }
+    const text = await f.text();
+    if (/\u0000/.test(text.slice(0, 1000))) { skipped.push(`${path} (binary)`); continue; }
+    files.push({ path, content: text, lang: langFromFilename(path)!.id });
+  }
+  return { files, skipped, maps };
+}
+
+/** Public GitHub repository import through the GitHub REST API (no token, rate limited to 60 requests/hour per IP). */
+export async function importGitHub(url: string, onProgress?: (msg: string) => void): Promise<ProjectFile[]> {
+  const m = url.trim().match(/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/tree\/([^/]+)(?:\/(.*))?)?\/?$/);
+  if (!m) throw new Error(trNow('رابط GitHub غير صالح', 'Invalid GitHub URL'));
+  const [, owner, repo, branchArg, sub] = m;
+  const api = `https://api.github.com/repos/${owner}/${repo}`;
+  const info = await fetch(api).then((r) => { if (!r.ok) throw new Error(`GitHub: ${r.status} ${r.statusText}`); return r.json(); });
+  const branch = branchArg || info.default_branch;
+  onProgress?.(`${owner}/${repo}@${branch}`);
+  const tree = await fetch(`${api}/git/trees/${encodeURIComponent(branch)}?recursive=1`).then((r) => { if (!r.ok) throw new Error(`GitHub: ${r.status}`); return r.json(); });
+  const blobs = (tree.tree as { path: string; type: string; size: number }[]).filter((t) => t.type === 'blob' && isCodeFile(t.path) && (!sub || t.path.startsWith(sub)) && t.size < MAX_FILE).slice(0, 300);
+  const out: ProjectFile[] = [];
+  let i = 0;
+  for (const b of blobs) {
+    const raw = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${b.path.split('/').map(encodeURIComponent).join('/')}`);
+    if (raw.ok) out.push({ path: b.path, content: await raw.text(), lang: langFromFilename(b.path)!.id });
+    onProgress?.(`${++i}/${blobs.length} ${b.path}`);
+  }
+  if (!out.length) throw new Error(trNow('لم يتم العثور على ملفات برمجية مدعومة', 'No supported code files found'));
+  return out;
+}
+
+// ---------------------------------------------------------------- misc
+
+export function download(name: string, data: Blob | string, type = 'text/plain;charset=utf-8') {
+  const blob = typeof data === 'string' ? new Blob([data], { type }) : data;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export async function projectZip(p: Project): Promise<Blob> {
+  const zip = new JSZip();
+  for (const f of p.files) zip.file(f.path, f.content);
+  zip.file('codemind.project.json', JSON.stringify({ format: 'codemind', version: 1, project: p }, null, 2));
+  return zip.generateAsync({ type: 'blob' });
+}
+
+export function nodeAtOffset(root: CNode, offset: number): CNode | null {
+  let best: CNode | null = null;
+  walk(root, (n) => {
+    const r = n.ranges?.node;
+    if (!r || n.kind === 'comment') return;
+    if (r.start.index <= offset && offset <= r.end.index) {
+      if (!best || (r.end.index - r.start.index) <= (best.ranges!.node!.end.index - best.ranges!.node!.start.index)) best = n;
+    }
+  });
+  return best;
+}
+
+export function languageName(id: string) { return LANG_BY_ID[id]?.name || id; }

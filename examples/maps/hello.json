@@ -1,0 +1,35 @@
+{
+ "id": "n_mx50xupk_1_0gie",
+ "kind": "program",
+ "name": "Greeting",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupl_2_dcix",
+   "kind": "io",
+   "name": "name",
+   "props": {
+    "direction": "in",
+    "dataType": "str",
+    "prompt": "\"What is your name? \""
+   },
+   "children": [],
+   "origin": "import",
+   "label": "⌨ name(\"What is your name? \")"
+  },
+  {
+   "id": "n_mx50xupl_3_58gs",
+   "kind": "io",
+   "name": "print",
+   "props": {
+    "direction": "out",
+    "args": "\"Hello\", name"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "🖨 print(\"Hello\", name)"
+  }
+ ],
+ "origin": "import",
+ "label": "Greeting"
+}

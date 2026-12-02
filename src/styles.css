@@ -1,0 +1,121 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+@import "@fontsource/ibm-plex-sans-arabic/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@xyflow/react/dist/style.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-ink: var(--ink);
+  --color-panel: var(--panel);
+  --color-panel2: var(--panel2);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-synapse: var(--synapse);
+  --color-saffron: var(--saffron);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+}
+
+:root {
+  --ink: #F5F7FB;
+  --panel: #FFFFFF;
+  --panel2: #EEF1F8;
+  --line: #D6DCEB;
+  --text: #1A2240;
+  --muted: #5C6788;
+  --synapse: #0E8F98;
+  --saffron: #C98A0E;
+  --danger: #C4364A;
+  --ok: #1F8A5B;
+  color-scheme: light;
+}
+.dark {
+  --ink: #141B2D;
+  --panel: #1C2540;
+  --panel2: #222D4D;
+  --line: #2E3A5C;
+  --text: #E6EAF5;
+  --muted: #94A0C2;
+  --synapse: #3FC1C9;
+  --saffron: #F2B544;
+  --danger: #F06B7E;
+  --ok: #4CC38A;
+  color-scheme: dark;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--ink); color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+code, pre, .mono { font-family: var(--font-mono); }
+:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .5; }
+::selection { background: color-mix(in srgb, var(--synapse) 35%, transparent); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; border: 2px solid var(--ink); }
+
+@layer components {
+/* buttons & fields */
+.btn { display: inline-flex; align-items: center; gap: .4rem; height: 30px; padding: 0 .7rem; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 13px; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--synapse); }
+.btn-primary { background: var(--synapse); border-color: var(--synapse); color: #07141a; font-weight: 600; }
+.dark .btn-primary { color: #0b1a1d; }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-ghost { border-color: transparent; background: transparent; }
+.btn-ghost:hover:not(:disabled) { background: var(--panel2); border-color: transparent; }
+.btn-icon { width: 30px; padding: 0; justify-content: center; }
+.field { width: 100%; height: 32px; padding: 0 .6rem; border-radius: 7px; border: 1px solid var(--line); background: var(--ink); color: var(--text); font-size: 13px; }
+textarea.field { height: auto; padding: .5rem .6rem; line-height: 1.5; }
+.field:focus { outline: none; border-color: var(--synapse); }
+.label { display: block; font-size: 12px; color: var(--muted); margin-bottom: .25rem; }
+.tab { padding: .45rem .7rem; font-size: 12.5px; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--synapse); }
+.chip { display: inline-flex; align-items: center; gap: .3rem; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--line); color: var(--muted); }
+.kbd { font-family: var(--font-mono); font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; color: var(--muted); }
+
+}
+
+/* react flow theming */
+.react-flow { --xy-background-color: var(--ink); --xy-edge-stroke: var(--line); --xy-minimap-background-color: var(--panel); --xy-controls-button-background-color: var(--panel); --xy-controls-button-color: var(--text); --xy-controls-button-border-color: var(--line); }
+.react-flow__edge-path { stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 1.4; }
+.react-flow__edge.selected .react-flow__edge-path, .react-flow__edge.hl .react-flow__edge-path { stroke: var(--saffron); stroke-width: 2.2; }
+.react-flow__edge-text { fill: var(--muted); font-size: 11px; }
+.react-flow__edge-textbg { fill: var(--ink); }
+.react-flow__minimap { border: 1px solid var(--line); border-radius: 8px; }
+.react-flow__controls { box-shadow: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.react-flow__attribution { display: none; }
+.react-flow__handle { width: 7px; height: 7px; background: var(--synapse); border: none; opacity: 0; }
+.react-flow__node:hover .react-flow__handle, .connecting .react-flow__handle { opacity: 1; }
+
+/* code editor */
+.cm-editor { height: 100%; font-size: var(--editor-font, 13.5px); }
+.cm-editor .cm-scroller { font-family: var(--font-mono); }
+.cm-node-hl { background: color-mix(in srgb, var(--saffron) 20%, transparent); }
+.cm-node-hl-line { background: color-mix(in srgb, var(--saffron) 9%, transparent); }
+.cm-trace-line { background: color-mix(in srgb, var(--synapse) 25%, transparent) !important; }
+
+/* split gutters */
+.gutter-v { width: 5px; cursor: col-resize; background: transparent; }
+.gutter-v:hover, .gutter-v.active { background: var(--synapse); }
+.gutter-h { height: 5px; cursor: row-resize; }
+.gutter-h:hover, .gutter-h.active { background: var(--synapse); }
+
+/* the single orchestrated moment: nodes light up when the engine re-maps the code */
+@keyframes pulse-in { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--synapse) 60%, transparent); } to { box-shadow: 0 0 0 0 transparent; } }
+.node-fresh { animation: pulse-in .9s ease-out; }
+.node-trace { box-shadow: 0 0 0 3px var(--synapse), 0 0 18px color-mix(in srgb, var(--synapse) 50%, transparent) !important; }
+@media (prefers-reduced-motion: reduce) { .node-fresh { animation: none; } * { transition: none !important; } }
+
+.prose-cm p { margin: .4rem 0; }
+.prose-cm pre { background: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: .6rem; overflow: auto; direction: ltr; text-align: left; font-size: 12.5px; }
+.prose-cm code { font-size: 12.5px; }
+.prose-cm ul { padding-inline-start: 1.2rem; list-style: disc; }
+.ltr { direction: ltr; unicode-bidi: plaintext; }
+@media print { .no-print { display: none !important; } }

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+<head><title>Bank</title></head>
+<body>
+<outline text="Bank">
+  <outline text="class Account" _kind="class">
+    <outline text="owner: str" _kind="field"/>
+    <outline text="balance: float = 0.0" _kind="field"/>
+    <outline text="deposit(amount: float)" _kind="function">
+      <outline text="if amount &lt;= 0" _kind="if">
+        <outline text="throw &quot;Amount must be positive&quot;" _kind="throw"/>
+      </outline>
+      <outline text="self.balance += amount" _kind="assign"/>
+    </outline>
+    <outline text="withdraw(amount: float)" _kind="function">
+      <outline text="if amount &gt; self.balance" _kind="if">
+        <outline text="throw &quot;Insufficient funds&quot;" _kind="throw"/>
+      </outline>
+      <outline text="self.balance -= amount" _kind="assign"/>
+    </outline>
+  </outline>
+  <outline text="acc = Account(&quot;Mona&quot;)" _kind="variable"/>
+  <outline text="acc.deposit(100)" _kind="call"/>
+  <outline text="try" _kind="try">
+    <outline text="acc.withdraw(500)" _kind="call"/>
+    <outline text="catch Exception e" _kind="catch">
+      <outline text="🖨 print(&quot;Error:&quot;, e)" _kind="io"/>
+    </outline>
+  </outline>
+  <outline text="🖨 print(&quot;Balance:&quot;, acc.balance)" _kind="io"/>
+</outline>
+</body>
+</opml>

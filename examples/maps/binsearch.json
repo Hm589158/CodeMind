@@ -1,0 +1,161 @@
+{
+ "id": "n_mx50xupp_1v_42bh",
+ "kind": "program",
+ "name": "Binary search",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupp_1w_jjn7",
+   "kind": "function",
+   "name": "binary_search",
+   "props": {
+    "params": [
+     {
+      "name": "items",
+      "type": "list"
+     },
+     {
+      "name": "target",
+      "type": "int"
+     }
+    ],
+    "returnType": "int"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupp_1x_9t6r",
+     "kind": "variable",
+     "name": "low",
+     "props": {
+      "value": "0"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "low = 0"
+    },
+    {
+     "id": "n_mx50xupp_1y_j7zi",
+     "kind": "variable",
+     "name": "high",
+     "props": {
+      "value": "len(items) - 1"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "high = len(items) - 1"
+    },
+    {
+     "id": "n_mx50xupp_1z_ldcq",
+     "kind": "while",
+     "props": {
+      "condition": "low <= high"
+     },
+     "children": [
+      {
+       "id": "n_mx50xupp_20_jskv",
+       "kind": "variable",
+       "name": "mid",
+       "props": {
+        "value": "(low + high) // 2"
+       },
+       "children": [],
+       "origin": "import",
+       "label": "mid = (low + high) // 2"
+      },
+      {
+       "id": "n_mx50xupp_21_j088",
+       "kind": "if",
+       "props": {
+        "condition": "items[mid] == target"
+       },
+       "children": [
+        {
+         "id": "n_mx50xupp_22_dzsb",
+         "kind": "return",
+         "props": {
+          "value": "mid"
+         },
+         "children": [],
+         "origin": "import",
+         "label": "return mid"
+        },
+        {
+         "id": "n_mx50xupp_23_taii",
+         "kind": "elif",
+         "props": {
+          "condition": "items[mid] < target"
+         },
+         "children": [
+          {
+           "id": "n_mx50xupp_24_b95f",
+           "kind": "variable",
+           "name": "low",
+           "props": {
+            "value": "mid + 1"
+           },
+           "children": [],
+           "origin": "import",
+           "label": "low = mid + 1"
+          }
+         ],
+         "origin": "import",
+         "label": "else if items[mid] < target"
+        },
+        {
+         "id": "n_mx50xupp_25_8yww",
+         "kind": "else",
+         "props": {},
+         "children": [
+          {
+           "id": "n_mx50xupp_26_y3ey",
+           "kind": "variable",
+           "name": "high",
+           "props": {
+            "value": "mid - 1"
+           },
+           "children": [],
+           "origin": "import",
+           "label": "high = mid - 1"
+          }
+         ],
+         "origin": "import",
+         "label": "else"
+        }
+       ],
+       "origin": "import",
+       "label": "if items[mid] == target"
+      }
+     ],
+     "origin": "import",
+     "label": "while low <= high"
+    },
+    {
+     "id": "n_mx50xupp_27_hw5q",
+     "kind": "return",
+     "props": {
+      "value": "-1"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "return -1"
+    }
+   ],
+   "origin": "import",
+   "label": "binary_search(items: list, target: int) → int"
+  },
+  {
+   "id": "n_mx50xupp_28_oqkz",
+   "kind": "io",
+   "name": "print",
+   "props": {
+    "direction": "out",
+    "args": "binary_search([1, 3, 5, 7, 9, 11], 7)"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "🖨 print(binary_search([1, 3, 5, 7, 9, 11]…)"
+  }
+ ],
+ "origin": "import",
+ "label": "Binary search"
+}

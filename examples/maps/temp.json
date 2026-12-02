@@ -1,0 +1,62 @@
+{
+ "id": "n_mx50xupp_29_l3k5",
+ "kind": "program",
+ "name": "Temperatures",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupp_2a_jscv",
+   "kind": "function",
+   "name": "to_fahrenheit",
+   "props": {
+    "params": [
+     {
+      "name": "c",
+      "type": "float"
+     }
+    ],
+    "returnType": "float"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupp_2b_uhaj",
+     "kind": "return",
+     "props": {
+      "value": "c * 9 / 5 + 32"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "return c * 9 / 5 + 32"
+    }
+   ],
+   "origin": "import",
+   "label": "to_fahrenheit(c: float) → float"
+  },
+  {
+   "id": "n_mx50xupp_2c_hucd",
+   "kind": "for",
+   "props": {
+    "iterVar": "c",
+    "iterable": "[0, 25, 100]"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupp_2d_kt1m",
+     "kind": "io",
+     "name": "print",
+     "props": {
+      "direction": "out",
+      "args": "c, to_fahrenheit(c)"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "🖨 print(c, to_fahrenheit(c))"
+    }
+   ],
+   "origin": "import",
+   "label": "for c in [0, 25, 100]"
+  }
+ ],
+ "origin": "import",
+ "label": "Temperatures"
+}

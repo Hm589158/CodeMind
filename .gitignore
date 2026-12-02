@@ -1,0 +1,6 @@
+node_modules
+dist
+public/grammars
+.env
+*.log
+e2e/*-result.json

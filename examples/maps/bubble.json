@@ -1,0 +1,135 @@
+{
+ "id": "n_mx50xupp_1k_axs9",
+ "kind": "program",
+ "name": "Bubble sort",
+ "props": {},
+ "children": [
+  {
+   "id": "n_mx50xupp_1l_nmsi",
+   "kind": "function",
+   "name": "bubble_sort",
+   "props": {
+    "params": [
+     {
+      "name": "items",
+      "type": "list"
+     }
+    ],
+    "returnType": "list"
+   },
+   "children": [
+    {
+     "id": "n_mx50xupp_1m_rvpr",
+     "kind": "variable",
+     "name": "n",
+     "props": {
+      "value": "len(items)"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "n = len(items)"
+    },
+    {
+     "id": "n_mx50xupp_1n_9vlw",
+     "kind": "for",
+     "props": {
+      "iterVar": "i",
+      "rangeStart": "0",
+      "rangeEnd": "n",
+      "rangeStep": "1"
+     },
+     "children": [
+      {
+       "id": "n_mx50xupp_1o_w2aq",
+       "kind": "for",
+       "props": {
+        "iterVar": "j",
+        "rangeStart": "0",
+        "rangeEnd": "n - i - 1",
+        "rangeStep": "1"
+       },
+       "children": [
+        {
+         "id": "n_mx50xupp_1p_i80x",
+         "kind": "if",
+         "props": {
+          "condition": "items[j] > items[j + 1]"
+         },
+         "children": [
+          {
+           "id": "n_mx50xupp_1q_ppzt",
+           "kind": "variable",
+           "name": "tmp",
+           "props": {
+            "value": "items[j]"
+           },
+           "children": [],
+           "origin": "import",
+           "label": "tmp = items[j]"
+          },
+          {
+           "id": "n_mx50xupp_1r_ax6i",
+           "kind": "assign",
+           "name": "items[j]",
+           "props": {
+            "op": "=",
+            "value": "items[j + 1]"
+           },
+           "children": [],
+           "origin": "import",
+           "label": "items[j] = items[j + 1]"
+          },
+          {
+           "id": "n_mx50xupp_1s_3mea",
+           "kind": "assign",
+           "name": "items[j + 1]",
+           "props": {
+            "op": "=",
+            "value": "tmp"
+           },
+           "children": [],
+           "origin": "import",
+           "label": "items[j + 1] = tmp"
+          }
+         ],
+         "origin": "import",
+         "label": "if items[j] > items[j + 1]"
+        }
+       ],
+       "origin": "import",
+       "label": "for j in 0..n - i - 1"
+      }
+     ],
+     "origin": "import",
+     "label": "for i in 0..n"
+    },
+    {
+     "id": "n_mx50xupp_1t_43un",
+     "kind": "return",
+     "props": {
+      "value": "items"
+     },
+     "children": [],
+     "origin": "import",
+     "label": "return items"
+    }
+   ],
+   "origin": "import",
+   "label": "bubble_sort(items: list) → list"
+  },
+  {
+   "id": "n_mx50xupp_1u_2c6s",
+   "kind": "io",
+   "name": "print",
+   "props": {
+    "direction": "out",
+    "args": "bubble_sort([5, 2, 9, 1, 7])"
+   },
+   "children": [],
+   "origin": "import",
+   "label": "🖨 print(bubble_sort([5, 2, 9, 1, 7]))"
+  }
+ ],
+ "origin": "import",
+ "label": "Bubble sort"
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+<head><title>FizzBuzz</title></head>
+<body>
+<outline text="FizzBuzz">
+  <outline text="for i in 1..15 + 1" _kind="for">
+    <outline text="if i % 15 == 0" _kind="if">
+      <outline text="🖨 print(&quot;FizzBuzz&quot;)" _kind="io"/>
+      <outline text="else if i % 3 == 0" _kind="elif">
+        <outline text="🖨 print(&quot;Fizz&quot;)" _kind="io"/>
+      </outline>
+      <outline text="else if i % 5 == 0" _kind="elif">
+        <outline text="🖨 print(&quot;Buzz&quot;)" _kind="io"/>
+      </outline>
+      <outline text="else" _kind="else">
+        <outline text="🖨 print(i)" _kind="io"/>
+      </outline>
+    </outline>
+  </outline>
+</outline>
+</body>
+</opml>
