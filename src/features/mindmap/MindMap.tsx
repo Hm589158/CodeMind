@@ -142,7 +142,14 @@ export function MindMap({ onInspect }: MindMapProps) {
     const sx = n.x * v.k + v.x, sy = n.y * v.k + v.y;
     const m = 80, H = el.clientHeight;
     if (sx > m && sx < el.clientWidth - m && sy > m && sy < Math.min(H - m, H * maxYFrac)) return; // already visible
-    view.current = { ...v, x: el.clientWidth / 2 - n.x * v.k, y: (maxYFrac < 1 ? H * maxYFrac * 0.6 : H / 2) - n.y * v.k };
+    // the smallest pan that brings the topic (whole box) into view keeps its neighbours on screen;
+    // a topic far away is centred instead
+    const W = el.clientWidth, hw = (n.w * v.k) / 2 + 16, hh = (n.h * v.k) / 2 + 16;
+    const bottom = Math.min(H - m, H * maxYFrac);
+    const dx = sx - hw < 16 ? 16 - (sx - hw) : sx + hw > W - 16 ? W - 16 - (sx + hw) : 0;
+    const dy = sy - hh < m ? m - (sy - hh) : sy + hh > bottom ? bottom - (sy + hh) : 0;
+    if (Math.abs(dx) < W * 0.6 && Math.abs(dy) < H * 0.6) view.current = { ...v, x: v.x + dx, y: v.y + dy };
+    else view.current = { ...v, x: W / 2 - n.x * v.k, y: (maxYFrac < 1 ? H * maxYFrac * 0.6 : H / 2) - n.y * v.k };
     apply(animate);
   }, [byId, apply]);
 

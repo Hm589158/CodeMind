@@ -245,6 +245,48 @@ try {
   await wait(1200);
   step('sign-up explains that accounts need the server', (await pg.locator('[role=status]').innerText()).includes('Accounts are not available here') && await pg.getByRole('button', { name: 'Create account', exact: true }).isDisabled());
 
+  // 13c. human-testing regressions: Tab right after creating an idea map adds a subtopic (it used to leave the map)
+  await pg.goto(BASE + '#/projects');
+  await wait(800);
+  await pg.getByRole('button', { name: /New idea map/ }).click();
+  await pg.waitForURL(/workspace/);
+  await wait(1200);
+  await pg.keyboard.press('Tab'); await pg.keyboard.type('Flights'); await pg.keyboard.press('Enter');
+  await wait(500);
+  step('Tab works at once on a new idea map', pg.url().includes('workspace') && (await pg.locator('[data-key]', { hasText: 'Flights' }).count()) === 1);
+
+  // 13d. editing an HTML element on the map keeps its tag and attributes
+  await pg.goto(BASE + '#/projects');
+  await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  const ed = pg.locator('.cm-content').first();
+  await ed.click(); await pg.keyboard.press('Control+a');
+  await pg.keyboard.insertText('<!DOCTYPE html>\n<html>\n<body>\n  <h1 class="big">Sweet Bakery</h1>\n</body>\n</html>');
+  await wait(1500);
+  await pg.locator('[data-key]', { hasText: 'Sweet Bakery' }).first().dblclick(); await wait(300);
+  await pg.keyboard.press('Control+a'); await pg.keyboard.type('<h1> Sweet Home Bakery'); await pg.keyboard.press('Enter'); await wait(1000);
+  if (await pg.getByRole('button', { name: 'Apply change' }).count()) { await pg.getByRole('button', { name: 'Apply change' }).click(); await wait(800); }
+  step('editing an HTML element topic keeps its markup', (await ed.innerText()).includes('<h1 class="big">Sweet Home Bakery</h1>'));
+
+  // 13e. a program that reads input asks for it instead of running with empty answers
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /JavaScript/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  const ed2 = pg.locator('.cm-content').first();
+  await ed2.click(); await pg.keyboard.press('Control+a');
+  await pg.keyboard.insertText('const name = prompt("Name?");\nconsole.log("Hello " + name);\n');
+  await wait(800);
+  await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(800);
+  const asked = await pg.evaluate(() => document.activeElement?.id === 'program-input');
+  await pg.keyboard.type('Sara');
+  await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1500);
+  step('a program reading input asks for it, then uses it', asked && (await pg.locator('pre[aria-live]').innerText()).includes('Hello Sara'));
+
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');
   await wait(900);

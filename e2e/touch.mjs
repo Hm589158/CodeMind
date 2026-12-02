@@ -68,6 +68,12 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('sheet action adds a subtopic and starts editing', await p.locator('textarea.mm-edit').count() === 1);
   await p.keyboard.type('From the phone'); await p.keyboard.press('Enter'); await w(600);
   ok('typed topic appears', await p.locator('.mm-topic', { hasText: 'From the phone' }).count() === 1);
+  {
+    // the view pans just enough to show the new topic: its parent stays on screen
+    const vw = p.viewportSize().width;
+    const nb = await p.locator('.mm-topic', { hasText: 'From the phone' }).boundingBox();
+    ok('a new topic is shown without throwing its parent off screen', nb && nb.x >= 0 && nb.x + nb.width <= vw && (await p.locator('.mm-topic').evaluateAll((els, w) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.right > 0 && r.left < w; }).length, vw)) >= 2);
+  }
   // long press + drag moves a topic
   const src = p.locator('.mm-topic', { hasText: 'From the phone' });
   [x, y] = await center(src);

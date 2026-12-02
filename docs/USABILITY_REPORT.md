@@ -54,3 +54,37 @@ Results after the first round of fixes: 85 unit tests, 24 desktop browser steps 
 | 19 | The analysis dropped HTML attributes, `<script>`/`<style>` content and the `@media` keyword | Kept, so HTML/CSS round-trip exactly |
 
 Results: **93 unit tests, 27 desktop browser steps and 23 phone/touch steps — all passing.**
+
+## Round 3: testing like a person
+
+The site was used the way real people would use it, one persona at a time, in a real browser (desktop and iPhone 13 emulation), and every problem found was fixed and covered by a test.
+
+| Persona | What they did |
+|---|---|
+| First-time visitor | Landing page, live demo, switching demo languages, opening a template |
+| Student | New idea map, typing topics with the keyboard, renaming the central topic, generating Python |
+| JavaScript developer | Pasted modern JavaScript (classes, private fields, getters, template literals, arrow functions) and translated it |
+| Java developer | Pasted Java with an interface, generic lists, `String.format`, `StringBuilder` and `++`, translated to every language |
+| Web designer | HTML page from scratch, live preview, editing headings on the map, adding elements |
+| Python learner | A program that uses `input()`, pressing Run |
+| Phone user | New idea map, adding topics with +, generating code |
+
+| # | Problem | Fix |
+|---|---|---|
+| 20 | On a **new idea map nothing was selected**: pressing Tab (as the tip says) moved focus to the logo and Enter then **left the map** | The central topic is selected and the map has the keyboard; the tip sits above the bottom bar and disappears once a topic is added |
+| 21 | Renaming the central topic left the project called "Idea map" | The project name follows the central topic while it still has its default name |
+| 22 | The landing demo map was too small to read | Fewer detail levels and a larger map area |
+| 23 | **Modern JavaScript → Python** produced code that did not run: template literals, `this`, `#private` fields, `push`, `console.log`, `Math.*`, arrow functions, object literals, getters and `map` were copied as-is; an object created with `const` was moved above its class | All translated (f-strings, `self`, `_name`, `append`, `print`, `math`, `lambda`, `SimpleNamespace`, `@property`, `list(map(...))`); only literal constants are hoisted; mutable class defaults go into `__init__` |
+| 24 | **Java → other languages**: `count++` was left as a TODO (and Python then failed with an empty `if`), `list.add/size/get`, `Math.PI`, `String.format`, `StringBuilder`, `"text" + number` were copied as-is, interfaces became classes with empty methods and lists lost their element type | All translated; Python blocks with only comments get `pass`; interfaces get abstract methods (Java `implements`, Kotlin/C# signatures, C++ pure virtual); `List<Shape>` stays `List<Shape>`; the program's own methods called `add`/`get` keep their names |
+| 25 | The generation dialog said "None — the map is complete" even when lines still used the source language's syntax | Such lines are listed as warnings with their line number |
+| 26 | Repeated translation duplicated comments; brace-less `if` bodies in JavaScript were dropped | Fixed |
+| 27 | **Editing an HTML element on the map** replaced it with its label (`<h1> Sweet Home Bakery`, closing tag lost) | Element topics change their text or tag and keep their attributes; CSS rules change only their selector |
+| 28 | In code maps Tab opened the side panel instead of adding something | Tab and + open a box to type the new element (`<p>Hi</p>`, `if x > 0`, `color: red`) |
+| 29 | Pasting a whole page left most of the map **off-screen** | Maps that grow a lot at once are fitted again |
+| 30 | The topic toolbar covered the "Mind map" view switcher when the map pane was narrow | It moves below the switcher in narrow panes |
+| 31 | The top **Run** button ignored the "Program input" box, so `input()` read empty lines and `int(input())` crashed | The input is shared by every Run button; a program that reads input with none given asks for it and focuses the box |
+| 32 | On phones, adding a topic re-centred the map on it and pushed the **central topic off-screen** | The view pans only as much as needed to show the new topic |
+
+Regression tests added: `tests/idioms.test.ts` (modern JavaScript and typical Java translated and **run** with the same output in Python, JavaScript and Java; valid Kotlin and C# with real interfaces), HTML/CSS map edits in `tests/web.test.ts`, three new desktop browser steps and one new phone step.
+
+Results: **106 unit tests, 30 desktop browser steps and 24 phone/touch steps — all passing.**

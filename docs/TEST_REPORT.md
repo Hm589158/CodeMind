@@ -3,7 +3,7 @@
 Environment: Linux, Node 22, Python 3, javac, g++, Chromium (Playwright). `kotlinc` and `dotnet` are not available, so generated Kotlin and C# code is syntax-checked with the Tree-sitter grammars instead of being compiled.
 
 ## Unit and integration tests — `npm test`
-**93 / 93 passing** across 9 files:
+**106 / 106 passing** across 10 files:
 
 | File | What it covers |
 |---|---|
@@ -13,16 +13,17 @@ Environment: Linux, Node 22, Python 3, javac, g++, Chromium (Playwright). `kotli
 | `sync.test.ts` | Map edits become syntactically valid code patches in Python, JS, Java, C++, C#, Kotlin |
 | `mindmap.test.ts` | No overlapping topics in all four layouts, branches on both sides, colour inheritance, valid branch paths, performance with 2,461 topics |
 | `formats.test.ts` | OPML, FreeMind, Markdown, XMind and Mermaid round trips; the map stays convertible to code |
-| `web.test.ts` | HTML and CSS: round trips of the samples, idea map → page + stylesheet, program → page whose script prints the same output, typed web topics (and prose never mistaken for CSS), live-sync snippets, the sandboxed preview builder |
+| `web.test.ts` | HTML and CSS: round trips of the samples, idea map → page + stylesheet, program → page whose script prints the same output, typed web topics (and prose never mistaken for CSS), live-sync snippets, editing elements and CSS rules from the map, the sandboxed preview builder |
+| `idioms.test.ts` | Language idioms in translation: modern JavaScript (template literals, private fields, getters, arrow functions) and typical Java (interfaces, generic lists, `String.format`, `StringBuilder`) translated and run with the same output; untranslated lines reported |
 | `templates.test.ts` | Program templates generate working code |
 | `perf.test.ts` | A ~12,000-line file, incremental re-analysis, editing and regenerating 1,000 functions |
 
 ## Browser acceptance tests — `npm run test:e2e`
-**Desktop: 27 / 27 passing** (`e2e/acceptance.mjs`):
-landing page with a live map · demo translated to Kotlin · code → map · topic ↔ line linking · live sync · running JavaScript · flowchart view · opening an idea template · Tab/Enter/typing · text becoming a code element · undo · drag and drop · org-chart layout · outline view · presentation mode · Kotlin generation · map → HTML page + CSS with live preview · "Map from code" asks for the language (HTML project with preview) · language picker renames main.py → main.js · PNG export (valid PNG file) · Esc cancels a new topic · no dead "Code" export in idea maps · English as the default language · dark mode and optional Arabic RTL · sign-up explains that accounts need the server · dashboard · no page errors.
+**Desktop: 30 / 30 passing** (`e2e/acceptance.mjs`):
+landing page with a live map · demo translated to Kotlin · code → map · topic ↔ line linking · live sync · running JavaScript · flowchart view · opening an idea template · Tab/Enter/typing · text becoming a code element · undo · drag and drop · org-chart layout · outline view · presentation mode · Kotlin generation · map → HTML page + CSS with live preview · "Map from code" asks for the language (HTML project with preview) · language picker renames main.py → main.js · PNG export (valid PNG file) · Esc cancels a new topic · no dead "Code" export in idea maps · English as the default language · dark mode and optional Arabic RTL · sign-up explains that accounts need the server · dashboard · Tab works at once on a new idea map · editing an HTML element topic keeps its markup · a program reading input asks for it · no page errors.
 
-**Phone and touch: 23 / 23 passing** (`e2e/touch.mjs`, iPhone 13 emulation with real touch events):
-tip for touch users · bottom navigation · tap selects · compact toolbar · double-tap edits · 16px editor (no iOS zoom) · swipe on a topic pans · long-press opens the actions sheet · adding a subtopic from the sheet · typing a topic · long-press + drag moves a topic · pinch zoom · double-tap zoom · outline as a bottom sheet · backdrop closes it · map bar fits the screen · page header fits the screen · every main page fits an iPhone SE screen · no page errors.
+**Phone and touch: 24 / 24 passing** (`e2e/touch.mjs`, iPhone 13 emulation with real touch events):
+tip for touch users · bottom navigation · tap selects · compact toolbar · double-tap edits · 16px editor (no iOS zoom) · swipe on a topic pans · long-press opens the actions sheet · adding a subtopic from the sheet · typing a topic · a new topic is shown without pushing its parent off screen · long-press + drag moves a topic · pinch zoom · double-tap zoom · outline as a bottom sheet · backdrop closes it · map bar fits the screen · page header fits the screen · every main page fits an iPhone SE screen · no page errors.
 
 See also the [usability test report](USABILITY_REPORT.md) for the exploratory testing and the problems it found.
 

@@ -14,6 +14,8 @@
 | HTML | ✅ elements, attributes, scripts | ✅ markup; pages from idea maps and programs | ✅ live preview |
 | CSS | ✅ rules, at-rules, declarations | ✅ stylesheets | ✅ applied in the page preview |
 
+Translation between languages converts the common idioms (string interpolation, list methods, `Math`, number formatting, lambdas, getters, interfaces). 🟡 Lines that still use the source language's syntax are listed as warnings; in C++ a list of base-class objects needs pointers for polymorphism, which is reported rather than generated.
+
 Removed: TypeScript, C, Go, Rust, PHP, Ruby, Swift, Dart, Bash, R, MATLAB, SQL.
 
 ## Choosing the language
