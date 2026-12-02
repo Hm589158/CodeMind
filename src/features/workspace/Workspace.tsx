@@ -237,8 +237,8 @@ export function Workspace({ id }: { id: string }) {
                 <div className="flex h-10 shrink-0 items-center overflow-x-auto border-b border-line">
                   {p.openFiles.filter((x) => p.files.some((f) => f.path === x)).map((path) => (
                     <div key={path} className={`group flex h-full items-center border-e border-line ${path === p.activeFile ? 'bg-canvas' : ''}`}>
-                      <button className="mono px-3 text-[12.5px]" onClick={() => s.setActiveFile(path)}>{path.split('/').pop()}</button>
-                      {p.openFiles.length > 1 && <button className="pe-2 text-muted opacity-0 group-hover:opacity-100" aria-label="close tab" onClick={() => s.patchProject({ openFiles: p.openFiles.filter((x) => x !== path), activeFile: path === p.activeFile ? p.openFiles.find((x) => x !== path)! : p.activeFile })}><X size={13} /></button>}
+                      <button className="mono h-full px-3 text-[12.5px]" onClick={() => s.setActiveFile(path)}>{path.split('/').pop()}</button>
+                      {p.openFiles.length > 1 && <button className="h-full pe-2 text-muted opacity-0 group-hover:opacity-100 pointer-coarse:px-2 pointer-coarse:opacity-100" aria-label="close tab" onClick={() => s.patchProject({ openFiles: p.openFiles.filter((x) => x !== path), activeFile: path === p.activeFile ? p.openFiles.find((x) => x !== path)! : p.activeFile })}><X size={13} /></button>}
                     </div>
                   ))}
                   <div className="ms-auto flex shrink-0 items-center gap-2 px-3 text-[12px] text-muted">

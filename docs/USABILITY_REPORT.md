@@ -104,3 +104,23 @@ Results: **106 unit tests, 30 desktop browser steps and 24 phone/touch steps —
 | 41 | `<meta>`, `<link>` and other void elements included the following whitespace, so code added after them landed one element too late | Element ranges end at the element |
 
 Results: **117 unit tests, 36 desktop browser steps and 26 phone/touch steps — all passing.**
+
+## Round 5: editing from the topic, web pages, phones
+
+New, at the user's request:
+- **Topic cards** — a function's card edits its name, parameters (add, remove, reorder, types, defaults), return type and every call of it, in all six programming languages; conditions, loops, values, arguments and statements have cards too.
+- **HTML + CSS + JavaScript** — the element card has Attributes, Style and Behaviour tabs; the files are created and linked to the page automatically; CSS rule cards list the elements they style.
+
+Problems found and fixed while building and testing them (desktop and phone, including the 320 px iPhone SE):
+
+| # | Problem | Fix |
+|---|---|---|
+| 42 | Editing parameters from the Details panel wrote Python syntax (`a: int`) into Java, C# and C++ | Parameters are written the language's way |
+| 43 | Return types could not be changed from the map | Changed, added or removed in place (Python `->`, Kotlin `:`, typed languages) |
+| 44 | After an edit that changes a topic's id (a rename, a new class) the selection was lost, or moved to the wrong topic when lines were added above | The selection follows the topic |
+| 45 | Typing quickly on a selected code topic could lose letters | Keystrokes are kept until the add box has focus |
+| 46 | iPhone SE: the topic toolbar ran past both screen edges | It fits (scrolls if needed; the icon button moves to the long-press menu) |
+| 47 | iPhone SE: the "Generate code in" language menu was cut off on the left | Full-width menu on small screens |
+| 48 | iPhone SE: the home page header icons overlapped the logo | Tighter header on very small screens |
+| 49 | Phones: after Run, the output was squeezed to nothing by the Program input box | Output first with a minimum height; compact input row with its Run button |
+| 50 | Phones: small text buttons and links (Add parameter, All templates, footer links, outline arrows) were hard to tap | Finger-sized targets on touch screens |

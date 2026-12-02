@@ -76,7 +76,14 @@ While you type a topic, a small label under it says what it will become: **Idea 
 - Detail level: **1** classes and functions · **2** structure · **3** logic (conditions and loops) · **4** details · **5** every line.
 - Editing a topic (name, condition, value…) becomes a precise change to the code, previewed as a diff before it is applied.
 - **Adding code:** select a topic and press `Tab` (or +), `Enter`, or simply start typing — a box opens where you type the code (`print(total)`, `if x > 0`, `<p>Hello</p>`, `color: red`) and it shows what it will become. Code added under a topic that cannot contain code (an import, a print, a variable, a `<meta>`) goes right after it. Added code is applied at once; `Ctrl+Z` undoes it.
-- **HTML attributes:** every attribute is shown on its topic (`<meta name="viewport" content="…">`). Selecting an element opens its card: change any value, remove an attribute, add new ones, or edit the element's text, then **Save** — the code is updated.
+- **Topic cards:** selecting a code topic opens its card under the toolbar (tap its title on a phone).
+  - **Function / method:** change the name, add, remove or reorder parameters with their types and default values, change the return type, see what the function does and how many times it is called. When you add a parameter, give the value to use in the existing calls — every call is updated too. **Save to code** changes the original code (`Ctrl+Z` undoes it), written the right way for each language.
+  - **Condition, loop, variable, return, print, call, statement:** edit the condition, header, value, arguments or code. Containers have **Add code inside**.
+- **HTML elements:** every attribute is shown on its topic (`<meta name="viewport" content="…">`). The element card has three tabs:
+  - **Attributes** — change, remove or add attributes and edit the element's text.
+  - **Style (CSS)** — every rule of the project's stylesheets that applies to the element (by tag, class or id, also inside `@media`), with editable properties and a colour picker; **New style rule** for its id, a class, its tag or a **new class** (added to the element).
+  - **Behaviour (JS)** — the JavaScript that uses the element, and **When this happens**: pick an event (click, input, submit…) and a ready-made action or your own code.
+  - `style.css` and `script.js` are created and linked to the page automatically when needed, so **Preview** shows the result at once. A CSS rule's card lists the page elements it styles.
 - If something cannot be done, a message appears at the bottom of the screen explaining why.
 - "Copy as an editable idea map" turns a code map into a free map that can be generated in another language.
 

@@ -45,7 +45,7 @@ export function LanguagePicker({ value, onChange, mode, fileName, compact, align
         <ChevronDown size={14} className="text-muted" />
       </button>
       {open && (
-        <div className={`menu top-full mt-1.5 w-[260px] slide-in ${align === 'end' ? 'end-0' : 'start-0'}`} role="menu" aria-label={title}>
+        <div className={`menu top-full mt-1.5 w-[260px] slide-in max-sm:fixed max-sm:inset-x-2 max-sm:top-[calc(60px+env(safe-area-inset-top))] max-sm:max-h-[75dvh] max-sm:w-auto max-sm:overflow-auto ${align === 'end' ? 'end-0' : 'start-0'}`} role="menu" aria-label={title}>
           <div className="px-2.5 pb-1 pt-1 text-[12px] font-semibold text-muted">{title}</div>
           <div className="px-2.5 pt-1 text-[11px] uppercase tracking-wide text-muted">{t('لغات البرمجة', 'Programming')}</div>
           {PROGRAMMING.map((id) => <Item key={id} id={id} />)}

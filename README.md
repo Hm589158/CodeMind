@@ -45,7 +45,9 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 - One clear **language picker**: in the top bar (language of the open file, or the language to generate an idea map in), in the code header, in the generation dialog and when creating a code project.
 - Live, sandboxed **preview** of HTML pages (with the project's CSS and JavaScript inlined).
 - **Run** in the browser: Python and JavaScript directly, Java, Kotlin, C# and C++ translated to JavaScript; idea maps run the program they describe; step-by-step tracing; programs that read input ask for it.
-- Add code anywhere on a code map: Tab, Enter or just type — the box shows what the text becomes; HTML elements show all their attributes and have an editable attributes card.
+- Add code anywhere on a code map: Tab, Enter or just type — the box shows what the text becomes.
+- **Topic cards**: a function's card changes its name, parameters (and every call), types and return type in the original code; conditions, loops, values and statements have their own cards.
+- **HTML + CSS + JavaScript together**: an element's card shows its attributes, the CSS rules that style it (editable, with a colour picker, new rules and classes) and the JavaScript that uses it (new event handlers from templates); stylesheets and scripts are created and linked automatically.
 
 **Projects and templates**
 - Ready-made idea maps (brainstorm, project plan, study notes, SWOT, app architecture) and program maps that generate code.

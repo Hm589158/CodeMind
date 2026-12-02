@@ -172,6 +172,14 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (before && n - before >= 6 && n > before * 1.5) requestAnimationFrame(() => fit());
   }, [laid, fit]);
 
+  // cards and panels inside the map size themselves to it (--mm-h)
+  useEffect(() => {
+    const el = wrap.current; if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => el.style.setProperty('--mm-h', `${el.clientHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // the map is moved with transforms only: if focusing a field ever scrolls its box, undo it
   useEffect(() => {
     const el = wrap.current; if (!el) return;

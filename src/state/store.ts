@@ -121,7 +121,7 @@ export const useApp = create<AppState>((set, get) => ({
   toast: null,
 
   async openProject(p) {
-    set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, stdinText: '', trace: { step: 0, active: false }, dirty: false, scope: null });
+    set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, stdinText: '', trace: { step: 0, active: false }, dirty: false, scope: null, view: { ...get().view, bottomOpen: false } });
     await storage.set('lastProject', p.id);
     if (p.files.length) {
       const files = p.files.filter((f) => LANG_BY_ID[f.lang]);

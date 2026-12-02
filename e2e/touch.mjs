@@ -131,6 +131,28 @@ fs.mkdirSync(OUT, { recursive: true });
     const wide = await sp.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !e.closest('.mm-world, .cm-editor, .react-flow, [class*="overflow-x-auto"], .mm-scroll, pre, table'); }).length);
     ok(`iPhone SE: #/${r} fits the screen`, wide === 0, wide ? `${wide} elements too wide` : '');
   }
+  // smallest phones inside the workspace: the topic toolbar, the language menu and the cards stay on screen
+  {
+    const inside = async (loc) => { const b = await loc.boundingBox(); return !!b && b.x >= -1 && b.x + b.width <= 321; };
+    await sp.goto(BASE + '#/projects'); await sp.waitForTimeout(1000);
+    await sp.getByRole('button', { name: /New idea map/ }).tap(); await sp.waitForURL(/workspace/); await sp.waitForTimeout(1200);
+    await sp.locator('.mm-topic').first().tap(); await sp.waitForTimeout(300);
+    await sp.getByRole('button', { name: /Subtopic/ }).first().tap(); await sp.waitForTimeout(300);
+    await sp.keyboard.type('Plan'); await sp.keyboard.press('Enter'); await sp.waitForTimeout(500);
+    await sp.locator('.mm-topic', { hasText: 'Plan' }).tap(); await sp.waitForTimeout(400);
+    ok('iPhone SE: the topic toolbar fits the screen', await inside(sp.locator('.mm-toolbar .pill').first()));
+    await sp.getByRole('button', { name: /^Generate code in/ }).tap(); await sp.waitForTimeout(400);
+    ok('iPhone SE: the language menu fits the screen', await inside(sp.getByRole('menu').first()));
+    await sp.keyboard.press('Escape'); await sp.mouse.click(5, 300);
+    await sp.goto(BASE + '#/projects'); await sp.waitForTimeout(1000);
+    await sp.getByRole('button', { name: /Map from code/ }).tap(); await sp.waitForTimeout(300);
+    await sp.getByRole('radio', { name: /HTML/ }).tap(); await sp.getByRole('button', { name: /Start with an example/ }).tap();
+    await sp.waitForURL(/workspace/); await sp.waitForTimeout(1800);
+    await sp.getByRole('button', { name: 'Fit to screen' }).last().tap(); await sp.waitForTimeout(600);
+    await sp.locator('.mm-topic', { hasText: /<button>/ }).first().tap(); await sp.waitForTimeout(400);
+    await sp.getByRole('button', { name: 'Element card' }).tap(); await sp.waitForTimeout(400);
+    ok('iPhone SE: every tab of the element card is reachable', await inside(sp.getByRole('tab', { name: /Behaviour/ })));
+  }
   await se.close();
   ok('no page errors', !errs.length, errs.join('; ').slice(0, 300));
   await b.close();

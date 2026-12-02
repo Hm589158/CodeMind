@@ -44,13 +44,13 @@ export function AttrCard({ refId }: { refId: string }) {
       </button>
       {open && <>
         {web && (
-          <div className="flex border-t border-line px-1.5" role="tablist">
-            {([['attrs', Tag, t('السمات', 'Attributes')], ['style', Palette, t('التنسيق (CSS)', 'Style (CSS)')], ['js', Zap, t('السلوك (JS)', 'Behaviour (JS)')]] as const).map(([k, I, l]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className="tab flex items-center gap-1.5" onClick={() => setTab(k)}><I size={13} />{l}</button>
+          <div className="mm-scroll flex overflow-x-auto border-t border-line px-1.5" role="tablist">
+            {([['attrs', Tag, t('السمات', 'Attributes'), ''], ['style', Palette, t('التنسيق', 'Style'), 'CSS'], ['js', Zap, t('السلوك', 'Behaviour'), 'JS']] as const).map(([k, I, l, x]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className="tab flex shrink-0 items-center gap-1.5" onClick={() => setTab(k)}><I size={13} />{l}{x && <span className="text-muted max-[380px]:hidden">({x})</span>}</button>
             ))}
           </div>
         )}
-        <div className="mm-scroll max-h-[44vh] overflow-auto border-t border-line px-3 pb-3 pt-2">
+        <div className="mm-scroll max-h-[min(44vh,max(120px,calc(var(--mm-h,100vh)-250px)))] overflow-auto border-t border-line px-3 pb-3 pt-2">
           {(tab === 'attrs' || !web) && <Attributes node={node} design={design} />}
           {web && tab === 'style' && page && <Style node={node} page={page} />}
           {web && tab === 'js' && page && <Behaviour node={node} page={page} />}
@@ -99,7 +99,7 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
           </div>
         ))}
       </div>
-      <button className="mt-2 flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { name: '', value: '' }])}><Plus size={14} />{t('إضافة سمة', 'Add attribute')}</button>
+      <button className="tap-target mt-2 flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { name: '', value: '' }])}><Plus size={14} />{t('إضافة سمة', 'Add attribute')}</button>
       {!hasKids && !VOID && !raw && (
         <label className="mt-3 block">
           <span className="mb-1 block text-muted">{t('النص', 'Text')}</span>
@@ -222,7 +222,7 @@ function RuleEditor({ file, rule }: { file: PFile; rule: CssRule }) {
         ))}
       </div>
       <div className="mt-1.5 flex items-center gap-2">
-        <button className="flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { prop: '', value: '' }])}><Plus size={14} />{t('خاصية', 'Property')}</button>
+        <button className="tap-target flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { prop: '', value: '' }])}><Plus size={14} />{t('خاصية', 'Property')}</button>
         {dirty && <button className="btn btn-primary ms-auto h-8" onClick={save}><Check size={14} />{t('حفظ في', 'Save to')} {file.path}</button>}
       </div>
     </div>

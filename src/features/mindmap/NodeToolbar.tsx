@@ -86,7 +86,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       className="mm-ui mm-toolbar no-print absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-col items-center max-md:bottom-16 max-md:top-auto max-md:flex-col-reverse md:@max-[820px]:top-[58px]"
       onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
     >
-      <div className="pill mm-scroll flex items-center gap-0.5 overflow-x-auto p-1">
+      <div className="pill mm-scroll flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
         <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ color: n.color }} dir="auto">{n.label}</span>
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
         {design ? <Btn icon={Plus} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
@@ -95,7 +95,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
         <Btn icon={Pencil} label={`${t('تحرير النص', 'Edit text')} (F2)`} on={onEdit} />
         <span className="mx-0.5 h-5 w-px bg-line" />
         <Btn icon={Palette} label={t('اللون', 'Colour')} on={() => setPop(pop === 'color' ? null : 'color')} active={pop === 'color'} />
-        <Btn icon={Smile} label={t('أيقونة', 'Icon')} on={() => setPop(pop === 'emoji' ? null : 'emoji')} active={pop === 'emoji'} />
+        {!compact && <Btn icon={Smile} label={t('أيقونة', 'Icon')} on={() => setPop(pop === 'emoji' ? null : 'emoji')} active={pop === 'emoji'} />}
         <Btn icon={StickyNote} label={t('ملاحظة', 'Note')} on={() => setPop(pop === 'note' ? null : 'note')} active={pop === 'note' || !!n.ui?.note} />
         {!compact && <>
           <Btn icon={Spline} label={t('ربط بفكرة أخرى', 'Connect to another topic')} on={onConnect} />

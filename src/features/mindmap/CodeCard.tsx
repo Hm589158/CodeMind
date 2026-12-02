@@ -135,7 +135,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
         {open ? <ChevronUp size={14} className={isFn && node.kind !== 'constructor' ? '' : 'ms-auto'} /> : <ChevronDown size={14} className={isFn && node.kind !== 'constructor' ? '' : 'ms-auto'} />}
       </button>
       {open && (
-        <div className="mm-scroll max-h-[42vh] space-y-3 overflow-auto border-t border-line px-3 pb-3 pt-2.5" onKeyDown={key}>
+        <div className="mm-scroll max-h-[min(42vh,max(120px,calc(var(--mm-h,100vh)-250px)))] space-y-3 overflow-auto border-t border-line px-3 pb-3 pt-2.5" onKeyDown={key}>
           {isFn && <>
             {node.kind !== 'constructor' && (
               <label className="block"><span className="label">{t('الاسم', 'Name')}</span>
@@ -167,7 +167,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
                   </div>
                 ))}
               </div>
-              <button className="mt-1.5 flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { name: '', type: '', default: '' }])}><Plus size={14} />{t('إضافة معامل', 'Add parameter')}</button>
+              <button className="tap-target mt-1.5 flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { name: '', type: '', default: '' }])}><Plus size={14} />{t('إضافة معامل', 'Add parameter')}</button>
               {reordered && uses > 0 && <p className="mt-1 text-[11.5px] text-saffron">{t('تغيير الترتيب لا يعيد ترتيب المعطيات في الاستدعاءات.', 'Reordering does not reorder the arguments of existing calls.')}</p>}
             </div>
             {hasReturn && (
@@ -183,7 +183,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
                 ))}
                 {body.length > 8 && <li className="px-1.5 text-muted">+{body.length - 8}</li>}
               </ul>
-              {onAddInside && <button className="mt-1 flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخلها', 'Add code inside')}</button>}
+              {onAddInside && <button className="tap-target mt-1 flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخلها', 'Add code inside')}</button>}
             </div>
           </>}
           {node.kind === 'rule' && <RuleUses selector={node.props.selector || node.name || ''} />}
@@ -194,7 +194,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
                 : <input className={`${inp} w-full`} value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} />}
             </label>
           ))}
-          {!isFn && onAddInside && ['if', 'elif', 'while', 'for', 'class', 'struct', 'interface', 'switch'].includes(node.kind) && <button className="flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخله', 'Add code inside')}</button>}
+          {!isFn && onAddInside && ['if', 'elif', 'while', 'for', 'class', 'struct', 'interface', 'switch'].includes(node.kind) && <button className="tap-target flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخله', 'Add code inside')}</button>}
           {dirty && (
             <div className="flex justify-end gap-1.5">
               <button className="btn h-8" onClick={() => { reset(); const v: Record<string, string> = {}; for (const f of FIELDS[node.kind] || []) v[f.key] = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? ''); setVals(v); }}>{t('تراجع', 'Reset')}</button>

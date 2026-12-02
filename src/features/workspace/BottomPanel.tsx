@@ -130,21 +130,23 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
         {tab === 'output' && f && (f.lang === 'html' || f.lang === 'css') && <div className="flex h-full min-h-0 flex-col"><PreviewFrame /></div>}
         {tab === 'output' && !(f && (f.lang === 'html' || f.lang === 'css')) && (
           <div className="flex h-full min-h-0 flex-col md:flex-row">
-            <pre className="mono min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-2.5 text-[12.5px] ltr" aria-live="polite">
+            <pre className="mono min-h-[96px] flex-1 overflow-auto whitespace-pre-wrap p-2.5 text-[12.5px] ltr" aria-live="polite">
               {s.run.running ? (s.run.status === 'loading-python' ? t('جارٍ تحميل بيئة Python (Pyodide) لأول مرة — يتطلب الإنترنت…', 'Loading Python (Pyodide) for the first time — needs internet…') : t('جارٍ التشغيل في بيئة معزولة…', 'Running in an isolated sandbox…')) : s.run.stdout}
               {s.run.error && <span className="text-danger">{'\n'}{s.run.error}</span>}
               {!s.run.running && s.run.ms !== undefined && <span className="text-muted">{'\n'}— {s.run.ms} ms</span>}
               {!s.run.running && s.run.note && <span className="text-muted">{'\n'}ⓘ {s.run.note}</span>}
               {!s.run.running && !s.run.stdout && !s.run.error && s.run.ms !== undefined && <span className="text-muted">{'\n'}{t('(انتهى البرنامج دون أن يطبع شيئًا)', '(the program finished without printing anything)')}</span>}
             </pre>
-            <div className="w-full shrink-0 border-t border-line p-2 md:w-56 md:border-s md:border-t-0">
+            <div className="w-full shrink-0 border-t border-line p-2 max-md:flex max-md:items-end max-md:gap-2 md:w-56 md:border-s md:border-t-0">
+              <div className="min-w-0 flex-1">
               <label className="label">{t('مدخلات البرنامج (سطر لكل إدخال)', 'Program input (one line per read)')}</label>
-              <textarea id="program-input" className="field mono ltr" rows={3} value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder={t('مثال:\nسارة\n20', 'e.g.\nSara\n20')} />
-              <div className="mt-1.5 flex gap-1.5">
+              <textarea id="program-input" className="field mono ltr" value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder={t('مثال:\nسارة\n20', 'e.g.\nSara\n20')} rows={2} />
+              </div>
+              <div className="mt-1.5 flex gap-1.5 max-md:mt-0">
                 <button className="btn btn-primary" onClick={() => runActive({ stdin: stdin.split('\n') })} disabled={s.run.running || (p.mode !== 'design' && !canRun(f?.lang))}><Play size={13} />{t('تشغيل', 'Run')}</button>
                 {s.run.running && <button className="btn" onClick={() => { stopRunner(); useApp.setState({ run: { running: false, stdout: '', steps: [], error: t('أُوقف التنفيذ', 'Stopped') } }); }}><Square size={13} />{t('إيقاف', 'Stop')}</button>}
               </div>
-              <p className="mt-1.5 text-[11px] text-muted">{t('يعمل داخل Web Worker معزول بلا وصول إلى الصفحة أو التخزين، مع مهلة زمنية.', 'Runs in an isolated Web Worker with no page/storage access and a time limit.')}</p>
+              <p className="mt-1.5 text-[11px] text-muted max-md:hidden">{t('يعمل داخل Web Worker معزول بلا وصول إلى الصفحة أو التخزين، مع مهلة زمنية.', 'Runs in an isolated Web Worker with no page/storage access and a time limit.')}</p>
             </div>
           </div>
         )}

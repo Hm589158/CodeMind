@@ -97,15 +97,15 @@ export function Landing() {
   return (
     <div className="h-full overflow-auto bg-canvas">
       <header className="safe-top sticky top-0 z-20 border-b border-line/70 bg-surface/80 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-5">
-          <a href="#/" className="flex items-center gap-2.5 text-[17px] font-bold"><img src="./icon.svg" alt="" width={30} height={30} />CodeMind</a>
-          <nav className="ms-auto flex items-center gap-1 text-[13.5px]">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-5 max-[360px]:px-3">
+          <a href="#/" className="flex shrink-0 items-center gap-2.5 text-[17px] font-bold max-[360px]:gap-1.5 max-[360px]:text-[15px]"><img src="./icon.svg" alt="" width={30} height={30} />CodeMind</a>
+          <nav className="ms-auto flex min-w-0 items-center gap-1 text-[13.5px] max-[360px]:gap-0">
             <a className="btn btn-ghost hidden sm:inline-flex" href="#/templates">{t('القوالب', 'Templates')}</a>
             <a className="btn btn-ghost hidden sm:inline-flex" href="#/learn">{t('تعلّم', 'Learn')}</a>
             <a className="btn btn-ghost hidden md:inline-flex" href="#/guide">{t('الدليل', 'Guide')}</a>
             <button className="icon-btn" onClick={() => s.setSettings({ theme: dark ? 'light' : 'dark' })} aria-label={t('المظهر', 'Theme')}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
             <button className="icon-btn" onClick={() => s.setSettings({ lang: rtl ? 'en' : 'ar' })} aria-label="language"><Languages size={17} /></button>
-            <a className="btn btn-primary" href="#/dashboard">{t('ابدأ الآن', 'Get started')}</a>
+            <a className="btn btn-primary max-[360px]:px-2.5" href="#/dashboard">{t('ابدأ الآن', 'Get started')}</a>
           </nav>
         </div>
       </header>
@@ -192,7 +192,7 @@ export function Landing() {
       </section>
 
       <footer className="border-t border-line px-5 py-7 text-center text-[12.5px] text-muted">
-        CodeMind · <a className="hover:text-text" href="#/help">{t('مركز المساعدة', 'Help center')}</a> · <a className="hover:text-text" href="#/guide">{t('دليل الاستخدام', 'User guide')}</a>
+        CodeMind · <a className="tap-target hover:text-text" href="#/help">{t('مركز المساعدة', 'Help center')}</a> · <a className="tap-target hover:text-text" href="#/guide">{t('دليل الاستخدام', 'User guide')}</a>
       </footer>
     </div>
   );

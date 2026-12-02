@@ -119,7 +119,7 @@ export function Dashboard() {
       <div className="mt-6 flex items-center gap-3 overflow-x-auto pb-1">
         <span className="shrink-0 text-[13px] font-medium text-muted">{t('ابدأ من قالب:', 'Start from a template:')}</span>
         {IDEA_TEMPLATES.slice(0, 4).map((m) => <button key={m.id} className="chip shrink-0 py-1 hover:border-brand hover:text-text" onClick={() => createProject({ name: t(m.ar, m.en), mode: 'design', map: ideaMap(m.id, lang) })}>{t(m.ar, m.en)}</button>)}
-        <a className="shrink-0 text-[13px] font-medium text-brand" href="#/templates">{t('كل القوالب', 'All templates')}</a>
+        <a className="tap-target shrink-0 text-[13px] font-medium text-brand" href="#/templates">{t('كل القوالب', 'All templates')}</a>
       </div>
 
       <div className="mb-4 mt-8 flex flex-wrap items-center gap-2">

@@ -48,7 +48,7 @@ export function Outline() {
           style={{ paddingInlineStart: 4 + depth * 14 }}
           onClick={() => s.select(n.id)} onDoubleClick={() => setEdit(n.id)}
         >
-          <button className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted ${kids.length ? '' : 'invisible'}`}
+          <button className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted pointer-coarse:h-8 pointer-coarse:w-8 ${kids.length ? '' : 'invisible'}`}
             onClick={(e) => { e.stopPropagation(); setOpen((o) => { const x = new Set(o); x.has(n.id) ? x.delete(n.id) : x.add(n.id); return x; }); }} aria-label={isOpen ? 'collapse' : 'expand'}>
             <ChevronDown size={14} className={`transition-transform ${isOpen ? '' : 'ltr:-rotate-90 rtl:rotate-90'}`} />
           </button>
