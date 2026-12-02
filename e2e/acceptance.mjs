@@ -287,6 +287,77 @@ try {
   await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1500);
   step('a program reading input asks for it, then uses it', asked && (await pg.locator('pre[aria-live]').innerText()).includes('Hello Sara'));
 
+  // 13f. Mindomo-style: double-click just below a topic adds a subtopic, beside it a sibling
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /New idea map/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    let c = await pg.locator('[data-key]').first().boundingBox();
+    await pg.mouse.dblclick(c.x + c.width / 2, c.y + c.height + 18); await wait(400);
+    await pg.keyboard.type('total = 3'); await pg.keyboard.press('Enter'); await wait(400);
+    c = await pg.locator('[data-key]', { hasText: 'total = 3' }).boundingBox();
+    await pg.mouse.dblclick(c.x + c.width + 24, c.y + c.height / 2); await wait(400);
+    await pg.keyboard.type('print(total * 2)'); await pg.keyboard.press('Enter'); await wait(500);
+    step('double-click below a topic adds a subtopic, beside it a sibling', (await pg.locator('[data-key]').count()) === 3 && (await pg.locator('[data-key]', { hasText: 'print(total * 2)' }).count()) === 1);
+    // 13g. Run works on an idea map (in JavaScript here: Python needs the internet)
+    await pg.getByRole('button', { name: /^Generate code in:/ }).click();
+    await pg.getByRole('menuitemradio', { name: /JavaScript/ }).click(); await wait(300);
+    await pg.getByRole('button', { name: /^Run \(/ }).click(); await wait(1500);
+    step('Run on an idea map shows the output', (await pg.locator('pre[aria-live]').innerText()).includes('6'));
+  }
+
+  // 13h. code maps: adding under a topic that cannot hold code puts the code after it; typing adds code
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: 'JavaScript', exact: true }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    const ed3 = pg.locator('.cm-content').first();
+    await ed3.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('const price = 4;\nconsole.log(price * 2);\n');
+    await wait(1500);
+    await pg.locator('[data-key]', { hasText: /price.*= 4/ }).first().click(); await wait(300);
+    await pg.keyboard.press('Tab'); await wait(300);
+    await pg.keyboard.type('console.log("added")'); await pg.keyboard.press('Enter'); await wait(1500);
+    const txt = await ed3.innerText();
+    step('code maps: Tab under a statement adds code right after it', /const price = 4;\s*console\.log\("added"\);\s*console\.log\(price \* 2\)/.test(txt), txt.replace(/\n/g, ' | ').slice(0, 120));
+    await pg.locator('[data-key]', { hasText: 'price * 2' }).first().click(); await wait(300);
+    await pg.keyboard.type('let done = true'); await pg.keyboard.press('Enter'); await wait(1500);
+    const txt2 = await ed3.innerText();
+    step('code maps: just typing on a selected topic adds code after it', /console\.log\(price \* 2\);\s*let done = true;/.test(txt2), txt2.replace(/\n/g, ' | ').slice(0, 160));
+  }
+
+  // 13i. Java runs in the browser (translated to JavaScript)
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: 'Java', exact: true }).click();
+  await pg.getByRole('button', { name: /Start with an example/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1800);
+  await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1500);
+  step('Java runs in the browser with the right output', (await pg.locator('pre[aria-live]').innerText()).includes('f(5) = 120\nDivision error'));
+
+  // 13j. HTML: the attributes card edits and adds attributes
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    const ed4 = pg.locator('.cm-content').first();
+    await ed4.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('<!DOCTYPE html>\n<html>\n<head>\n  <meta name="viewport" content="width=device-width">\n</head>\n</html>\n');
+    await wait(1500);
+    const shown = await pg.locator('[data-key]', { hasText: 'content="width=device-width"' }).count();
+    await pg.locator('[data-key]', { hasText: 'viewport' }).first().click(); await wait(400);
+    await pg.getByRole('textbox', { name: 'Value of content' }).fill('width=device-width, initial-scale=1');
+    await pg.getByRole('button', { name: 'Add attribute' }).click();
+    await pg.getByRole('textbox', { name: 'Attribute name' }).last().fill('data-x');
+    await pg.getByRole('textbox', { name: /Value of/ }).last().fill('1');
+    await pg.getByRole('button', { name: 'Save' }).click(); await wait(1500);
+    step('HTML attributes are shown on the topic and edited in its card', shown === 1 && (await ed4.innerText()).includes('<meta name="viewport" content="width=device-width, initial-scale=1" data-x="1">'));
+  }
+
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');
   await wait(900);

@@ -125,3 +125,30 @@ describe('editing HTML and CSS from the map', () => {
     expect(r.code).toBe('h1.title {\n  color: red;\n}\n');
   });
 });
+
+describe('HTML attributes on the map', () => {
+  const PAGE = '<!DOCTYPE html>\n<html>\n<head>\n  <meta name="viewport" content="width=device-width">\n  <img src="a.png" alt="Logo" />\n</head>\n</html>\n';
+  const find = (r: CNode, f: (n: CNode) => boolean) => { let x: CNode | undefined; walk(r, (n) => { if (!x && f(n)) x = n; }); return x!; };
+
+  it('labels show every attribute, so no information is hidden', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    expect(find(a.root, (n) => n.props.tag === 'meta').label).toBe('<meta name="viewport" content="width=device-width">');
+  });
+
+  it('changing, adding and removing attributes rewrites only the opening tag', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const meta = find(a.root, (n) => n.props.tag === 'meta');
+    let r = await applyEdit(PAGE, a, { type: 'set', id: meta.id, field: 'attrs', value: 'name="viewport" content="width=device-width, initial-scale=1" data-x="1"' });
+    expect(r.code).toContain('  <meta name="viewport" content="width=device-width, initial-scale=1" data-x="1">\n');
+    const img = find(a.root, (n) => n.props.tag === 'img');
+    r = await applyEdit(PAGE, a, { type: 'set', id: img.id, field: 'attrs', value: 'src="b.png"' });
+    expect(r.code).toContain('<img src="b.png" />');
+  });
+
+  it('attribute lists parse and print back', async () => {
+    const { parseAttrs, serializeAttrs } = await import('../src/core/htmlAttrs');
+    const list = parseAttrs(`charset="utf-8" defer data-x='a b' width=10`);
+    expect(list).toEqual([{ name: 'charset', value: 'utf-8' }, { name: 'defer', value: null }, { name: 'data-x', value: 'a b' }, { name: 'width', value: '10' }]);
+    expect(serializeAttrs(list)).toBe('charset="utf-8" defer data-x="a b" width="10"');
+  });
+});

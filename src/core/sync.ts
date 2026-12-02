@@ -12,7 +12,7 @@ import { paramsText } from './labels';
  */
 export type EditOp =
   | { type: 'rename'; id: string; name: string }
-  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector'; value: string }
+  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs'; value: string }
   | { type: 'delete'; id: string }
   | { type: 'add'; parentId: string; node: CNode; after?: string }
   | { type: 'move'; id: string; parentId: string };
@@ -163,6 +163,15 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         if (nested && text !== (n.props.text || '').trim()) warnings.push('Only the tag was changed: this element contains other elements, edit their text on their own topics.');
         const newInner = nested || !close ? inner : text;
         changes.push({ start: R.node.start.index, end: R.node.end.index, text: `<${tag}${open[2]}>${close ? newInner + `</${tag}>` : ''}` });
+        break;
+      }
+      if (op.field === 'attrs' && R.node) {
+        // value: the new attribute list of an HTML element — only its opening tag changes
+        const orig = code.slice(R.node.start.index, R.node.end.index);
+        const open = orig.match(/^<\s*([A-Za-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*?)(\s*\/?)>/);
+        if (!open) { warnings.push('This element cannot be edited from the map; edit the code directly.'); break; }
+        const attrs = val.trim();
+        changes.push({ start: R.node.start.index, end: R.node.start.index + open[0].length, text: `<${open[1]}${attrs ? ' ' + attrs : ''}${open[3].trim() ? ' /' : ''}>` });
         break;
       }
       if (op.field === 'selector' && R.node) {

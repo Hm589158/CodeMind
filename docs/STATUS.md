@@ -7,10 +7,10 @@
 |---|---|---|---|
 | Python | ✅ full | ✅ (compiled and run in tests) | ✅ Pyodide (needs internet the first time) |
 | JavaScript | ✅ full | ✅ (run in tests) | ✅ |
-| Java | ✅ full | ✅ (compiled with javac and run) | ❌ |
-| Kotlin | ✅ full (primary and secondary constructors, expression bodies, ranges, `when`) | ✅ new (🟡 syntax-checked; compiled when kotlinc is available) | ❌ |
-| C# | ✅ full | ✅ (🟡 syntax-checked; compiled when dotnet is available) | ❌ |
-| C++ | ✅ full | ✅ (compiled with g++ and run) | ❌ |
+| Java | ✅ full | ✅ (compiled with javac and run) | 🟡 translated to JavaScript |
+| Kotlin | ✅ full (primary and secondary constructors, expression bodies, ranges, `when`) | ✅ new (🟡 syntax-checked; compiled when kotlinc is available) | 🟡 translated to JavaScript |
+| C# | ✅ full | ✅ (🟡 syntax-checked; compiled when dotnet is available) | 🟡 translated to JavaScript |
+| C++ | ✅ full | ✅ (compiled with g++ and run) | 🟡 translated to JavaScript |
 | HTML | ✅ elements, attributes, scripts | ✅ markup; pages from idea maps and programs | ✅ live preview |
 | CSS | ✅ rules, at-rules, declarations | ✅ stylesheets | ✅ applied in the page preview |
 
@@ -50,4 +50,4 @@ Removed: TypeScript, C, Go, Rust, PHP, Ruby, Swift, Dart, Bash, R, MATLAB, SQL.
 ## Server and collaboration
 - 🟡 Accounts, cloud projects, sharing and the AI assistant need the server (PostgreSQL) — unchanged in this version.
 - ❌ Real-time collaboration is not implemented.
-- ❌ Running Java, Kotlin, C# and C++ needs a server-side runner container.
+- 🟡 Java, Kotlin, C# and C++ run in the browser by translation to JavaScript; exact compiler behaviour would need a server-side runner.

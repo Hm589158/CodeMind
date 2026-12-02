@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X } from 'lucide-react';
 import { useApp } from '../../state/store';
@@ -9,6 +9,7 @@ import { langFromFilename } from '../../core/languages';
 import { KIND_NAME, KindIcon, PALETTE } from '../../shared/kinds';
 import type { Kind, UIProps } from '../../core/types';
 import { BRANCH_COLORS } from './theme';
+import { AttrCard } from './AttrCard';
 import type { MapNode } from './layout';
 
 const EMOJIS = ['⭐', '✅', '❗', '❓', '💡', '🔥', '🚀', '🎯', '📌', '⚠️', '🐞', '🔒', '📦', '🧪', '⏱️', '❤️'];
@@ -18,7 +19,7 @@ interface Props {
   n: MapNode; design: boolean; isRoot: boolean;
   onAddChild: () => void; onAddSibling: () => void; onEdit: () => void; onConnect: () => void;
   /** changes each time the insert box should open (Tab = child, Enter = sibling in a code map) */
-  insertSignal?: { n: number; mode: 'child' | 'sibling' };
+  insertSignal?: { n: number; mode: 'child' | 'sibling'; seed?: string };
   onInspect?: (tab?: 'format' | 'details' | 'explain' | 'ai') => void;
   /** Phones: show only the essential actions; the rest live in the actions menu. */
   compact?: boolean; onMore?: () => void;
@@ -31,7 +32,16 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
   const [note, setNote] = useState(n.ui?.note || '');
   useEffect(() => { setPop(null); setNote(n.ui?.note || ''); }, [n.ref]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<'child' | 'sibling'>('child');
-  useEffect(() => { if (insertSignal?.n) { setMode(insertSignal.mode); setPop('insert'); } }, [insertSignal]);
+  const popRef = useRef(pop); popRef.current = pop;
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!insertSignal?.n) return;
+    const seed = insertSignal.seed;
+    // keys typed on the map before the box has focus are appended, so nothing typed is lost
+    if (seed) setTyped((prev) => (popRef.current === 'insert' ? prev + seed : seed)); else if (popRef.current !== 'insert') setTyped('');
+    setMode(insertSignal.mode); setPop('insert');
+    requestAnimationFrame(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  }, [insertSignal]);
   const [typed, setTyped] = useState('');
   const lang = useApp((s) => langFromFilename(s.project?.activeFile || '')?.id);
   const example = lang === 'html' ? '<p>Hello</p>' : lang === 'css' ? 'color: teal' : lang === 'python' ? 'print(total)' : 'if x > 0';
@@ -48,7 +58,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
               {!design && (
                 <form className="col-span-2 mb-1" onSubmit={(e) => { e.preventDefault(); insertTyped(); }}>
                   <input
-                    autoFocus className="input h-9 w-full font-mono text-[12.5px] max-md:h-11 max-md:text-[16px]" value={typed} onChange={(e) => setTyped(e.target.value)}
+                    ref={inputRef} autoFocus className="field h-9 w-full font-mono text-[12.5px] max-md:h-11 max-md:text-[16px]" value={typed} onChange={(e) => setTyped(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setPop(null); } }}
                     placeholder={`${t('اكتب كودًا أو نصًا، مثل', 'Type code or text, e.g.')} ${example}`} aria-label={t('العنصر الجديد', 'New element')}
                   />
@@ -72,7 +82,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
   );
   return (
     <div
-      className="mm-ui mm-toolbar no-print absolute left-1/2 top-3 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 max-md:bottom-16 max-md:top-auto md:@max-[820px]:top-[58px]"
+      className="mm-ui mm-toolbar no-print absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-col items-center max-md:bottom-16 max-md:top-auto max-md:flex-col-reverse md:@max-[820px]:top-[58px]"
       onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
     >
       <div className="pill mm-scroll flex items-center gap-0.5 overflow-x-auto p-1">
@@ -96,6 +106,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
         {compact && onMore && <Btn icon={MoreHorizontal} label={t('المزيد', 'More')} on={onMore} />}
       </div>
 
+      {n.kind === 'element' && !pop && <AttrCard refId={n.ref} />}
       {pop === 'insert' && compact && !design && createPortal(
         // phones: a panel under the header, outside the map (never under the on-screen keyboard or off-screen)
         <div className="pill slide-in fixed inset-x-3 top-[calc(66px+env(safe-area-inset-top))] z-[60] p-2" onPointerDown={(e) => e.stopPropagation()}>

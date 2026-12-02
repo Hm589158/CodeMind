@@ -25,6 +25,7 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 **Mind map (Mindomo-style)**
 - Four layouts: balanced (both sides), branches right, branches left, org chart.
 - One colour per main branch, inherited by its sub-topics; organic tapered branches; filled main topics and underlined sub-topics.
+- Double-click just below a topic for a subtopic, just beside it for a sibling (double-tap on phones).
 - Shortcuts: `Tab` subtopic · `Enter` sibling · `F2` or just start typing to edit · `Space` fold · `Delete` remove · arrows to move around · `Ctrl+F` search · `Ctrl+0` fit.
 - Drag a topic onto another to move it, relationship arrows, colours, shapes, icons and notes.
 - Contextual toolbar for the selected topic, outline view, mini map, and a presentation mode that walks through the main branches.
@@ -43,7 +44,8 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 - Deterministic generation in all eight languages: Python, JavaScript, Java, Kotlin, C# and C++ (with a test file), plus **HTML and CSS** — an idea map becomes a web page with its stylesheet, a program becomes a page that runs it, and element/rule maps become markup and styles. Translation between languages, including their idioms (string interpolation, list methods, lambdas, interfaces).
 - One clear **language picker**: in the top bar (language of the open file, or the language to generate an idea map in), in the code header, in the generation dialog and when creating a code project.
 - Live, sandboxed **preview** of HTML pages (with the project's CSS and JavaScript inlined).
-- Run Python and JavaScript in the browser with step-by-step tracing; programs that read input ask for it.
+- **Run** in the browser: Python and JavaScript directly, Java, Kotlin, C# and C++ translated to JavaScript; idea maps run the program they describe; step-by-step tracing; programs that read input ask for it.
+- Add code anywhere on a code map: Tab, Enter or just type — the box shows what the text becomes; HTML elements show all their attributes and have an editable attributes card.
 
 **Projects and templates**
 - Ready-made idea maps (brainstorm, project plan, study notes, SWOT, app architecture) and program maps that generate code.
@@ -82,9 +84,9 @@ Every push to `main` builds the static site and publishes it to GitHub Pages (`.
 ## Tests
 
 ```bash
-npm test               # 106 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
+npm test               # 117 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
 npm run build && npm run preview &
-npm run test:e2e       # browser acceptance: 30 desktop steps + 24 phone/touch steps (Playwright)
+npm run test:e2e       # browser acceptance: 36 desktop steps + 26 phone/touch steps (Playwright)
 npm run test:server    # server integration tests (requires TEST_DATABASE_URL)
 ```
 

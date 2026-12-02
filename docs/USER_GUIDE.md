@@ -24,8 +24,8 @@ From **My projects**:
 ## 4. Building a map
 | Action | How |
 |---|---|
-| Add a subtopic | `Tab` or the + button |
-| Add a sibling topic | `Enter` |
+| Add a subtopic | `Tab`, the + button, or **double-click just below** a topic |
+| Add a sibling topic | `Enter`, or **double-click just beside** a topic (left or right) |
 | Edit the text | Double-click, `F2`, or just start typing |
 | Fold / unfold a branch | `Space` or the circle next to the topic |
 | Delete | `Delete` |
@@ -46,7 +46,8 @@ From **My projects**:
 | More actions (add, colour, fold, connect, delete…) | Long-press, or ⋯ in the topic toolbar |
 | Move a topic | Long-press, then drag onto the new parent |
 | Pan / zoom | Swipe / pinch with two fingers |
-| Zoom in on a spot | Double-tap the background |
+| Add a subtopic / sibling | Double-tap just below / just beside a topic |
+| Zoom in on a spot | Double-tap the empty background |
 
 On phones the panels (outline, details, explain, assistant, checks) open from the bottom navigation as sheets; tap outside a sheet to close it. CodeMind can be installed on the home screen from the browser's share/install menu.
 
@@ -68,16 +69,19 @@ Write topics in a code-like form and they become real elements:
 - `def add(a: int, b: int) -> int` → function
 - `class Account` → class · `print "Hello"` → output · `return x` → return
 
-Or use "Insert code element". Then press **Generate code** (the language button beside it chooses the language): the code appears together with a list of missing information and assumptions, and you can try running it, download it as a ZIP or add it to the project.
+While you type a topic, a small label under it says what it will become: **Idea (text)** or **Code: If**, **Code: Output**… Or use "Insert code element". Press **Run** to run the program the map describes, or **Generate code** (the language button beside it chooses the language): the code appears together with a list of missing information and assumptions, and you can try running it, download it as a ZIP or add it to the project.
 
 ## 7. From code to the map
 - In **Split** view the code and the map update together. Click a line to highlight its topic, or a topic to highlight its line.
 - Detail level: **1** classes and functions · **2** structure · **3** logic (conditions and loops) · **4** details · **5** every line.
 - Editing a topic (name, condition, value…) becomes a precise change to the code, previewed as a diff before it is applied.
+- **Adding code:** select a topic and press `Tab` (or +), `Enter`, or simply start typing — a box opens where you type the code (`print(total)`, `if x > 0`, `<p>Hello</p>`, `color: red`) and it shows what it will become. Code added under a topic that cannot contain code (an import, a print, a variable, a `<meta>`) goes right after it. Added code is applied at once; `Ctrl+Z` undoes it.
+- **HTML attributes:** every attribute is shown on its topic (`<meta name="viewport" content="…">`). Selecting an element opens its card: change any value, remove an attribute, add new ones, or edit the element's text, then **Save** — the code is updated.
+- If something cannot be done, a message appears at the bottom of the screen explaining why.
 - "Copy as an editable idea map" turns a code map into a free map that can be generated in another language.
 
 ## 8. Running and tracing
-**Run** (`Ctrl+Enter`) executes Python and JavaScript in an isolated sandbox in the browser. In "Execution trace" step through the program: the current topic lights up on the map and variable values are shown.
+**Run** (`Ctrl+Enter`) executes the program in an isolated sandbox in the browser: Python (downloaded the first time) and JavaScript directly; **Java, Kotlin, C# and C++ are translated to JavaScript and run** (a note says so — very advanced programs can behave differently from a real compiler). In idea maps, Run runs the program the map describes. If the program reads input (`input()`, `prompt()`), type the values in **Program input**, one per line. In "Execution trace" step through the program: the current topic lights up on the map and variable values are shown.
 
 ## 9. Saving, exporting and sharing
 - Projects are saved automatically; `Ctrl+S` saves a named version you can restore from the **Versions** panel.

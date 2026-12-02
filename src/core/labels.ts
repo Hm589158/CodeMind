@@ -1,3 +1,4 @@
+import { parseAttrs } from './htmlAttrs';
 import type { CNode } from './types';
 
 const cut = (s: string | undefined, n = 60) => {
@@ -45,7 +46,13 @@ export function labelOf(n: CNode): string {
     case 'io': return `${cut(p.callee || n.name, 28)}(${cut(p.args || p.prompt, 34)})`;
     case 'statement': return cut(p.text, 60);
     case 'comment': return `# ${cut(p.text, 50)}`;
-    case 'element': return `<${n.name}>${p.text ? ' ' + cut(p.text, 30) : ''}`;
+    case 'element': {
+      // every attribute is shown (id and class are already part of the name: tag#id.class)
+      const inName = /[#.]/.test(n.name || '');
+      const other = parseAttrs(p.attrs).filter((x) => !inName || (x.name !== 'id' && x.name !== 'class'))
+        .map((x) => (x.value === null ? x.name : `${x.name}="${cut(x.value, 48)}"`)).join(' ');
+      return `<${n.name}${other ? ' ' + other : ''}>${p.text ? ' ' + cut(p.text, 40) : ''}`;
+    }
     case 'rule': return cut(n.name, 50);
     case 'query': return cut(p.text, 60);
     case 'note': return cut(n.name || p.description, 1200);

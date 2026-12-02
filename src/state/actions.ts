@@ -43,7 +43,8 @@ export async function performEdit(op: EditOp): Promise<void> {
     for (const w of result.warnings) s.log_('warn', w);
     if (!result.changes.length) { if (!result.warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return; }
     // adding code is applied at once when the result is valid (Ctrl+Z undoes it); other edits are previewed as a diff
-    if ((s.settings.autoApply || op.type === 'add') && result.valid && !result.infoLoss) applyPatch(file.path, result.code);
+    const precise = op.type === 'add' || (op.type === 'set' && ['attrs', 'element', 'selector'].includes(op.field));
+    if ((s.settings.autoApply || precise) && result.valid && !result.infoLoss) applyPatch(file.path, result.code);
     else s.setPending({ result, op, path: file.path });
   } catch (e) {
     s.log_('error', String((e as Error).message || e));
@@ -94,6 +95,12 @@ export function addChild(parentId: string, kind: Kind, extra: Partial<CNode> = {
   }
   performEdit({ type: 'add', parentId, node });
   return node;
+}
+
+/** Replace the attributes of an HTML element topic (code maps patch its opening tag). */
+export function setElementAttrs(id: string, attrs: string) {
+  if (isDesign()) { updateNode(id, { props: { attrs: attrs || undefined } }); return; }
+  performEdit({ type: 'set', id, field: 'attrs', value: attrs });
 }
 
 /** Topics whose code can contain other code (blocks, classes, functions, elements, rules). */

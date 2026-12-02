@@ -7,7 +7,8 @@ import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { mindmap } from '../../core/diagrams';
 import { walk, findNode, type CNode } from '../../core/types';
-import { KIND_ICON, ioIcon } from '../../shared/kinds';
+import { KIND_ICON, KIND_NAME, ioIcon } from '../../shared/kinds';
+import { nodeFromLabel } from '../../core/formats';
 import { addChild, addSibling, deleteNodes, moveNode, copyNodes, pasteNodes, duplicateNode, toggleCollapse, collapseAll, commitLabel, addRelation, removeRelation } from '../../state/actions';
 import { askText, askConfirm } from '../../shared/ui/dialogs';
 import { exportTarget } from '../canvas/registry';
@@ -227,7 +228,8 @@ export function MindMap({ onInspect }: MindMapProps) {
   const pendingEdit = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
-  const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling' }>({ n: 0, mode: 'child' });
+  const lastSeed = useRef(0);
+  const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string }>({ n: 0, mode: 'child' });
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
   const phone = usePhone();
   const coarse = useCoarse();
@@ -515,11 +517,16 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (e.key === 'Enter') { e.preventDefault(); addSiblingTopic(sel); }
     else if (e.key === 'F2') { e.preventDefault(); startEdit(sel); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteNodes(st.multi.length > 1 ? st.multi : [sel]); }
-    else if (e.key === ' ') { e.preventDefault(); toggleCollapse(sel); }
+    else if (e.key === ' ' && (design || Date.now() - lastSeed.current >= 1500)) { e.preventDefault(); toggleCollapse(sel); }
     else if (mod && e.key.toLowerCase() === 'c') copyNodes(st.multi.length ? st.multi : [sel]);
     else if (mod && e.key.toLowerCase() === 'v') pasteNodes(sel);
     else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateNode(sel); }
     else if (!mod && !e.altKey && e.key.length === 1 && design) { e.preventDefault(); startEdit(sel, e.key); }
+    else if (!mod && !e.altKey && e.key.length === 1 && (e.key !== ' ' || Date.now() - lastSeed.current < 1500)) {
+      // code maps: typing adds code (keys typed before the box has focus are passed on to it)
+      e.preventDefault(); lastSeed.current = Date.now();
+      setInsertSignal((x) => ({ n: x.n + 1, mode: sel === root.id ? 'child' : 'sibling', seed: e.key }));
+    }
   };
 
   const startPresent = () => {
@@ -599,7 +606,7 @@ export function MindMap({ onInspect }: MindMapProps) {
         {dragNode && drag && (
           <div className="mm-drag pointer-events-none absolute rounded-lg px-3 py-1.5 text-[13px] font-medium text-white shadow-xl" style={{ left: drag.x + 8, top: drag.y + 8, background: dragNode.color }}>{dragNode.label}</div>
         )}
-        {editNode && editing && <EditBox n={editNode} p={pos(editNode.id)} text={editing.text} onDone={(txt) => {
+        {editNode && editing && <EditBox hint={design} n={editNode} p={pos(editNode.id)} text={editing.text} onDone={(txt) => {
           setEditing(null);
           if (txt !== null) commitLabel(editNode.ref, txt, { fresh: editing.fresh });
           else if (editing.fresh) useApp.getState().undo(); // Esc on a topic that was just created cancels its creation
@@ -779,7 +786,8 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
   );
 });
 
-function EditBox({ n, p, text, onDone, onTab }: { n: MapNode; p: Pt; text: string; onDone: (t: string | null) => void; onTab: (t: string) => void }) {
+function EditBox({ n, p, text, onDone, onTab, hint }: { n: MapNode; p: Pt; text: string; onDone: (t: string | null) => void; onTab: (t: string) => void; hint?: boolean }) {
+  const t = useT();
   const st = nodeStyle(n.depth, n.boxed);
   const [v, setV] = useState(text);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -788,11 +796,20 @@ function EditBox({ n, p, text, onDone, onTab }: { n: MapNode; p: Pt; text: strin
   const finish = (val: string | null) => { if (done.current) return; done.current = true; onDone(val); };
   const lines = Math.max(1, v.split('\n').length);
   const w = Math.max(p.w, Math.min(420, v.length * (st.font * 0.62) + st.padX * 2 + 24));
+  const h = Math.max(p.h + 4, lines * st.lineHeight + st.padY * 2 + 6);
+  // what the typed text becomes: an idea (plain text) or a code element (if, loop, print, <p>, color: red …)
+  const kind = hint && v.trim() && n.depth > 0 ? nodeFromLabel(v.trim()).kind : null;
   return (
+    <>
+    {kind && (
+      <div className="mm-ui pointer-events-none absolute z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] text-muted shadow-sm" style={{ left: p.x, top: p.y - p.h / 2 + h + 4 }}>
+        {kind === 'note' ? <>💡 {t('فكرة (نص)', 'Idea (text)')}</> : <><span className="text-brand">{'</>'}</span>{t('كود:', 'Code:')} <b className="text-text">{t(...(KIND_NAME[kind] || [kind, kind]))}</b></>}
+      </div>
+    )}
     <textarea
       ref={ref} value={v} dir="auto" spellCheck={false}
       className="mm-edit mm-ui absolute z-20 resize-none rounded-lg border-2 border-brand bg-surface shadow-lg outline-none"
-      style={{ left: p.x - w / 2, top: p.y - p.h / 2 - 2, width: w, height: Math.max(p.h + 4, lines * st.lineHeight + st.padY * 2 + 6), padding: `${st.padY}px ${st.padX}px`, fontSize: isCoarse() ? Math.max(16, fontSize(st, n.mono, n.depth)) : fontSize(st, n.mono, n.depth), lineHeight: `${st.lineHeight}px`, fontWeight: st.weight, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT, color: 'var(--text)' }}
+      style={{ left: p.x - w / 2, top: p.y - p.h / 2 - 2, width: w, height: h, padding: `${st.padY}px ${st.padX}px`, fontSize: isCoarse() ? Math.max(16, fontSize(st, n.mono, n.depth)) : fontSize(st, n.mono, n.depth), lineHeight: `${st.lineHeight}px`, fontWeight: st.weight, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT, color: 'var(--text)' }}
       onChange={(e) => setV(e.target.value)}
       onPointerDown={(e) => e.stopPropagation()} enterKeyHint="done"
       onKeyDown={(e) => {
@@ -803,6 +820,7 @@ function EditBox({ n, p, text, onDone, onTab }: { n: MapNode; p: Pt; text: strin
       }}
       onBlur={() => finish(v)}
     />
+    </>
   );
 }
 

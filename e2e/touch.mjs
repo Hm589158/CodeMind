@@ -104,6 +104,19 @@ fs.mkdirSync(OUT, { recursive: true });
   // bottom bar fits the screen
   const bar = await p.locator('.mm-bar').boundingBox();
   ok('map bar fits the screen width', bar.x >= 0 && bar.x + bar.width <= 390, `${Math.round(bar.width)}px`);
+  // code map on a phone: the add panel is on screen with every choice reachable, and adding works
+  await p.goto(BASE + '#/projects'); await w(900);
+  await p.getByRole('button', { name: /Map from code/ }).tap(); await w(300);
+  await p.getByRole('radio', { name: /Python/ }).tap();
+  await p.getByRole('button', { name: /Start with an example/ }).tap();
+  await p.waitForURL(/workspace/); await w(1800);
+  await p.locator('.mm-topic', { hasText: 'import math' }).tap(); await w(400);
+  await p.getByRole('button', { name: /Add code/ }).first().tap(); await w(500);
+  const panel = await p.getByRole('textbox', { name: 'New element' }).boundingBox();
+  const vh = p.viewportSize().height;
+  ok('code map: the add panel is fully on screen', !!panel && panel.y >= 0 && panel.y + panel.height <= vh);
+  await p.getByRole('textbox', { name: 'New element' }).fill('print("added")'); await p.keyboard.press('Enter'); await w(1500);
+  ok('code map: adding under a topic that cannot hold code works on a phone', await p.locator('.mm-topic', { hasText: 'print("added")' }).count() === 1);
   // dashboard header
   await p.goto(BASE + '#/dashboard'); await w(1200);
   const hdr = await p.evaluate(() => document.querySelector('header').scrollWidth <= window.innerWidth);

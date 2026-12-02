@@ -88,3 +88,19 @@ The site was used the way real people would use it, one persona at a time, in a 
 Regression tests added: `tests/idioms.test.ts` (modern JavaScript and typical Java translated and **run** with the same output in Python, JavaScript and Java; valid Kotlin and C# with real interfaces), HTML/CSS map edits in `tests/web.test.ts`, three new desktop browser steps and one new phone step.
 
 Results: **106 unit tests, 30 desktop browser steps and 24 phone/touch steps — all passing.**
+
+## Round 4: blockers reported by the user
+
+| # | Problem | Fix |
+|---|---|---|
+| 33 | **Adding code from a code map did nothing**: under a topic that cannot contain code (an import, a print, a variable) the insert failed and the reason only went to a hidden log | The code goes right after that topic; `Enter` adds after the selected topic; valid additions are applied at once (undo with `Ctrl+Z`); every warning or error is shown as a message on screen |
+| 34 | On phones the **+ options opened below the screen edge** | The add panel opens under the header, fully visible, with a scrollable list |
+| 35 | No way to add topics like in Mindomo by double-clicking | Double-click/tap just below a topic adds a subtopic, just beside it a sibling |
+| 36 | Typing on a selected code topic did nothing; it was not clear whether a typed topic would be code or text | Typing opens the add box with the text; the box and the topic editor show what the text becomes (Idea, or Code: If / Output / …) |
+| 37 | **Run showed nothing** in idea maps (the output panel existed only in code maps) and for Java, Kotlin, C# and C++ (only a hidden log line) | Output panel in idea maps; Java, Kotlin, C# and C++ run in the browser by translation to JavaScript, with a note; "(the program finished without printing anything)" when there is no output |
+| 38 | The C# and C++ examples printed wrong results when translated (NaN, missing method) | Numeric fields start at 0, C++ member initialiser lists and `Counter c(0)` are kept, `cout << "a " << x` does not add spaces, integer division and `super(...)` are translated — every example now prints what the real compiler prints |
+| 39 | The Python runtime could fail to load on slow connections (the 60 s limit included the download) | The limit counts only the program; a second download mirror |
+| 40 | **HTML attributes were hidden** on the map (`<meta>` showed nothing about the tag) | Topics show every attribute; selecting an element opens a card to change, remove and add attributes and edit its text, written back into the code |
+| 41 | `<meta>`, `<link>` and other void elements included the following whitespace, so code added after them landed one element too late | Element ranges end at the element |
+
+Results: **117 unit tests, 36 desktop browser steps and 26 phone/touch steps — all passing.**
