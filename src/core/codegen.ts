@@ -1,5 +1,6 @@
 import type { CNode, Kind, Param } from './types';
 import { LANG_BY_ID } from './languages';
+import { generateWeb } from './codegen-web';
 
 /**
  * Deterministic code generators: IR (mind map) → source code.
@@ -8,11 +9,18 @@ import { LANG_BY_ID } from './languages';
 export const CODEGEN_TARGETS = ['python', 'javascript', 'java', 'kotlin', 'csharp', 'cpp'] as const;
 export type Target = (typeof CODEGEN_TARGETS)[number];
 
+/** Web targets: markup and stylesheets (see codegen-web.ts). */
+export const WEB_TARGETS = ['html', 'css'] as const;
+/** Every language a map can be turned into. */
+export const GEN_TARGETS = [...CODEGEN_TARGETS, ...WEB_TARGETS] as const;
+export type GenTarget = (typeof GEN_TARGETS)[number];
+
 export interface GenOptions {
-  lang: Target;
+  lang: GenTarget;
   comments?: boolean;
   tests?: boolean;
   sourceLang?: string;       // language the expressions in the map were written in (for raw statements)
+  title?: string;            // html: page title (defaults to the central topic)
 }
 export interface GenIssue { severity: 'error' | 'warning' | 'assumption'; nodeId?: string; message: string }
 export interface GenResult { files: { path: string; content: string }[]; main: string; mainPath: string; issues: GenIssue[] }
@@ -74,12 +82,43 @@ export function expr(e: string | undefined, lang: string, selfName = 'this'): st
       y = y.replace(/\blen\(([^()]+)\)/g, (_m, a) => lang === 'java' || lang === 'cpp' ? `${a}.size()` : lang === 'csharp' ? `${a}.Count` : lang === 'kotlin' ? `${a}.size` : `${a}.length`);
       y = y.replace(/\bstr\(([^()]+)\)/g, (_m, a) => lang === 'java' ? `String.valueOf(${a})` : lang === 'cpp' ? `to_string(${a})` : lang === 'csharp' ? `${a}.ToString()` : lang === 'kotlin' ? `${a}.toString()` : `String(${a})`);
       y = y.replace(/(\w+(?:\[[^\]]*\])?|\([^()]*\))\s*\/\/\s*(\w+|\([^()]*\))/g, (_m, a, b) => (lang === 'javascript' ? `Math.floor(${a} / ${b})` : `${a} / ${b}`));
+      if (SRC === 'python') y = pyBuiltins(y, lang);
     }
     return y;
   });
   if (!isPy(lang) && /^'[^']*'$/.test(s) && lang !== 'javascript') s = `"${s.slice(1, -1).replace(/"/g, '\\"')}"`;
   if (lang === 'java' || lang === 'cpp' || lang === 'kotlin' || lang === 'csharp') s = s.replace(/'((?:[^'\\]|\\.){2,})'/g, (_m, a) => `"${a}"`);
   return s;
+}
+
+/** Python built-ins used in maps that came from Python code, written the target language's way. */
+function pyBuiltins(y: string, lang: string): string {
+  const arg = '([^()]*(?:\\([^()]*\\)[^()]*)*)';
+  return y
+    .replace(new RegExp(`\\bsum\\(${arg}\\)`, 'g'), (_m, a) => ({
+      javascript: `${a}.reduce((s, v) => s + v, 0)`, java: `${a}.stream().mapToDouble(v -> v).sum()`, kotlin: `${a}.sum()`,
+      csharp: `${a}.Sum()`, cpp: `accumulate(${a}.begin(), ${a}.end(), 0.0)`,
+    } as Record<string, string>)[lang] ?? _m)
+    .replace(new RegExp(`\\b(max|min)\\(${arg}\\)`, 'g'), (_m, f: string, a: string) => {
+      const many = splitTopLevel(a).length > 1;
+      const F = f[0].toUpperCase() + f.slice(1);
+      if (many) return ({ javascript: `Math.${f}(${a})`, java: `Math.${f}(${a})`, kotlin: `${f}Of(${a})`, csharp: `Math.${F}(${a})`, cpp: `${f}(${a})` } as Record<string, string>)[lang] ?? _m;
+      return ({ javascript: `Math.${f}(...${a})`, java: `Collections.${f}(${a})`, kotlin: `${a}.${f}OrNull()!!`, csharp: `${a}.${F}()`, cpp: `*${f}_element(${a}.begin(), ${a}.end())` } as Record<string, string>)[lang] ?? _m;
+    })
+    .replace(new RegExp(`\\bround\\(${arg}\\)`, 'g'), (_m, a: string) => {
+      const [x, d] = splitTopLevel(a);
+      if (d === undefined) return _m;
+      if (lang === 'csharp') return `Math.Round(${x}, ${d})`;
+      const p = lang === 'cpp' ? `pow(10, ${d})` : `Math.pow(10, ${d})`;
+      return `${lang === 'cpp' ? 'round' : 'Math.round'}((${x}) * ${p}) / ${p}`;
+    })
+    .replace(/\bmath\.(pi|e)\b/g, (_m, c: string) => (lang === 'cpp' ? (c === 'pi' ? 'M_PI' : 'M_E') : lang === 'csharp' ? `Math.${c.toUpperCase()}` : `Math.${c.toUpperCase()}`))
+    .replace(/\bmath\.(\w+)\(/g, (_m, f: string) => {
+      const g = f === 'fabs' ? 'abs' : f;
+      return lang === 'cpp' ? `${g}(` : lang === 'csharp' ? `Math.${g[0].toUpperCase()}${g.slice(1)}(` : `Math.${g}(`;
+    })
+    .replace(/\b(?<!\.)abs\(/g, ({ javascript: 'Math.abs(', java: 'Math.abs(', kotlin: 'Math.abs(', csharp: 'Math.Abs(', cpp: 'abs(' } as Record<string, string>)[lang] ?? 'abs(')
+    .replace(/\b(?<!\.)round\(/g, ({ javascript: 'Math.round(', java: 'Math.round(', kotlin: 'Math.round(', csharp: 'Math.Round(', cpp: 'round(' } as Record<string, string>)[lang] ?? 'round(');
 }
 
 type AType = 'int' | 'float' | 'str' | 'bool' | 'list' | 'dict' | 'void' | 'any' | string;
@@ -929,7 +968,13 @@ function testCases(fns: CNode[]): { fn: string; call: string; expected: string }
 }
 
 export function generate(root: CNode, opts: GenOptions): GenResult {
-  const L = opts.lang;
+  const L0 = opts.lang;
+  if (L0 === 'html' || L0 === 'css') {
+    // programs become a page running their JavaScript; idea maps a structured page; element/rule maps their markup
+    const script = L0 === 'html' ? generate(root, { ...opts, lang: 'javascript', tests: false }).main : undefined;
+    return generateWeb(root, { lang: L0, script, title: opts.title });
+  }
+  const L: Target = L0;
   const spec = LANG_BY_ID[L];
   const ctx: Ctx = {
     lang: L, unit: spec?.indent || '    ', issues: [], comments: opts.comments !== false, sourceLang: opts.sourceLang,
@@ -1062,7 +1107,9 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       if (/\bstring\b|to_string|getline/.test(all) || ctx.needs.has('string')) head.push('#include <string>');
       if (ctx.needs.has('stdexcept') || /runtime_error|exception/.test(all)) head.push('#include <stdexcept>');
       if (/\bmap</.test(all)) head.push('#include <map>');
-      if (/\b(sqrt|pow|abs|floor|ceil)\(/.test(all)) head.push('#include <cmath>');
+      if (/\b(sqrt|pow|abs|floor|ceil|round)\(/.test(all)) head.push('#include <cmath>');
+      if (/\baccumulate\(/.test(all)) head.push('#include <numeric>');
+      if (/\b(max_element|min_element|sort)\(/.test(all)) head.push('#include <algorithm>');
       for (const n of ctx.needs) if (n.startsWith('import:') && /^[\w./]+$/.test(n.slice(7)) && !/iostream|vector|string/.test(n)) head.push(`#include <${n.slice(7)}>`);
       head.push('using namespace std;', '');
       if (desc && ctx.comments) head.push(`// ${desc}`, '');
@@ -1102,6 +1149,13 @@ function dedupeIssues(xs: GenIssue[]): GenIssue[] {
 
 /** Generate a statement / declaration snippet for one node (used by the sync engine when a node is added). */
 export function genSnippet(node: CNode, lang: string, depth: number, unit: string, inClass?: CNode): string | null {
+  if (lang === 'html' || lang === 'css') {
+    const r = generateWeb({ id: 'snippet', kind: 'file', props: {}, children: [node] }, { lang });
+    if (lang === 'css') return r.main.trimEnd();
+    if (node.kind !== 'element') return node.kind === 'note' || node.kind === 'statement' ? `<p>${(node.name || node.props.text || '').replace(/</g, '&lt;')}</p>` : null;
+    const body = r.main.match(/<body>\n([\s\S]*)\n\s*<\/body>/)?.[1] || '';
+    return body.split('\n').map((l) => l.replace(/^ {4}/, '')).join('\n');
+  }
   if (!(CODEGEN_TARGETS as readonly string[]).includes(lang)) return null;
   const ctx: Ctx = { lang: lang as Target, unit, issues: [], comments: true, sourceLang: lang, self: 's', globals: new Set(), needs: new Set(), declared: new Set(['*']), inClass, classNames: CLASSES };
   // inside an existing scope assume variables may already exist: don't redeclare assignments

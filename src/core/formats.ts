@@ -11,6 +11,15 @@ export function nodeFromLabel(raw: string): CNode {
   const mk = (kind: Kind, name?: string, props: CNode['props'] = {}): CNode => ({ id: newId(), kind, name, props, children: [], origin: 'import' });
   let m: RegExpMatchArray | null;
   const L = label;
+  // ---- web: <tag attrs>text</tag>, CSS selectors and declarations
+  if ((m = L.match(/^<([a-zA-Z][\w-]*)((?:\s+[^<>]*?)?)\s*\/?>\s*([^<]*?)\s*(?:<\/\1\s*>)?$/))) {
+    const attrs = m[2].trim();
+    const id = attrs.match(/\bid=["']?([^"'\s>]+)/)?.[1];
+    const cls = attrs.match(/\bclass=["']([^"']+)/)?.[1];
+    const el = mk('element', m[1].toLowerCase() + (id ? '#' + id : '') + (cls ? '.' + cls.split(/\s+/).join('.') : ''), { tag: m[1].toLowerCase(), attrs: attrs || undefined, text: m[3] || undefined, content: m[3] || undefined });
+    return el;
+  }
+  if ((m = L.match(CSS_DECL))) return mk('statement', undefined, { text: `${m[1]}: ${m[2].trim()};` });
   if ((m = L.match(/^(?:class|صنف|كلاس)\s+([\w؀-ۿ]+)\s*(?:\(([^)]*)\)|(?:extends|يرث من|:)\s*([\w, ]+))?/i))) return mk('class', m[1], { bases: (m[2] || m[3] || '').split(',').map((s) => s.trim()).filter(Boolean) });
   if ((m = L.match(/^(?:def|function|func|fn|دالة|الدالة)\s+([\w؀-ۿ]+)\s*\(([^)]*)\)\s*(?:(?:->|:|→)\s*([\w[\]<>]+))?/i))) return mk('function', m[1], { params: parseParams(m[2]), returnType: m[3] });
   if ((m = L.match(/^(?:method|طريقة)\s+([\w]+)\s*\(([^)]*)\)/i))) return mk('method', m[1], { params: parseParams(m[2]) });
@@ -45,10 +54,28 @@ export function nodeFromLabel(raw: string): CNode {
     if (op !== '=' || /[.[]/.test(m[1])) return mk('assign', m[1], { op, value: m[4] });
     return mk('variable', m[1], { dataType: m[2], value: m[4] });
   }
+  if (isCssSelector(L)) { const sel = L.replace(/\s*\{$/, '').trim(); return mk('rule', sel, { selector: sel }); }
   if ((m = L.match(/^(?:call|استدع[يِ]?)\s+([\w.]+)\s*\((.*)\)$/i)) || (m = L.match(/^([A-Za-z_][\w.]*)\s*\((.*)\)$/))) return mk('call', m[1], { callee: m[1], args: m[2] });
   const n = mk('note', label);
   n.props.description = label;
   return n;
+}
+
+/** CSS declarations typed as topics: `color: red`, `--gap: 8px`, `max-width: 600px` … */
+const CSS_DECL = /^(--[\w-]+|color|background(?:-[\w-]+)?|margin(?:-[\w-]+)?|padding(?:-[\w-]+)?|border(?:-[\w-]+)?|outline(?:-[\w-]+)?|font(?:-[\w-]+)?|display|position|inset|top|left|right|bottom|(?:max-|min-)?(?:width|height)|aspect-ratio|gap|row-gap|column-gap|flex(?:-[\w-]+)?|grid(?:-[\w-]+)?|justify-[\w-]+|align-[\w-]+|place-[\w-]+|text-[\w-]+|line-height|letter-spacing|white-space|opacity|visibility|transition(?:-[\w-]+)?|transform|animation(?:-[\w-]+)?|box-shadow|box-sizing|z-index|overflow(?:-[xy])?|cursor|list-style(?:-[\w-]+)?|content|filter|object-fit)\s*:\s*([^;?]+);?$/;
+
+const HTML_TAGS = new Set('html head body header footer main nav section article aside div span p a h1 h2 h3 h4 h5 h6 ul ol li img button input form label select textarea table tr td th thead tbody figure figcaption video audio canvas svg strong em small code pre blockquote'.split(' '));
+
+/** `.card`, `#app`, `nav a:hover`, `@media (…)`, `header {` — but not prose such as "for i from 1 to 10". */
+function isCssSelector(L: string): boolean {
+  if (/^@(media|supports|keyframes|font-face|layer|container)\b/.test(L)) return true;
+  const braced = /\{$/.test(L);
+  const sel = L.replace(/\s*\{$/, '').trim();
+  if (!sel || /[;=]|\)\s*\(/.test(sel)) return false;
+  const tokens = sel.split(/\s*[>+~,]\s*|\s+/).filter(Boolean);
+  const tokenOk = (t: string) => /^(?:[a-z][\w-]*|\*)?(?:[.#][\w-]+|::?[\w-]+(?:\([^)]*\))?|\[[^\]]+\])*$/.test(t) && (/[.#:[*]/.test(t) || HTML_TAGS.has(t.replace(/[.#:[].*$/, '')));
+  if (!tokens.every(tokenOk)) return false;
+  return braced || tokens.length > 1 || /[.#:[]/.test(sel);
 }
 
 function balanced(s: string) { let d = 0; for (const c of s) { if (c === '(') d++; if (c === ')' && --d < 0) return false; } return d === 0; }

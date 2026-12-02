@@ -41,7 +41,7 @@ export const KIND_NAME = {
 } as unknown as Record<string, [string, string]>;
 
 /** Palette of node types offered by the visual editor. */
-export const PALETTE: Kind[] = ['function', 'class', 'method', 'field', 'variable', 'constant', 'assign', 'if', 'elif', 'else', 'for', 'while', 'switch', 'case', 'io', 'call', 'return', 'try', 'catch', 'finally', 'throw', 'break', 'continue', 'import', 'statement', 'comment', 'note'];
+export const PALETTE: Kind[] = ['function', 'class', 'method', 'field', 'variable', 'constant', 'assign', 'if', 'elif', 'else', 'for', 'while', 'switch', 'case', 'io', 'call', 'return', 'try', 'catch', 'finally', 'throw', 'break', 'continue', 'import', 'statement', 'comment', 'note', 'element', 'rule'];
 
 export function KindIcon({ kind, size = 14, dir }: { kind: string; size?: number; dir?: string }) {
   const I = kind === 'io' ? ioIcon(dir) : KIND_ICON[kind] || Code2;

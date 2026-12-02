@@ -3,7 +3,7 @@ import type { CNode, FileAnalysis, Range } from './types';
 import { findNode, findParent, walk } from './types';
 import { LANG_BY_ID } from './languages';
 import { parse } from './parser';
-import { genSnippet, CODEGEN_TARGETS, expr } from './codegen';
+import { genSnippet, GEN_TARGETS, expr } from './codegen';
 import { paramsText } from './labels';
 
 /**
@@ -93,7 +93,7 @@ function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode):
   const target = langId;
   if (node.props.text && node.kind === 'statement') return node.props.text;
   if (node.kind === 'comment') return `${LANG_BY_ID[langId]?.comment || '//'} ${node.props.text || node.name || ''}`;
-  if (!(CODEGEN_TARGETS as readonly string[]).includes(target)) return null;
+  if (!(GEN_TARGETS as readonly string[]).includes(target)) return null;
   return genSnippet(node, target, 0, unit, inClass);
 }
 

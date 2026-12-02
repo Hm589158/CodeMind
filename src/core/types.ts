@@ -52,6 +52,8 @@ export interface NodeProps {
   tests?: string[];          // e.g. "add(2, 3) == 5"
   selector?: string;         // css
   tag?: string;              // html
+  attrs?: string;            // html: raw attribute text, e.g. `id="f" class="card"`
+  content?: string;          // html: raw content of <script>/<style>; full text of an element
   columns?: { name: string; type: string; ref?: string; pk?: boolean }[]; // sql tables
 }
 

@@ -707,15 +707,20 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       const clsA = st?.text.match(/\bclass=["']([^"']+)/)?.[1];
       const ir = mk(ctx, parent, 'element', tag + (idA ? '#' + idA : '') + (clsA ? '.' + clsA.split(/\s+/).join('.') : ''), R);
       ir.props.tag = tag;
+      const attrs = st ? st.namedChildren.filter((c) => !!c && c.type === 'attribute').map((c) => c!.text).join(' ') : '';
+      if (attrs) ir.props.attrs = attrs;
+      const raw = n.namedChildren.find((c) => !!c && c.type === 'raw_text');
+      if (raw) ir.props.content = raw.text;                                     // <script> / <style> body
       const txt = n.namedChildren.filter((c) => !!c && c.type === 'text').map((c) => c!.text.trim()).join(' ').trim();
-      if (txt) ir.props.text = firstLine(txt, 60);
+      if (txt) { ir.props.text = firstLine(txt, 60); ir.props.content = txt; }
       for (const c of named(n)) if (/element/.test(c.type)) visitNode(c, ir, ctx, true);
       return;
     }
     case 'rule': {
       const sel = n.namedChildren.find((c) => !!c && /selectors|keyframes_name|feature_query|query/.test(c.type));
-      const ir = mk(ctx, parent, 'rule', (n.type === 'media_statement' ? '@media ' : n.type === 'keyframes_statement' ? '@keyframes ' : '') + (sel ? firstLine(sel.text, 60) : ''), R);
-      ir.props.selector = sel?.text;
+      const prelude = n.type === 'rule_set' ? (sel?.text || '') : (n.text.slice(0, (n.namedChildren.find((c) => !!c && /block|keyframe_block_list/.test(c.type))?.startIndex ?? n.endIndex) - n.startIndex).trim());
+      const ir = mk(ctx, parent, 'rule', firstLine(prelude, 60), R);
+      ir.props.selector = prelude;
       const b = n.namedChildren.find((c) => !!c && /block|keyframe_block_list/.test(c.type));
       if (b) visitBody(b, ir, ctx);
       return;
