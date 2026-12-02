@@ -1,9 +1,9 @@
 # Test report (version 2)
 
-Environment: Linux, Node 22, Python 3, javac, g++, Chromium (Playwright). `kotlinc` and `dotnet` are not available, so generated Kotlin and C# code is syntax-checked with the Tree-sitter grammars instead of being compiled.
+Environment: Linux, Node 22, Python 3, javac, g++, .NET 8 SDK, Chromium (Playwright). `kotlinc` is not available, so generated Kotlin is syntax-checked with the Tree-sitter grammar instead of being compiled. The same tests run on GitHub (Checks workflow) on every push.
 
 ## Unit and integration tests — `npm test`
-**130 / 130 passing** across 11 files:
+**141 / 141 passing** across 11 files:
 
 | File | What it covers |
 |---|---|
@@ -14,7 +14,7 @@ Environment: Linux, Node 22, Python 3, javac, g++, Chromium (Playwright). `kotli
 | `mindmap.test.ts` | No overlapping topics in all four layouts, branches on both sides, colour inheritance, valid branch paths, performance with 2,461 topics |
 | `formats.test.ts` | OPML, FreeMind, Markdown, XMind and Mermaid round trips; the map stays convertible to code |
 | `web.test.ts` | HTML and CSS: round trips of the samples, idea map → page + stylesheet, program → page whose script prints the same output, typed web topics (and prose never mistaken for CSS), live-sync snippets, editing elements, attributes and CSS rules from the map, labels showing every attribute, the sandboxed preview builder |
-| `idioms.test.ts` | Language idioms in translation: modern JavaScript (template literals, private fields, getters, arrow functions) and typical Java (interfaces, generic lists, `String.format`, `StringBuilder`) translated and run with the same output; untranslated lines reported; the bundled Java, Kotlin, C# and C++ examples run as JavaScript with the same output as the real compilers; integer division |
+| `idioms.test.ts` | Language idioms in translation: modern JavaScript (template literals, private fields, getters, arrow functions) and typical Java (interfaces, generic lists, `String.format`, `StringBuilder`) translated and run with the same output; untranslated lines reported; the bundled Java, Kotlin, C# and C++ examples run as JavaScript with the same output as the real compilers; integer division; every bundled example translated into C#, Java and C++ is compiled and run with the real compilers and compared with the original program's output (11 language pairs) |
 | `weblinks.test.ts` | HTML ⇄ CSS ⇄ JavaScript: rules that apply to an element (classes, ids, tags, `@media`), editing/adding rules, JavaScript that uses an element, event handlers, ids, classes, `<link>`/`<script>` added to the page |
 | `templates.test.ts` | Program templates generate working code |
 | `perf.test.ts` | A ~12,000-line file, incremental re-analysis, editing and regenerating 1,000 functions |

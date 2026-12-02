@@ -1,5 +1,6 @@
 import { convertInterpolation, convertJoin, convertFormat, appendChain, jsIdioms, pyIdioms, typedIdioms, pyMapFilter, foreignLeftovers, setProgramNames } from './idioms';
 import type { CNode, Kind, Param } from './types';
+import { walk } from './types';
 import { LANG_BY_ID } from './languages';
 import { generateWeb } from './codegen-web';
 
@@ -76,6 +77,7 @@ export function expr(e: string | undefined, lang: string, _selfName = 'this'): s
         .replace(/\btrue\b/g, 'True').replace(/\bfalse\b/g, 'False').replace(/\b(null|nil|nullptr|undefined)\b/g, 'None')
         .replace(/\bthis\s*(\.|->)/g, 'self.').replace(/\b((?:\w+\.)*\w+)\.length\b/g, 'len($1)');
     } else {
+      if (SRC === 'python' && LISTS.size) y = y.replace(/\bnot\s+((?:self\.|this\.)?([A-Za-z_]\w*))\b(?!\s*[.([])/g, (m, whole: string, nm: string) => (LISTS.has(nm) ? `len(${whole}) == 0` : m));
       y = y.replace(/\band\b/g, '&&').replace(/\bor\b/g, '||').replace(/\bnot\s+/g, '!')
         .replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
       const nul = lang === 'cpp' ? 'nullptr' : 'null';
@@ -83,7 +85,7 @@ export function expr(e: string | undefined, lang: string, _selfName = 'this'): s
       if (lang === 'javascript') y = y.replace(/([^=!<>])==([^=])/g, '$1===$2').replace(/!=([^=])/g, '!==$1');
       else y = y.replace(/===/g, '==').replace(/!==/g, '!=');
       // python super().method(...) / C# base.method(...) → the target's way of calling the parent class
-      y = y.replace(/\b(?:super\(\)|base)\.(\w+)\s*\(/g, (_m, f) => (lang === 'csharp' ? `base.${f}(` : lang === 'cpp' ? `${CUR_BASE || 'Base'}::${f}(` : `super.${f}(`));
+      y = y.replace(/\b(?:super\(\)|super|base)\.(\w+)\s*\(/g, (_m, f) => (lang === 'csharp' ? `base.${f}(` : lang === 'cpp' ? `${CUR_BASE || 'Base'}::${f}(` : `super.${f}(`));
       const self = lang === 'cpp' ? 'this->' : 'this.';
       y = y.replace(/\b(self|this)\s*(\.|->)/g, self);
       y = y.replace(/\blen\(([^()]+)\)/g, (_m, a) => lang === 'java' || lang === 'cpp' ? `${a}.size()` : lang === 'csharp' ? `${a}.Count` : lang === 'kotlin' ? `${a}.size` : `${a}.length`);
@@ -140,7 +142,8 @@ export function abstractType(t?: string): AType | undefined {
   if (/^(list|array|List.*|\[\].*|.*\[\]|vector<.*>|ArrayList.*|Vec<.*>|any\[\])$/i.test(s)) return 'list';
   if (/^(dict|map|object|Map.*|HashMap.*|Record<.*>|Dictionary.*|dictionary)$/i.test(s)) return 'dict';
   if (/^(void|None|null|unit|\(\))$/i.test(s)) return 'void';
-  if (/^(any|Any|Any\?|Object|object|auto|var|dynamic)$/.test(s)) return 'any';
+  if (/^(var|auto|let|val|const)$/.test(s)) return undefined; // the type is inferred from the value
+  if (/^(any|Any|Any\?|Object|object|dynamic)$/.test(s)) return 'any';
   return s;
 }
 
@@ -172,7 +175,7 @@ function elemTypeOfList(v: string): AType {
 /** Element type of a declared list type: List<Shape>, ArrayList<Integer>, vector<int>, int[], MutableList<String> … */
 function declaredElem(t?: string): AType | undefined {
   if (!t) return undefined;
-  const m = t.trim().match(/^(?:java\.util\.|std::)?(?:List|ArrayList|LinkedList|MutableList|Array|IList|IEnumerable|ICollection|vector|Vec)\s*<\s*(.+?)\s*>$/) || t.trim().match(/^(.+?)\s*\[\]$/);
+  const m = t.trim().match(/^(?:java\.util\.|std::|typing\.)?(?:List|ArrayList|LinkedList|MutableList|Array|IList|IEnumerable|ICollection|vector|Vec|list)\s*[<[]\s*(.+?)\s*[>\]]$/) || t.trim().match(/^(.+?)\s*\[\]$/);
   return m ? abstractType(m[1]) : undefined;
 }
 
@@ -233,6 +236,7 @@ let SRC: string | undefined;
 let MAIN_RENAME = false;
 let CUR_BASE: string | undefined;            // parent class of the class being generated (C++ base calls)
 let KT_OPEN: Set<string> = new Set();        // kotlin: classes that are extended → open
+let OVERRIDDEN: Set<string> = new Set();     // "Base.method" pairs that a subclass overrides (C#: virtual)
 let KT_OVERRIDES: Set<string> = new Set();   // kotlin: "Class.method" pairs that override a base method
 let KT_FIELDS: Map<string, string[]> = new Map();
 /** Field names reachable without `this` in the source language (java/kotlin/c#/c++) while generating a method body. */
@@ -241,6 +245,9 @@ let GETTERS = new Set<string>();
 let LISTS = new Set<string>();
 let SBS = new Set<string>(); // StringBuilders turned into strings
 let IFACES = new Set<string>(); // interfaces of the program
+let CLASS_NODES = new Map<string, CNode>();
+/** variables of a dynamic language that start as whole numbers but later receive decimals (total = 0; total += avg) */
+let FLOAT_VARS = new Set<string>();
 const IMPLICIT_THIS_LANGS = ['java', 'kotlin', 'csharp', 'cpp'];
 function qualifyFields(s: string): string {
   if (!IMPLICIT || !IMPLICIT.names.size) return s;
@@ -275,6 +282,10 @@ function value(v: string | undefined, lang: Target, self = 'this'): string {
   }
   const py = lang === 'python';
   if (py && SRC && SRC !== 'python') t = concatToFString(t);
+  if (SRC === 'python' && !py && LISTS.size) {
+    // `not items` (an empty list) → a length test; `!list` is wrong in typed languages and always false in JavaScript
+    t = outsideStrings(t, (x) => x.replace(/\bnot\s+((?:self\.)?([A-Za-z_]\w*))\b(?!\s*[.([])/g, (m, whole: string, nm: string) => (LISTS.has(nm) ? `len(${whole}) == 0` : m)));
+  }
   let out = expr(qualifyFields(t), lang, self);
   if (py || lang === 'cpp' || lang === 'kotlin') out = out.replace(/\bnew\s+([A-Z]\w*)\s*(?:<[^>]*>)?\s*\(/g, '$1(');
   if (MAIN_RENAME) out = out.replace(/(^|[^\w.])main\s*\(/g, '$1appMain(');
@@ -392,6 +403,8 @@ function inferParamTypes(root: CNode) {
 // ---------------------------------------------------------------- core generator
 
 interface Ctx {
+  /** C++: name of the exception variable of the current catch (printed with .what()) */
+  cppErr?: string;
   lang: Target;
   unit: string;
   issues: GenIssue[];
@@ -427,11 +440,11 @@ function paramList(ps: Param[] | undefined, ctx: Ctx, nodeId: string): string {
       case 'javascript': return `${name}${def !== undefined ? ` = ${def}` : ''}`;
       case 'kotlin': {
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId, message: `Parameter "${name}" has no type → assumed Int` });
-        return `${name}: ${concreteType(at || 'int', 'kotlin', p.default)}${def !== undefined ? ` = ${def}` : ''}`;
+        return `${name}: ${concreteType(at || 'int', 'kotlin', p.default, p.type)}${def !== undefined ? ` = ${def}` : ''}`;
       }
       default: {
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId, message: `Parameter "${name}" has no type → assumed int` });
-        const t = concreteType(at || 'int', ctx.lang);
+        const t = concreteType(at || 'int', ctx.lang, undefined, p.type);
         return `${t === 'auto' ? 'int' : t} ${name}${def !== undefined && (ctx.lang === 'cpp' || ctx.lang === 'csharp') ? ` = ${def}` : ''}`;
       }
     }
@@ -485,18 +498,20 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'variable': case 'constant': case 'field': {
       const name = n.name || 'x';
-      const at = SBS.has(name) ? 'str' : abstractType(P.dataType) || inferFromValue(P.value);
+      let at = SBS.has(name) ? 'str' : abstractType(P.dataType) || inferFromValue(P.value);
+      if (at === 'int' && FLOAT_VARS.has(name)) at = 'float'; // only set for dynamic source languages
       let v = P.value !== undefined && P.value !== '' ? value(P.value, L, ctx.self) : undefined;
       if (v === undefined) {
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId: n.id, message: `Variable "${name}" has no value or type → initialised as ${defaultValue(undefined, L)}` });
         v = defaultValue(at, L);
       }
       if (at === 'list' && !py && L !== 'javascript' && P.value !== undefined && SRC && normalizeForeign(P.value, SRC) === '[]') v = defaultValue('list', L);
-      if (at === 'int' && SRC && ['java', 'kotlin', 'csharp', 'cpp'].includes(SRC) && (py || L === 'javascript') && /[^/]\/[^/=]/.test(outsideStrings(v, (x) => x).replace(/"[^"]*"/g, ''))) {
+      if (at === 'int' && SRC && ['java', 'kotlin', 'csharp', 'cpp'].includes(SRC) && (py || L === 'javascript' || (L === 'cpp' && SRC !== 'cpp')) && /[^/]\/[^/=]/.test(outsideStrings(v, (x) => x).replace(/"[^"]*"/g, ''))) {
         // integer division: `int x = a / b` keeps whole numbers
         const two = splitTopLevel(v, '/');
         if (py) v = outsideStrings(v, (x) => x.replace(/([^/])\/(?![/=])/g, '$1//'));
         else if (two.length === 2) { v = `intDiv(${two[0]}, ${two[1]})`; ctx.needs.add('intDiv'); } // also throws on division by zero, like Java/C#
+        else if (L === 'cpp') v = `(int)(${v})`;
         else v = `Math.trunc(${v})`;
       }
       if (at === 'list') ctx.needs.add('list');
@@ -534,7 +549,8 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       const op = P.op || '=';
       if (op === '++' || op === '--') { out.push(...lines(ctx, depth, py ? `${name} ${op[0]}= 1` : `${name}${op}${semi}`)); return out; }
       const finalOp = op === ':=' || op === '<-' ? '=' : op;
-      if ((kt || L === 'cpp' || L === 'java' || L === 'csharp') && finalOp === '=' && !name.includes('.') && !name.includes('[') && !name.includes('->') && !ctx.declared.has(name) && !ctx.globals.has(name)) {
+      const isField = !!ctx.inClass && classFields(ctx.inClass).some((f) => f.name === name);
+      if ((kt || L === 'cpp' || L === 'java' || L === 'csharp') && finalOp === '=' && !isField && !name.includes('.') && !name.includes('[') && !name.includes('->') && !ctx.declared.has(name) && !ctx.globals.has(name)) {
         // assignment to an undeclared local in a typed language → declare it
         return genNode({ ...n, kind: 'variable' }, depth, ctx);
       }
@@ -564,7 +580,16 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         case 'javascript': out.push(...lines(ctx, depth, `console.log(${args.join(', ')});`)); break;
         case 'kotlin': out.push(...lines(ctx, depth, `println(${args.length <= 1 ? args[0] || '' : '"' + args.map((a) => '${' + a + '}').join(' ') + '"'})`)); break;
         case 'java': out.push(...lines(ctx, depth, `System.out.println(${args.length ? args.length === 1 ? args[0] : args.join(' + " " + ') : '""'});`)); break;
-        case 'cpp': out.push(...lines(ctx, depth, `cout${args.map((a, i) => (i ? ' << " " << ' : ' << ') + a).join('')} << endl;`)); break;
+        case 'cpp': {
+          // "a" + x + "b" is not string concatenation in C++: stream the pieces instead; exceptions print their message
+          const piece = (a: string) => {
+            if (ctx.cppErr && a.trim() === ctx.cppErr) return `${a.trim()}.what()`;
+            const ps = splitTopLevel(a, '+');
+            return ps.length > 1 && /^"/.test(ps[0]) ? ps.join(' << ') : a;
+          };
+          out.push(...lines(ctx, depth, `cout${args.map((a, i) => (i ? ' << " " << ' : ' << ') + piece(a)).join('')} << endl;`));
+          break;
+        }
         case 'csharp': out.push(...lines(ctx, depth, `Console.WriteLine(${args.length <= 1 ? args[0] || '""' : '$"' + args.map((a) => `{${a}}`).join(' ') + '"'});`)); break;
       }
       return out;
@@ -718,7 +743,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
             case 'javascript': head = `} catch (${al})`; break;
             case 'kotlin': head = `} catch (${al}: ${ex || 'Exception'})`; break;
             case 'java': head = `} catch (${ex || 'Exception'} ${al})`; break;
-            case 'cpp': ctx.needs.add('stdexcept'); head = `} catch (const ${ex && !/Error$/.test(ex) ? ex : 'exception'}& ${al})`; break;
+            case 'cpp': ctx.needs.add('stdexcept'); head = `} catch (const ${ex && /^(std::)?(exception|runtime_error|logic_error|invalid_argument|out_of_range|overflow_error|range_error|domain_error|length_error)$/.test(ex) ? ex : 'exception'}& ${al})`; ctx.cppErr = al; break;
             case 'csharp': head = `} catch (${ex || 'Exception'} ${al})`; break;
           }
           out.push(...(py ? block(head, bodyKids(h)) : [...lines(ctx, depth, head + ' {'), ...genBlock(bodyKids(h), depth + 1, ctx)]));
@@ -803,6 +828,15 @@ function docLines(n: CNode, depth: number, ctx: Ctx): string[] {
   return lines(ctx, depth, `/** ${d} */`);
 }
 
+/** The call of the parent class's constructor in a constructor body (super(...), super().__init__(...), base(...)): its arguments, removed from the body. */
+function takeSuperCall(kids: CNode[]): string | null {
+  const i = kids.findIndex((k) => /^(super|base)(\(\)\.__init__)?\s*\(/.test((k.props.text || '').trim()) || /^(super|super\(\)\.__init__|base)$/.test((k.props.callee || '').trim()));
+  if (i < 0) return null;
+  const k = kids[i];
+  kids.splice(i, 1);
+  return k.props.callee ? k.props.args || '' : (k.props.text || '').trim().replace(/^(super|base)(\(\)\.__init__)?\s*\(/, '').replace(/\)\s*;?\s*$/, '');
+}
+
 function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
   const L = ctx.lang;
   const out: string[] = [];
@@ -865,8 +899,9 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       const t = concreteType(rt, L);
       const pub = L === 'csharp' ? 'public ' : '';
       if (abstract) { out.push(...lines(ctx, depth, `${cls?.kind === 'interface' ? '' : (L === 'java' ? 'public ' : 'public ') + 'abstract '}${t === 'auto' || t === 'var' ? 'Object' : t} ${name}(${params});`)); break; }
-      const head = n.kind === 'constructor' ? `${pub}${cls?.name || 'Main'}(${params})`
-        : `${isMethod ? (L === 'java' && cls?.kind !== 'interface' ? 'public ' : pub) : (L === 'csharp' ? 'public ' : '') + 'static '}${n.props.isStatic && isMethod ? 'static ' : ''}${t === 'auto' || t === 'var' ? 'Object' : t} ${L === 'csharp' && !isMethod ? name : name}(${params})`;
+      const baseCall = n.kind === 'constructor' && L === 'csharp' && cls?.props.bases?.some((b) => CLASSES.has(b) && !IFACES.has(b)) ? takeSuperCall(kids) : null;
+      const head = n.kind === 'constructor' ? `${pub}${cls?.name || 'Main'}(${params})${baseCall !== null ? ` : base(${printArgs(baseCall, ctx).join(', ')})` : ''}`
+        : `${isMethod ? (L === 'java' && cls?.kind !== 'interface' ? 'public ' : pub) : (L === 'csharp' ? 'public ' : '') + 'static '}${L === 'csharp' && isMethod && cls && cls.kind !== 'interface' ? (KT_OVERRIDES.has(`${cls.name}.${name}`) && !(cls.props.bases || []).every((b) => IFACES.has(b)) ? 'override ' : OVERRIDDEN.has(`${cls.name}.${name}`) ? 'virtual ' : '') : ''}${n.props.isStatic && isMethod ? 'static ' : ''}${t === 'auto' || t === 'var' ? 'Object' : t} ${L === 'csharp' && !isMethod ? name : name}(${params})`;
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
@@ -875,7 +910,9 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       const t = concreteType(rt, 'cpp');
       if (abstract) { out.push(...lines(ctx, depth, `virtual ${t === 'auto' ? 'int' : t} ${name}(${params}) = 0;`)); break; }
       const virt = isMethod && cls && KT_OPEN.has(cls.name || '') && n.kind !== 'constructor' ? 'virtual ' : '';
-      const head = n.kind === 'constructor' ? `${cls?.name || 'Obj'}(${params})` : `${virt}${t === 'auto' ? 'int' : t} ${name}(${params})`;
+      const cppBase = cls?.props.bases?.find((b) => CLASSES.has(b));
+      const baseInit = n.kind === 'constructor' && cppBase ? takeSuperCall(kids) : null;
+      const head = n.kind === 'constructor' ? `${cls?.name || 'Obj'}(${params})${baseInit !== null ? ` : ${cppBase}(${printArgs(baseInit, ctx).join(', ')})` : ''}` : `${virt}${t === 'auto' ? 'int' : t} ${name}(${params})`;
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
@@ -956,6 +993,16 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
     ctor = { id: n.id + '/ctor', kind: 'constructor', props: { params: [] }, origin: 'map', children: explicitFields.filter((f) => !f.props.isStatic && f.props.value !== undefined).map((f) => ({ id: n.id + '/i' + f.name, kind: 'assign' as Kind, name: `self.${f.name}`, props: { value: f.props.value, op: '=' }, children: [], origin: 'map' as const })) };
     methods.unshift(ctor);
   }
+  const parent = bases.map((b) => CLASS_NODES.get(b)).find((c) => c && c.kind !== 'interface');
+  if (!ctor && parent && L !== 'python' && L !== 'javascript') {
+    // typed languages do not inherit constructors: pass the parent's parameters on
+    const pc = parent.children.find((c) => c.kind === 'constructor');
+    const ps = pc ? (pc.props.params || []).filter((p) => !/^(self|this)$/.test(p.name)) : classFields(parent).filter((f) => f.value === undefined).map((f) => ({ name: f.name, type: f.type }));
+    if (ps.length) {
+      ctor = { id: n.id + '/ctor', kind: 'constructor', props: { params: ps }, origin: 'map', children: [{ id: n.id + '/super', kind: 'statement', props: { text: `super(${ps.map((p) => p.name).join(', ')})` }, children: [], origin: 'map' }] };
+      methods.unshift(ctor);
+    }
+  }
   const others = methods.filter((m) => m !== ctor);
   const fieldDefault = (f: { type?: string; value?: string }) => f.value !== undefined ? value(f.value, L, ctx.self) : undefined;
   const withCtor = ctor ? [ctor, ...others] : others;
@@ -985,7 +1032,7 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
       for (const f of fields) {
         const at = abstractType(f.type) || inferFromValue(f.value);
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId: n.id, message: `Field "${f.name}" type unknown → assumed int` });
-        out.push(...lines(ctx, depth + 1, `${L === 'csharp' ? 'public ' : ''}${concreteType(at || 'int', L, f.value)} ${f.name}${f.value !== undefined ? ` = ${fieldDefault(f)}` : ''};`));
+        out.push(...lines(ctx, depth + 1, `${L === 'csharp' ? 'public ' : ''}${concreteType(at || 'int', L, f.value, f.type)} ${f.name}${f.value !== undefined ? ` = ${fieldDefault(f)}` : ''};`));
       }
       for (const m of withCtor) out.push(...genFunction(m, depth + 1, ctx));
       out.push(...lines(ctx, depth, '}'));
@@ -997,7 +1044,7 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
       for (const f of fields) {
         const at = abstractType(f.type) || inferFromValue(f.value);
         if (at === 'str') ctx.needs.add('string');
-        out.push(...lines(ctx, depth + 1, `${concreteType(at || 'int', 'cpp', f.value).replace('auto', 'int')} ${f.name}${f.value !== undefined ? ` = ${fieldDefault(f)}` : ''};`));
+        out.push(...lines(ctx, depth + 1, `${concreteType(at || 'int', 'cpp', f.value, f.type).replace('auto', 'int')} ${f.name}${f.value !== undefined ? ` = ${fieldDefault(f)}` : ''};`));
       }
       for (const m of withCtor) out.push(...genFunction(m, depth + 1, ctx));
       out.push(...lines(ctx, depth, '};'));
@@ -1014,7 +1061,7 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
         if (inherited.has(f.name)) continue;
         const at = abstractType(f.type) || inferFromValue(f.value);
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId: n.id, message: `Field "${f.name}" type unknown → assumed Int` });
-        const tt = concreteType(at || 'int', 'kotlin', f.value);
+        const tt = concreteType(at || 'int', 'kotlin', f.value, f.type);
         const dv = f.value !== undefined ? fieldDefault(f) : defaultValue(at || 'int', 'kotlin');
         out.push(...lines(ctx, depth + 1, `${KT_OPEN.has(name) ? 'open ' : ''}var ${f.name}: ${tt}${dv === 'null' ? '?' : ''} = ${dv}`));
       }
@@ -1090,6 +1137,19 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   const importsOut = opts.sourceLang && opts.sourceLang !== L ? [] : imports;
   CLASSES = new Set(classes.map((c) => c.name || '').filter(Boolean));
   IFACES = new Set(classes.filter((c) => c.kind === 'interface').map((c) => c.name || ''));
+  CLASS_NODES = new Map(classes.map((c) => [c.name || '', c]));
+  FLOAT_VARS = new Set<string>();
+  if (opts.sourceLang === 'python' || opts.sourceLang === 'javascript') {
+    const floatFns = new Set<string>();
+    const vars = new Map<string, string>(); // variable → the value it was given
+    walk(prepared, (x) => {
+      if (FN_KINDS.includes(x.kind) && x.name && abstractType(x.props.returnType) === 'float') floatFns.add(x.name);
+      if (x.kind === 'variable' && x.name && x.props.value) vars.set(x.name, x.props.value);
+    });
+    const floaty = (v: string) => /\d\.\d|\//.test(v) || [...floatFns].some((f) => new RegExp(`\\b${f}\\s*\\(`).test(v))
+      || [...vars].some(([nm, val]) => new RegExp(`\\b${nm}\\b`).test(v) && (/\d\.\d|\//.test(val) || [...floatFns].some((f) => new RegExp(`\\b${f}\\s*\\(`).test(val))));
+    walk(prepared, (x) => { if ((x.kind === 'assign' || x.kind === 'variable') && x.name && x.props.value && floaty(x.props.value)) FLOAT_VARS.add(x.name); });
+  }
   if (opts.sourceLang === 'javascript' && L !== 'javascript') {
     // JS private names (#x) become _x; mention them in every text property too
     const rec = (x: CNode) => { if (x.name?.startsWith('#')) x.name = '_' + x.name.slice(1); x.children.forEach(rec); };
@@ -1115,6 +1175,9 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
     const rec = (x: CNode) => {
       if (FN_KINDS.includes(x.kind) && x.name) methods.add(x.name);
       if ((x.kind === 'variable' || x.kind === 'field' || x.kind === 'constant') && x.name && abstractType(x.props.dataType) === 'list') LISTS.add(x.name.replace(/^(this|self)\./, ''));
+      // list parameters, and fields set from them (self.grades = grades)
+      for (const p of x.props.params || []) if (abstractType(p.type) === 'list') LISTS.add(p.name);
+      if (x.kind === 'assign' && x.name && /^(this|self)\./.test(x.name) && LISTS.has((x.props.value || '').trim())) LISTS.add(x.name.replace(/^(this|self)\./, ''));
       x.children.forEach(rec);
     };
     rec(prepared);
@@ -1131,7 +1194,8 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   KT_FIELDS = new Map(classes.map((c) => [c.name || '', classFields(c).map((f) => f.name)]));
   const methodsOf = new Map(classes.map((c) => [c.name || '', new Set(c.children.filter((x) => x.kind === 'method' || x.kind === 'function').map((x) => x.name || ''))]));
   KT_OVERRIDES = new Set();
-  for (const c of classes) for (const b of c.props.bases || []) for (const m of methodsOf.get(c.name || '') || []) if (methodsOf.get(b)?.has(m)) KT_OVERRIDES.add(`${c.name}.${m}`);
+  OVERRIDDEN = new Set();
+  for (const c of classes) for (const b of c.props.bases || []) for (const m of methodsOf.get(c.name || '') || []) if (methodsOf.get(b)?.has(m)) { KT_OVERRIDES.add(`${c.name}.${m}`); OVERRIDDEN.add(`${b}.${m}`); }
   ctx.classNames = CLASSES;
   const tests = opts.tests ? testCases([...functions, ...classes.flatMap((c) => c.children.filter((x) => FN_KINDS.includes(x.kind)))]) : [];
   const head: string[] = [];
@@ -1190,7 +1254,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       for (const v of topVars) if (usedInFns.has(v.name || '')) ctx.globals.add(v.name || '');
       const statics: string[] = [];
       for (const c of [...consts, ...statements.filter((s) => ctx.globals.has(s.name || ''))]) {
-        const g = genNode(c, 1, ctx).map((l) => l.replace(/^(\s*)(final )?/, '$1static $2'));
+        const g = genNode(c, 1, ctx).map((l) => (/^\s*(\/\/|$)/.test(l) || /^\s*static\b/.test(l) ? l : l.replace(/^(\s*)(final )?/, '$1static $2')));
         statics.push(...g);
       }
       const others: string[] = [];
@@ -1220,7 +1284,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       for (const v of topVars) if (usedInFns.has(v.name || '')) ctx.globals.add(v.name || '');
       const statics: string[] = [];
       for (const c of [...consts, ...statements.filter((s) => ctx.globals.has(s.name || ''))]) {
-        statics.push(...genNode(c, 1, ctx).map((l) => l.replace(/^(\s*)(const )?var /, '$1$2object ').replace(/^(\s*)(?!const )/, '$1static ').replace(/^(\s*)const /, '$1public const ')));
+        statics.push(...genNode(c, 1, ctx).map((l) => /^\s*(\/\/|$)/.test(l) ? l : l.replace(/^(\s*)(const )?var /, '$1$2object ').replace(/^(\s*)(?![\s]|const )/, '$1static ').replace(/^(\s*)const /, '$1public const ')));
       }
       const others: string[] = [];
       for (const c of classes) others.push(...genNode(c, 1, ctx), '');
@@ -1257,6 +1321,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       if (/\b(max_element|min_element|sort)\(/.test(all)) head.push('#include <algorithm>');
       for (const n of ctx.needs) if (n.startsWith('import:') && /^[\w./]+$/.test(n.slice(7)) && !/iostream|vector|string/.test(n)) head.push(`#include <${n.slice(7)}>`);
       head.push('using namespace std;', '');
+      if (ctx.needs.has('intDiv')) head.push('// Integer division that fails on division by zero, like Java and C#', 'int intDiv(int a, int b) { if (b == 0) throw runtime_error("/ by zero"); return a / b; }', '');
       if (desc && ctx.comments) head.push(`// ${desc}`, '');
       body.push(...glob, ...(glob.length ? [''] : []), ...cls, ...(protos.length > 1 ? [...protos, ''] : []), ...fns, 'int main() {', ...st, '    return 0;', '}');
       if (tests.length) files.push({ path: 'test_main.cpp', content: ['#include <cassert>', '#define main app_main', '#include "main.cpp"', '#undef main', '', 'int main() {', ...tests.map((t) => `    assert((${expr(t.call, L)}) == (${expr(t.expected, L)}));`), '    cout << "All tests passed" << endl;', '    return 0;', '}', ''].join('\n') });

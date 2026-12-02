@@ -171,3 +171,30 @@ describe('running Java, Kotlin, C# and C++ in the browser (translated to JavaScr
     for (const to of ['python', 'javascript'] as const) expect(runFiles(to, generate(a.root, { lang: to, sourceLang: 'java', tests: false }).files).out).toBe('Division error\n3\n');
   });
 });
+
+describe('translations compile and run with the real compilers', () => {
+  // the original programs' output; numbers are compared without a trailing ".0" (Python prints 91.0, C# prints 91)
+  const ORIGINAL: Record<string, string> = {
+    java: 'f(1) = 1\nf(2) = 2\nf(3) = 6\nf(4) = 24\nf(5) = 120\nDivision error\n',
+    kotlin: '2\n2\n3\n6\n',
+    csharp: '30\n',
+    cpp: 'count 8\n',
+    python: 'Sara 91.0 A\nAli 70.0 C\nroot 12.68857754044952\n',
+  };
+  const FILE: Record<string, string> = { java: 'Sample.java', kotlin: 'sample.kt', csharp: 'Sample.cs', cpp: 'sample.cpp', python: 'sample.py' };
+  const TOOL: Record<string, string> = { java: 'javac', cpp: 'g++', csharp: 'dotnet' };
+  const norm = (s: string) => s.replace(/(\d)\.0\b/g, '$1').trim();
+  const PAIRS: [string, string][] = [
+    ['csharp', 'cpp'], ['csharp', 'java'], ['csharp', 'kotlin'], ['csharp', 'python'],
+    ['java', 'cpp'], ['java', 'python'], ['java', 'csharp'], ['java', 'kotlin'],
+    ['cpp', 'java'], ['cpp', 'kotlin'], ['cpp', 'csharp'],
+  ];
+  for (const [to, from] of PAIRS) {
+    it(`${from} → ${to}`, async () => {
+      if (!have(TOOL[to])) return; // compiler not installed here
+      const a = await analyzeCode(fs.readFileSync('examples/code/' + FILE[from], 'utf8'), from, FILE[from]);
+      const g = generate(a.root, { lang: to as any, sourceLang: from, tests: false });
+      expect(norm(runFiles(to, g.files).out), g.main).toBe(norm(ORIGINAL[from]));
+    }, 120000);
+  }
+});

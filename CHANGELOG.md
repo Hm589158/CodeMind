@@ -5,6 +5,7 @@
 - **Accessible:** zero issues in an automated accessibility audit (axe-core) of all 28 screens in light and dark themes — readable contrast everywhere (status colours, muted text, map topics, the code editor), named dialogs, page landmarks and headings, keyboard access to code views. Map topics choose black or white text for the best contrast on their colour.
 - **Robust:** an error screen with Reload / My projects instead of a blank page; an open tab reloads itself once if a new version of the site was published meanwhile.
 - **Maintainable:** no unused code (the compiler now rejects it), the topic editor and mini map in their own files, an accessibility test (`npm run test:a11y`), and a GitHub workflow running the type check, the tests and the build on every push.
+- **Correct translations:** generated C# is now compiled and run in the tests; bugs found that way fixed in C#, Java and C++ output (constructors and parent classes, `virtual`/`override`, typed lists, decimal counters, C++ output and exceptions).
 - See [docs/POLISH_PLAN.md](docs/POLISH_PLAN.md) and [docs/POLISH_REPORT.md](docs/POLISH_REPORT.md).
 
 ## 2.3 — Editing from the topic

@@ -91,7 +91,7 @@ Every push to `main` builds the static site and publishes it to GitHub Pages (`.
 ## Tests
 
 ```bash
-npm test               # 130 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
+npm test               # 141 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
 npm run build && npm run preview &
 npm run test:e2e       # browser: 38 desktop steps + 29 phone/touch steps + accessibility audit of 28 screens (Playwright, axe-core)
 npm run test:server    # server integration tests (requires TEST_DATABASE_URL)

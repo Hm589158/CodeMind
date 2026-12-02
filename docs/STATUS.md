@@ -9,7 +9,7 @@
 | JavaScript | ✅ full | ✅ (run in tests) | ✅ |
 | Java | ✅ full | ✅ (compiled with javac and run) | 🟡 translated to JavaScript |
 | Kotlin | ✅ full (primary and secondary constructors, expression bodies, ranges, `when`) | ✅ new (🟡 syntax-checked; compiled when kotlinc is available) | 🟡 translated to JavaScript |
-| C# | ✅ full | ✅ (🟡 syntax-checked; compiled when dotnet is available) | 🟡 translated to JavaScript |
+| C# | ✅ full | ✅ (compiled with the .NET SDK and run) | 🟡 translated to JavaScript |
 | C++ | ✅ full | ✅ (compiled with g++ and run) | 🟡 translated to JavaScript |
 | HTML | ✅ elements, attributes, scripts | ✅ markup; pages from idea maps and programs | ✅ live preview |
 | CSS | ✅ rules, at-rules, declarations | ✅ stylesheets | ✅ applied in the page preview |

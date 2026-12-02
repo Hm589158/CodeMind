@@ -14,6 +14,7 @@ What the [polish plan](POLISH_PLAN.md) set out to do, and what was measured befo
 | `MindMap.tsx` | 854 lines | **801** (topic editor and mini map in their own files) | |
 | Blank page after an unexpected error | yes | **error screen** with Reload / My projects | ✅ |
 | Automatic checks on GitHub | deployment only | **Checks workflow**: type check, tests and build on every push | ✅ |
+| Translated programs that compile and give the original output (C#, Java, C++; all bundled examples) | 7 of 15 | **11 of 15** | |
 
 ## What changed
 
@@ -27,6 +28,8 @@ What the [polish plan](POLISH_PLAN.md) set out to do, and what was measured befo
 - Motion: animations and transitions stop when the system asks to reduce motion (already supported, verified).
 
 **Reliability** — an error screen instead of a blank page; after a new version is published, an open tab whose screen files changed reloads itself once. Text being typed in the add box is no longer lost when the code is re-analysed at the same moment (found while running the browser suites).
+
+**Correctness found by real compilers** — the new Checks workflow runs on a machine with the .NET SDK, which this project's earlier test environment did not have, so generated C# had only been syntax-checked. Compiling it exposed real bugs, and translating every bundled example into C#, Java and C++ and running the result found more. Fixed: `static const` in C#; a comment prefixed with `static`; `static static` in Java; field assignments in constructors turned into new local variables; `var`/`auto` read as "object"; parent-class constructor calls (`: base(...)` in C#, `: Base(...)` in C++) and subclasses without a constructor; C# `virtual`/`override` (the subclass's method was never called); typed lists from Python (`List[int]`) and Python's `not items`; counters that later receive decimals; C++ string concatenation in output, exception types and messages; `super.method()`; Java's division by zero in C++. Result: **11 of 15** translated programs give the same output as the original (8 exactly, 3 with numbers formatted differently, e.g. `91` instead of Python's `91.0`), checked by a new test with the real compilers. Known limits: plain JavaScript into typed languages (JavaScript has no types to translate), and C++ lists of a base class (they need pointers for overridden methods).
 
 **Maintainability** — no dead code, stricter compiler settings, smaller components, an accessibility test in the browser suite (`npm run test:a11y`, part of `npm run test:e2e`), a Checks workflow on GitHub, a [changelog](../CHANGELOG.md).
 
