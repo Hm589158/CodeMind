@@ -37,7 +37,6 @@ const HANDLER = new Set(['catch', 'finally']);
 
 function lineStart(code: string, idx: number) { return code.lastIndexOf('\n', idx - 1) + 1; }
 function lineEnd(code: string, idx: number) { const e = code.indexOf('\n', idx); return e === -1 ? code.length : e; }
-function indentAt(code: string, idx: number) { const s = lineStart(code, idx); return code.slice(s, idx).match(/^[ \t]*/)![0]; }
 function lineIndent(code: string, idx: number) { const s = lineStart(code, idx); return code.slice(s).match(/^[ \t]*/)![0]; }
 
 function detectUnit(code: string, langId: string): string {

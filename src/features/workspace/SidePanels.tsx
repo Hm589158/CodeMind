@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { askText, askConfirm, tell } from '../../shared/ui/dialogs';
-import { Files, FolderTree, Shapes, Network, LayoutTemplate, History, FilePlus2, Trash2, RotateCcw, Save, FileCode2, Folder, Plus } from 'lucide-react';
-import { useApp, currentRoot, type Version, type Project } from '../../state/store';
+import { FilePlus2, Trash2, RotateCcw, Save, FileCode2, Folder } from 'lucide-react';
+import { useApp, type Version } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { storage } from '../../state/storage';
-import { DIAGRAMS, type DiagramId } from '../../core/diagrams';
-import { LANGUAGES, langFromFilename, SUPPORT_LABEL } from '../../core/languages';
-import { addChild, createProject, loadProjectById } from '../../state/actions';
-import { MAP_TEMPLATES, templateMap } from '../projects/templates';
-import { KindIcon, KIND_NAME, PALETTE } from '../../shared/kinds';
+import { LANGUAGES, langFromFilename } from '../../core/languages';
 
 
 /** Files of a code project. */

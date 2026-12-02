@@ -20,7 +20,6 @@ import { ImportModal } from '../io/ImportModal';
 import { ExportMenu, ShareModal } from '../io/ExportMenu';
 import { Modal } from '../../shared/ui/Modal';
 import { findNode, type CNode } from '../../core/types';
-import { LANGUAGES, LANG_BY_ID } from '../../core/languages';
 import { DIAGRAMS, type DiagramId } from '../../core/diagrams';
 import { nodeAtOffset, loadProjectById, codeToDesignMap, setFileLanguage } from '../../state/actions';
 import { canRun } from '../../runtime/runner';

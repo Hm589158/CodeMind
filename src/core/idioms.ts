@@ -169,12 +169,12 @@ export function typedIdioms(y: string, src: string, lang: string): string {
   const addName = ({ java: 'add', kotlin: 'add', csharp: 'Add', cpp: 'push_back' } as Record<string, string>)[src];
   if (addName) y = listMethod(y, addName, ADD[lang].slice(1));
   // list size
-  const mine = (m: string, x: string, f: string) => USER.has(f) && !KNOWN_LISTS.has(x.split('.').pop() || '');
-  if (src === 'java' || src === 'cpp') y = y.replace(new RegExp(`${R}\\.size\\(\\)`, 'g'), (m, x) => (mine(m, x, 'size') ? m : size(x)));
+  const mine = (x: string, f: string) => USER.has(f) && !KNOWN_LISTS.has(x.split('.').pop() || '');
+  if (src === 'java' || src === 'cpp') y = y.replace(new RegExp(`${R}\\.size\\(\\)`, 'g'), (m, x) => (mine(x, 'size') ? m : size(x)));
   if (src === 'csharp') y = y.replace(new RegExp(`${R}\\.(Count|Length)\\b(?!\\s*\\()`, 'g'), (_m, x) => size(x));
   if (src === 'kotlin') y = y.replace(new RegExp(`${R}\\.size\\b(?!\\s*\\()`, 'g'), (_m, x) => size(x));
   // list.get(i) → list[i]
-  if ((src === 'java' || src === 'kotlin') && lang !== 'java' && lang !== 'kotlin') y = y.replace(new RegExp(`${R}\\.get\\(([^()]*)\\)`, 'g'), (m, x, i) => (mine(m, x, 'get') ? m : `${x}[${i}]`));
+  if ((src === 'java' || src === 'kotlin') && lang !== 'java' && lang !== 'kotlin') y = y.replace(new RegExp(`${R}\\.get\\(([^()]*)\\)`, 'g'), (m, x, i) => (mine(x, 'get') ? m : `${x}[${i}]`));
   // Math
   if (src === 'java' || src === 'csharp' || src === 'kotlin') {
     y = y.replace(new RegExp(`\\bMath\\.(${MATH_FNS}|Round|Floor|Ceiling|Abs|Max|Min|Sqrt|Pow)\\b`, 'g'), (_m, f: string) => {

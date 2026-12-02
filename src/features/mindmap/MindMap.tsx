@@ -7,14 +7,15 @@ import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { mindmap } from '../../core/diagrams';
 import { walk, findNode, type CNode } from '../../core/types';
-import { KIND_ICON, KIND_NAME, ioIcon } from '../../shared/kinds';
-import { nodeFromLabel } from '../../core/formats';
+import { KIND_ICON, ioIcon } from '../../shared/kinds';
 import { addChild, addSibling, deleteNodes, moveNode, copyNodes, pasteNodes, duplicateNode, toggleCollapse, collapseAll, commitLabel, addRelation, removeRelation } from '../../state/actions';
 import { askText, askConfirm } from '../../shared/ui/dialogs';
 import { exportTarget } from '../canvas/registry';
 import { buildTree, layoutTree, branchPath, relationPath, subtreeBounds, type MapLayout, type MapNode, type Pt } from './layout';
 import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono } from './theme';
 import { NodeToolbar } from './NodeToolbar';
+import { EditBox } from './EditBox';
+import { MiniMap } from './MiniMap';
 import { TopicMenu } from './TopicMenu';
 import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
 
@@ -796,59 +797,5 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
     </div>
   );
 });
-
-function EditBox({ n, p, text, onDone, onTab, hint }: { n: MapNode; p: Pt; text: string; onDone: (t: string | null) => void; onTab: (t: string) => void; hint?: boolean }) {
-  const t = useT();
-  const st = nodeStyle(n.depth, n.boxed);
-  const [v, setV] = useState(text);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const done = useRef(false);
-  useEffect(() => { const el = ref.current; if (el) { el.focus(); if (text.length > 1) el.select(); else el.setSelectionRange(el.value.length, el.value.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const finish = (val: string | null) => { if (done.current) return; done.current = true; onDone(val); };
-  const lines = Math.max(1, v.split('\n').length);
-  const w = Math.max(p.w, Math.min(420, v.length * (st.font * 0.62) + st.padX * 2 + 24));
-  const h = Math.max(p.h + 4, lines * st.lineHeight + st.padY * 2 + 6);
-  // what the typed text becomes: an idea (plain text) or a code element (if, loop, print, <p>, color: red …)
-  const kind = hint && v.trim() && n.depth > 0 ? nodeFromLabel(v.trim()).kind : null;
-  return (
-    <>
-    {kind && (
-      <div className="mm-ui pointer-events-none absolute z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] text-muted shadow-sm" style={{ left: p.x, top: p.y - p.h / 2 + h + 4 }}>
-        {kind === 'note' ? <>💡 {t('فكرة (نص)', 'Idea (text)')}</> : <><span className="text-brand">{'</>'}</span>{t('كود:', 'Code:')} <b className="text-text">{t(...(KIND_NAME[kind] || [kind, kind]))}</b></>}
-      </div>
-    )}
-    <textarea
-      ref={ref} value={v} dir="auto" spellCheck={false}
-      className="mm-edit mm-ui absolute z-20 resize-none rounded-lg border-2 border-brand bg-surface shadow-lg outline-none"
-      style={{ left: p.x - w / 2, top: p.y - p.h / 2 - 2, width: w, height: h, padding: `${st.padY}px ${st.padX}px`, fontSize: isCoarse() ? Math.max(16, fontSize(st, n.mono, n.depth)) : fontSize(st, n.mono, n.depth), lineHeight: `${st.lineHeight}px`, fontWeight: st.weight, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT, color: 'var(--text)' }}
-      onChange={(e) => setV(e.target.value)}
-      onPointerDown={(e) => e.stopPropagation()} enterKeyHint="done"
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(v); }
-        else if (e.key === 'Escape') { e.preventDefault(); finish(null); }
-        else if (e.key === 'Tab') { e.preventDefault(); if (!done.current) { done.current = true; onTab(v); } }
-      }}
-      onBlur={() => finish(v)}
-    />
-    </>
-  );
-}
-
-function MiniMap({ laid, view, wrap, onJump }: { laid: NonNullable<ReturnType<typeof layoutTree>>; view: View; wrap: HTMLDivElement | null; onJump: (x: number, y: number) => void }) {
-  const W = 180, H = 120, pad = 8;
-  const b = laid.bounds;
-  const sc = Math.min((W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h));
-  const ox = pad + (W - pad * 2 - b.w * sc) / 2 - b.x * sc, oy = pad + (H - pad * 2 - b.h * sc) / 2 - b.y * sc;
-  const vw = wrap ? wrap.clientWidth / view.k : 0, vh = wrap ? wrap.clientHeight / view.k : 0;
-  const vx = -view.x / view.k, vy = -view.y / view.k;
-  const jump = (e: React.PointerEvent<SVGSVGElement>) => { const r = e.currentTarget.getBoundingClientRect(); onJump((e.clientX - r.left - ox) / sc, (e.clientY - r.top - oy) / sc); };
-  return (
-    <svg className="mm-ui pill absolute bottom-16 end-3 cursor-pointer" width={W} height={H} onPointerDown={(e) => { e.stopPropagation(); jump(e); }} aria-label="mini map">
-      {laid.list.length < 4000 && laid.list.map((n) => <rect key={n.id} x={ox + (n.x - n.w / 2) * sc} y={oy + (n.y - n.h / 2) * sc} width={Math.max(1.5, n.w * sc)} height={Math.max(1.5, n.h * sc)} rx={1} fill={n.depth === 0 ? 'var(--brand)' : n.color} opacity={n.depth <= 1 ? 0.9 : 0.55} />)}
-      <rect x={ox + vx * sc} y={oy + vy * sc} width={vw * sc} height={vh * sc} fill="var(--brand)" fillOpacity={0.08} stroke="var(--brand)" strokeWidth={1.2} rx={3} />
-    </svg>
-  );
-}
 
 export function findMapNode(root: CNode | null, id: string | null) { return root && id ? findNode(root, id) : null; }

@@ -59,7 +59,7 @@ export function splitTopLevel(s: string, sep = ','): string[] {
 
 function isPy(l: string) { return l === 'python'; }
 
-export function expr(e: string | undefined, lang: string, selfName = 'this'): string {
+export function expr(e: string | undefined, lang: string, _selfName = 'this'): string {
   if (e === undefined || e === null) return '';
   let s = String(e).trim();
   s = outsideStrings(s, (x) => {

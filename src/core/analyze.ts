@@ -136,7 +136,7 @@ function identifiersIn(n: TSNode | null, out = new Set<string>(), depth = 0): Se
   return out;
 }
 
-function calleeOf(n: TSNode, spec: LangSpec): string {
+function calleeOf(n: TSNode, _spec: LangSpec): string {
   const fn = field(n, 'function') || field(n, 'constructor') || field(n, 'macro');
   if (n.type === 'macro_invocation') return (fn?.text || '') + '!';
   if (n.type === 'new_expression' || n.type === 'object_creation_expression') {
