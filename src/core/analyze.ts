@@ -19,7 +19,7 @@ interface Ctx {
   docNodes: Set<number>;
 }
 
-const IDENT_RE = /^(identifier|simple_identifier|type_identifier|constant|name|word|field_identifier|property_identifier|variable_name|shorthand_property_identifier)$/;
+const IDENT_RE = /^(identifier|simple_identifier|type_identifier|constant|name|word|field_identifier|property_identifier|private_property_identifier|variable_name|shorthand_property_identifier)$/;
 
 export function toRange(n: TSNode): Range {
   return {
@@ -371,7 +371,8 @@ function visitBody(b: TSNode | null, ir: CNode, ctx: Ctx) {
   ir.ranges = ir.ranges || {};
   ir.ranges.body = toRange(b);
   if (ctx.spec.blocks.includes(b.type) || /block|body|statements|do_group|then|compound/.test(b.type)) visitChildren(b, ir, ctx, true);
-  else if (ctx.spec.fnValueTypes) visitInline(b, ir, ctx); // arrow fn with expression body
+  // a single statement without braces (`if (x) return 1;`) is a statement; only an arrow's `=> expr` is an expression
+  else if (ctx.spec.fnValueTypes && !/statement|declaration/.test(b.type) && !ctx.spec.types[b.type]) visitInline(b, ir, ctx);
   else visitNode(b, ir, ctx, true);
 }
 
@@ -761,6 +762,11 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
     if (t) ir.props.returnType = t.text;
   }
   ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
+  if (spec.id === 'javascript') {
+    const kw = n.children.find((c) => !!c && !c.isNamed && (c.type === 'get' || c.type === 'set'));
+    if (kw) ir.props.accessor = kw.type as 'get' | 'set';
+    if (/^\s*(export\s+)?(static\s+)?async\b/.test(n.text) || /^\s*async\b/.test(fnNode.text)) ir.props.isAsync = true;
+  }
   attachComments(ir, ctx);
   const body = bodyOverride || bodyOf(fnNode, spec);
   ctx.fnStack.push(ir);

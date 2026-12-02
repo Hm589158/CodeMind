@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest';
+import { analyzeCode } from '../src/core/analyze';
+import { generate } from '../src/core/codegen';
+import { runFiles, have } from './run-lang';
+
+// Modern JavaScript as a developer would paste it (template literals, private fields, getters, arrows, push)
+const CART_JS = `const TAX = 0.5;
+
+class Cart {
+  #items = [];
+  add(name, price, qty) {
+    if (price < 0) throw new Error(\`Bad price for \${name}\`);
+    this.#items.push({ name, price, qty });
+  }
+  get count() {
+    return this.#items.length;
+  }
+  summary() {
+    const parts = this.#items.map((i) => \`\${i.qty} x \${i.name}\`);
+    return parts.join(", ");
+  }
+}
+
+const cart = new Cart();
+cart.add("Coffee", 3, 2);
+cart.add("Cake", 4, 1);
+console.log(cart.summary());
+console.log(\`Items: \${cart.count}\`);
+console.log(Math.max(2, 7) + TAX);
+`;
+
+const CART_OUT = '2 x Coffee, 1 x Cake\nItems: 2\n7.5\n';
+
+async function translate(code: string, from: string, to: any) {
+  const a = await analyzeCode(code, from, 'main.' + from);
+  return generate(a.root, { lang: to, sourceLang: from, tests: false });
+}
+
+describe('language idioms in translation', () => {
+  it('the JavaScript sample runs unchanged', () => {
+    expect(runFiles('javascript', [{ path: 'main.js', content: CART_JS }]).out).toBe(CART_OUT);
+  });
+
+  it('modern JavaScript → Python runs with the same output', async () => {
+    const g = await translate(CART_JS, 'javascript', 'python');
+    expect(g.main).toContain('@property');
+    expect(g.main).toMatch(/f"Bad price for \{name\}"/);
+    expect(g.main).not.toMatch(/`|this\.|#items|console\./);
+    // the object built later is not hoisted above its class
+    expect(g.main.indexOf('cart = Cart()')).toBeGreaterThan(g.main.indexOf('class Cart'));
+    expect(runFiles('python', g.files).out).toBe(CART_OUT.replace('7.5', '7.5'));
+  });
+
+  it('template literals become each language\'s string interpolation', async () => {
+    const src = 'const name = "Ann";\nconsole.log(`Hi ${name}!`);\n';
+    expect((await translate(src, 'javascript', 'kotlin')).main).toContain('"Hi ${name}!"');
+    expect((await translate(src, 'javascript', 'csharp')).main).toContain('$"Hi {name}!"');
+    expect((await translate(src, 'javascript', 'java')).main).toMatch(/"Hi " \+ \(name\) \+ "!"/);
+  });
+
+  it('Python f-strings, append and join translate to JavaScript and run', async () => {
+    const py = 'names = []\nnames.append("Ann")\nnames.append("Bo")\nn = len(names)\nprint(f"{n} people: " + ", ".join(names))\n';
+    const g = await translate(py, 'python', 'javascript');
+    expect(g.main).not.toMatch(/\bf"|\.append\(/);
+    expect(runFiles('javascript', g.files).out).toBe('2 people: Ann, Bo\n');
+  });
+
+  it('JavaScript → Java and C++ compile and run when the compilers exist', async () => {
+    const src = 'const xs = [];\nxs.push(3);\nxs.push(4);\nconsole.log(`n=${xs.length}`);\n';
+    if (have('javac')) expect(runFiles('java', (await translate(src, 'javascript', 'java')).files).out).toBe('n=2\n');
+    if (have('g++')) expect(runFiles('cpp', (await translate(src, 'javascript', 'cpp')).files).out).toBe('n=2\n');
+  });
+
+  it('constructs that remain untranslated are reported with their line', async () => {
+    const g = await translate('fetch(url).then((r) => r.json());\n', 'javascript', 'python');
+    expect(g.issues.some((i) => /Line \d+ may still use javascript/.test(i.message) || /could not be translated/.test(i.message))).toBe(true);
+  });
+});

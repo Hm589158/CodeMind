@@ -54,3 +54,15 @@ describe('every sample translates into every target as valid code', () => {
     });
   }
 });
+
+describe('repeated translation is stable', () => {
+  it('comments are not duplicated when translating back and forth', async () => {
+    let code = 'def classify(score):\n    # letter grade for one score\n    if score >= 90:\n        return "A"\n    return "fail"\n';
+    let lang = 'python';
+    for (const to of ['java', 'cpp', 'python', 'kotlin', 'csharp', 'javascript', 'python'] as const) {
+      code = generate((await analyzeCode(code, lang, 'demo')).root, { lang: to, sourceLang: lang, comments: true }).main;
+      lang = to;
+      expect(code.match(/letter grade for one score/g), `→ ${to}`).toHaveLength(1);
+    }
+  });
+});

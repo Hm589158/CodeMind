@@ -1,3 +1,4 @@
+import { convertInterpolation, convertJoin, jsIdioms, pyIdioms, pyMapFilter, foreignLeftovers } from './idioms';
 import type { CNode, Kind, Param } from './types';
 import { LANG_BY_ID } from './languages';
 import { generateWeb } from './codegen-web';
@@ -63,11 +64,13 @@ export function expr(e: string | undefined, lang: string, selfName = 'this'): st
   let s = String(e).trim();
   s = outsideStrings(s, (x) => {
     let y = x;
+    if (SRC === 'javascript') y = jsIdioms(y, lang, LISTS);
+    else if (SRC === 'python') y = pyIdioms(y, lang);
     if (isPy(lang)) {
       y = y.replace(/&&/g, ' and ').replace(/\|\|/g, ' or ').replace(/!(?!=)/g, 'not ')
         .replace(/===/g, '==').replace(/!==/g, '!=')
         .replace(/\btrue\b/g, 'True').replace(/\bfalse\b/g, 'False').replace(/\b(null|nil|nullptr|undefined)\b/g, 'None')
-        .replace(/\bthis\s*(\.|->)/g, 'self.').replace(/\b(\w+)\.length\b/g, 'len($1)');
+        .replace(/\bthis\s*(\.|->)/g, 'self.').replace(/\b((?:\w+\.)*\w+)\.length\b/g, 'len($1)');
     } else {
       y = y.replace(/\band\b/g, '&&').replace(/\bor\b/g, '||').replace(/\bnot\s+/g, '!')
         .replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
@@ -223,6 +226,8 @@ let KT_OVERRIDES: Set<string> = new Set();   // kotlin: "Class.method" pairs tha
 let KT_FIELDS: Map<string, string[]> = new Map();
 /** Field names reachable without `this` in the source language (java/kotlin/c#/c++) while generating a method body. */
 let IMPLICIT: { names: Set<string>; prefix: string } | null = null;
+let GETTERS = new Set<string>();
+let LISTS = new Set<string>();
 const IMPLICIT_THIS_LANGS = ['java', 'kotlin', 'csharp', 'cpp'];
 function qualifyFields(s: string): string {
   if (!IMPLICIT || !IMPLICIT.names.size) return s;
@@ -244,6 +249,15 @@ function value(v: string | undefined, lang: Target, self = 'this'): string {
   if (!['python', 'javascript'].includes(lang) && /[(,]\s*\[/.test(t)) {
     // list literals passed as arguments: Student("Sara", [90, 95]) → Student("Sara", List.of(90, 95)) …
     t = outsideStrings(t, (x) => x.replace(/([(,]\s*)\[([^[\]]*)\]/g, (_m, pre, inner) => pre + listLiteral(`[${inner}]`, lang)));
+  }
+  if (SRC && SRC !== lang) {
+    t = convertJoin(t, SRC, lang);
+    if (SRC === 'javascript' && lang === 'python') t = pyMapFilter(t);
+    t = convertInterpolation(t, SRC, lang, (e) => expr(qualifyFields(e), lang, self));
+  }
+  if (GETTERS.size && lang !== 'python' && lang !== 'javascript') {
+    // getters are methods in typed targets: `cart.total` → `cart.total()`
+    t = outsideStrings(t, (x) => x.replace(/\.([A-Za-z_]\w*)\b(?!\s*\()/g, (m, g) => (GETTERS.has(g) ? `.${g}()` : m)));
   }
   const py = lang === 'python';
   let out = expr(qualifyFields(t), lang, self);
@@ -473,7 +487,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (L === 'cpp' && at === 'list' && v.startsWith('{')) { /* vector<int> xs = {..} */ }
       if (L === 'cpp' && at === 'str') ctx.needs.add('string');
       ctx.declared.add(name);
-      const prefix = isConst ? (L === 'java' ? 'final ' : L === 'csharp' && /^[-\d."]/.test(v) ? 'const ' : L === 'cpp' ? 'const ' : '') : '';
+      const prefix = isConst ? (L === 'java' ? 'final ' : L === 'csharp' && /^[-\d."]/.test(v) ? 'const ' : L === 'cpp' && (SRC !== 'javascript' || /^[-\d."']/.test(v)) ? 'const ' : '') : '';
       if (L === 'csharp' && prefix === 'const ' && t === 'var') t = concreteType(inferFromValue(P.value) || 'int', 'csharp');
       out.push(...lines(ctx, depth, `${prefix}${t} ${name} = ${v};`));
       return out;
@@ -713,7 +727,14 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
 
 function genBlock(kids: CNode[], depth: number, ctx: Ctx): string[] {
   const out: string[] = [];
-  for (const k of kids) out.push(...genNode(k, depth, ctx));
+  kids.forEach((k, i) => {
+    // a comment is kept both as its own topic and attached to the next statement: write it once
+    if (k.kind === 'comment') {
+      const next = kids.slice(i + 1).find((x) => x.kind !== 'comment');
+      if (next?.comments?.includes((k.props.text || '').trim())) return;
+    }
+    out.push(...genNode(k, depth, ctx));
+  });
   return out;
 }
 
@@ -747,6 +768,8 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
     IMPLICIT = { names: new Set(classFields(ctx.inClass).map((f) => f.name).filter((f) => !locals.has(f))), prefix: 'this.' };
   } else IMPLICIT = null;
   if (!kids.length) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `"${name || 'constructor'}" has an empty body` });
+  if (n.props.isAsync && L !== 'javascript') ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `"${name}" is async in the source; it was written as an ordinary function — review the awaits` });
+  if (n.props.accessor === 'set' && L !== 'javascript') ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `Setter "${name}" was written as a method` });
   const cls = ctx.inClass;
   const isMethod = !!cls && (n.kind === 'method' || n.kind === 'function' || n.kind === 'constructor');
   const body = (d: number) => {
@@ -767,6 +790,7 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
     case 'python': {
       const ps = isMethod ? ['self', ...(params ? [params] : [])].join(', ') : params;
       const fname = n.kind === 'constructor' ? '__init__' : name;
+      if (isMethod && n.props.accessor === 'get') out.push(...lines(ctx, depth, '@property'));
       out.push(...lines(ctx, depth, `def ${fname}(${ps})${n.props.returnType ? ` -> ${concreteType(abstractType(n.props.returnType), 'python')}` : ''}:`));
       out.push(...docLines(n, depth + 1, ctx));
       const b = body(depth + 1);
@@ -775,7 +799,7 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'javascript': {
       out.push(...docLines(n, depth, ctx));
-      const head = isMethod ? (n.kind === 'constructor' ? `constructor(${params})` : `${n.props.isStatic ? 'static ' : ''}${name}(${params})`) : `function ${name}(${params})`;
+      const head = isMethod ? (n.kind === 'constructor' ? `constructor(${params})` : `${n.props.isStatic ? 'static ' : ''}${n.props.accessor && isMethod ? n.props.accessor + ' ' : ''}${n.props.isAsync ? 'async ' : ''}${name}(${params})`) : `function ${name}(${params})`;
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
@@ -854,6 +878,11 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
     // synthesise a constructor that takes fields without default values
     const ps = explicitFields.filter((f) => f.props.value === undefined).map((f) => ({ name: f.name || 'f', type: f.props.dataType }));
     ctor = { id: n.id + '/ctor', kind: 'constructor', props: { params: ps }, origin: 'map', children: ps.map((p) => ({ id: n.id + '/a' + p.name, kind: 'assign' as Kind, name: `self.${p.name}`, props: { value: p.name, op: '=' }, children: [], origin: 'map' as const })) };
+    methods.unshift(ctor);
+  }
+  if (!ctor && L === 'python' && explicitFields.some((f) => !f.props.isStatic && /^[[{]|\(/.test((f.props.value || '').trim()))) {
+    // mutable defaults (lists, dicts, objects) must not be shared between instances
+    ctor = { id: n.id + '/ctor', kind: 'constructor', props: { params: [] }, origin: 'map', children: explicitFields.filter((f) => !f.props.isStatic && f.props.value !== undefined).map((f) => ({ id: n.id + '/i' + f.name, kind: 'assign' as Kind, name: `self.${f.name}`, props: { value: f.props.value, op: '=' }, children: [], origin: 'map' as const })) };
     methods.unshift(ctor);
   }
   const others = methods.filter((m) => m !== ctor);
@@ -942,7 +971,7 @@ function topLevel(root: CNode) {
   const classes = flat.filter((k) => CLASS_KINDS.includes(k.kind));
   const functions = flat.filter((k) => FN_KINDS.includes(k.kind));
   // only literal-valued constants are hoisted above classes/functions; other `val`/`final` values keep their order
-  const consts = flat.filter((k) => k.kind === 'constant' || (k.kind === 'variable' && k.props.isConst && /^[-\d."'[]/.test((k.props.value || '').trim())));
+  const consts = flat.filter((k) => (k.kind === 'constant' || (k.kind === 'variable' && k.props.isConst)) && /^[-\d."'[]/.test((k.props.value || '').trim()));
   const statements = flat.filter((k) => !k.props.inline && !imports.includes(k) && !classes.includes(k) && !functions.includes(k) && !consts.includes(k) && k.kind !== 'note');
   return { imports, classes, functions, consts, statements };
 }
@@ -989,6 +1018,15 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   if (opts.sourceLang && opts.sourceLang !== L) for (const i of imports) ctx.issues.push({ severity: 'warning', nodeId: i.id, message: `Import "${i.props.module || i.name}" from ${opts.sourceLang} has no automatic equivalent and was skipped` });
   const importsOut = opts.sourceLang && opts.sourceLang !== L ? [] : imports;
   CLASSES = new Set(classes.map((c) => c.name || '').filter(Boolean));
+  if (opts.sourceLang === 'javascript' && L !== 'javascript') {
+    // JS private names (#x) become _x; mention them in every text property too
+    const rec = (x: CNode) => { if (x.name?.startsWith('#')) x.name = '_' + x.name.slice(1); x.children.forEach(rec); };
+    rec(prepared);
+  }
+  GETTERS = new Set<string>();
+  LISTS = new Set<string>();
+  { const rec = (x: CNode) => { if ((x.kind === 'variable' || x.kind === 'constant' || x.kind === 'field') && x.name && /^\[/.test((x.props.value || '').trim())) LISTS.add(x.name.replace(/^(this|self)\./, '')); x.children.forEach(rec); }; rec(prepared); }
+  { const rec = (x: CNode) => { if (x.props.accessor === 'get' && x.name) GETTERS.add(x.name); x.children.forEach(rec); }; classes.forEach(rec); }
   KT_OPEN = new Set(classes.flatMap((c) => c.props.bases || []).filter((b) => CLASSES.has(b)));
   KT_FIELDS = new Map(classes.map((c) => [c.name || '', classFields(c).map((f) => f.name)]));
   const methodsOf = new Map(classes.map((c) => [c.name || '', new Set(c.children.filter((x) => x.kind === 'method' || x.kind === 'function').map((x) => x.name || ''))]));
@@ -1016,6 +1054,12 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       for (const f of functions) { blank(); body.push(...genNode(f, 0, ctx), ''); }
       const st = genBlock(statements, 1, ctx);
       if (st.length) { blank(); body.push('', 'if __name__ == "__main__":', ...st); }
+      {
+        // standard modules the translated code relies on
+        const all = body.join('\n');
+        const imps = [/\bmath\./.test(all) && !/^import math$/m.test(head.join('\n')) ? 'import math' : '', /\brandom\./.test(all) ? 'import random' : '', /\bSimpleNamespace\(/.test(all) ? 'from types import SimpleNamespace' : ''].filter(Boolean);
+        if (imps.length) head.push(...imps, '');
+      }
       if (tests.length) {
         files.push({ path: 'test_main.py', content: ['import unittest', 'from main import *', '', '', 'class TestMain(unittest.TestCase):', ...tests.map((t, i) => `    def test_${t.fn}_${i + 1}(self):\n        self.assertEqual(${expr(t.call, L)}, ${expr(t.expected, L)})\n`), '', 'if __name__ == "__main__":', '    unittest.main()', ''].join('\n') });
       }
@@ -1139,6 +1183,11 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   void fnNames;
   const main = [...head, ...body].join('\n').replace(/\n{3,}/g, '\n\n').replace(/^(\s*\n)+/, '').trimEnd() + '\n';
   files.unshift({ path: mainPath, content: main });
+  if (opts.sourceLang && opts.sourceLang !== L) {
+    const left = foreignLeftovers(main, L);
+    for (const x of left.slice(0, 8)) ctx.issues.push({ severity: 'warning', message: `Line ${x.line} may still use ${opts.sourceLang} syntax — review it: ${x.text.slice(0, 60)}` });
+    if (left.length > 8) ctx.issues.push({ severity: 'warning', message: `${left.length - 8} more lines may need review` });
+  }
   return { files, main, mainPath, issues: dedupeIssues(ctx.issues) };
 }
 
