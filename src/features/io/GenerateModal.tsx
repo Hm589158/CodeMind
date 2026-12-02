@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import JSZip from 'jszip';
 import { CheckCircle2, XCircle, AlertTriangle, Info, Copy, Download, Play } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -9,7 +8,7 @@ import { PROGRAMMING, WEB, langName } from '../../shared/langMeta';
 import { buildPreview } from '../preview/preview';
 import { Eye } from 'lucide-react';
 import { engine } from '../../engine/client';
-import { download, languageName, sourceLangOf } from '../../state/actions';
+import { download, languageName, sourceLangOf, zipLib } from '../../state/actions';
 import { langFromFilename } from '../../core/languages';
 import { CodeEditor } from '../editor/CodeEditor';
 import { Modal } from '../../shared/ui/Modal';
@@ -65,7 +64,7 @@ export function GenerateModal({ onClose }: { onClose: () => void }) {
   };
   const zip = async () => {
     if (!res) return;
-    const z = new JSZip();
+    const z = new (await zipLib())();
     for (const f of res.files) z.file(f.path, f.content);
     download(`${p.name.replace(/\s+/g, '_')}_${lang}.zip`, await z.generateAsync({ type: 'blob' }));
   };

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { toPng, toJpeg, toSvg } from 'html-to-image';
-import JSZip from 'jszip';
 import { Share2, Download, Link2, Loader2, Trash2 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { exportTarget, lastGraph } from '../canvas/registry';
-import { download, projectZip } from '../../state/actions';
+import { download, projectZip, zipLib } from '../../state/actions';
 import { toMarkdown, toOPML, toFreeMind, toXMindContent } from '../../core/formats';
 import { toMermaidMindmap, toMermaidFlow } from '../../core/diagrams';
 import { Modal } from '../../shared/ui/Modal';
@@ -65,7 +64,7 @@ export function ExportMenu({ onClose, anchor }: { onClose: () => void; anchor?: 
     ['HTML', t('صفحة تفاعلية مستقلة', 'Standalone interactive page'), async () => { const tg = exportTarget.current?.(); const svg = tg ? await toSvg(tg.el, { backgroundColor: bg(), filter, width: tg.width, height: tg.height, style: tg.style }).then((u) => decodeURIComponent(u.split(',')[1])) : ''; download(`${name}.html`, standaloneHTML(p.name, root, svg), 'text/html'); }],
     ['OPML', t('لبرامج المخططات', 'For outliners'), () => root && download(`${name}.opml`, toOPML(root), 'text/xml')],
     ['FreeMind', '.mm', () => root && download(`${name}.mm`, toFreeMind(root), 'text/xml')],
-    ['XMind', t('XMind 2020+ (العقد والملاحظات فقط)', 'XMind 2020+ (nodes and notes only)'), async () => { if (!root) return; const z = new JSZip(); z.file('content.json', JSON.stringify(toXMindContent(root))); z.file('metadata.json', JSON.stringify({ creator: { name: 'CodeMind AI' } })); z.file('manifest.json', JSON.stringify({ 'file-entries': { 'content.json': {}, 'metadata.json': {} } })); download(`${name}.xmind`, await z.generateAsync({ type: 'blob' })); }],
+    ['XMind', t('XMind 2020+ (العقد والملاحظات فقط)', 'XMind 2020+ (nodes and notes only)'), async () => { if (!root) return; const z = new (await zipLib())(); z.file('content.json', JSON.stringify(toXMindContent(root))); z.file('metadata.json', JSON.stringify({ creator: { name: 'CodeMind AI' } })); z.file('manifest.json', JSON.stringify({ 'file-entries': { 'content.json': {}, 'metadata.json': {} } })); download(`${name}.xmind`, await z.generateAsync({ type: 'blob' })); }],
     ['ZIP', t('المشروع مع ملفات الكود', 'Project with code files'), async () => download(`${name}.zip`, await projectZip(p))],
     ...(file ? [[t('الكود', 'Code'), file.path, () => download(file.path.split('/').pop()!, file.content)] as [string, string, () => void]] : []),
   ];

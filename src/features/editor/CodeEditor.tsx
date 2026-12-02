@@ -7,29 +7,29 @@ import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, c
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting, defaultHighlightStyle, StreamLanguage, indentUnit } from '@codemirror/language';
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiag } from '@codemirror/lint';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { python } from '@codemirror/lang-python';
-import { javascript } from '@codemirror/lang-javascript';
-import { java } from '@codemirror/lang-java';
-import { cpp } from '@codemirror/lang-cpp';
-import { html } from '@codemirror/lang-html';
-import { css } from '@codemirror/lang-css';
-import { csharp, kotlin } from '@codemirror/legacy-modes/mode/clike';
 import type { Diagnostic } from '../../core/types';
 import { LANG_BY_ID } from '../../core/languages';
 
-/** Syntax highlighting for the 8 supported languages. */
-function langExt(id: string): Extension {
-  switch (id) {
-    case 'python': return python();
-    case 'javascript': return javascript({ jsx: true });
-    case 'java': return java();
-    case 'kotlin': return StreamLanguage.define(kotlin);
-    case 'csharp': return StreamLanguage.define(csharp);
-    case 'cpp': return cpp();
-    case 'html': return html();
-    case 'css': return css();
-    default: return [];
+/** Syntax highlighting for the 8 supported languages, each downloaded only when a file of that language is shown. */
+const LANG_CACHE = new Map<string, Promise<Extension>>();
+function loadLang(id: string): Promise<Extension> {
+  if (!LANG_CACHE.has(id)) {
+    const p: Promise<Extension> = (() => {
+      switch (id) {
+        case 'python': return import('@codemirror/lang-python').then((m) => m.python());
+        case 'javascript': return import('@codemirror/lang-javascript').then((m) => m.javascript({ jsx: true }));
+        case 'java': return import('@codemirror/lang-java').then((m) => m.java());
+        case 'kotlin': return import('@codemirror/legacy-modes/mode/clike').then((m) => StreamLanguage.define(m.kotlin));
+        case 'csharp': return import('@codemirror/legacy-modes/mode/clike').then((m) => StreamLanguage.define(m.csharp));
+        case 'cpp': return import('@codemirror/lang-cpp').then((m) => m.cpp());
+        case 'html': return import('@codemirror/lang-html').then((m) => m.html());
+        case 'css': return import('@codemirror/lang-css').then((m) => m.css());
+        default: return Promise.resolve([] as Extension);
+      }
+    })().catch(() => [] as Extension);
+    LANG_CACHE.set(id, p);
   }
+  return LANG_CACHE.get(id)!;
 }
 
 const setHl = StateEffect.define<{ from: number; to: number; trace?: number } | null>();
@@ -96,7 +96,7 @@ export function CodeEditor({ value, lang, dark, onChange, onCursor, highlight, t
           highlightActiveLine(), highlightSelectionMatches(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           indentUnit.of(spec?.indent || '    '),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
-          langC.current.of(langExt(lang)), themeC.current.of(dark ? oneDark : []), roC.current.of(EditorState.readOnly.of(!!readOnly)),
+          langC.current.of([]), themeC.current.of(dark ? oneDark : []), roC.current.of(EditorState.readOnly.of(!!readOnly)),
           hlField,
           EditorView.contentAttributes.of({ dir: 'ltr', 'aria-label': 'code editor' }),
           EditorView.theme({ '&': { direction: 'ltr', textAlign: 'left', background: 'var(--panel)' }, '.cm-gutters': { background: 'var(--panel)', borderColor: 'var(--line)' } }),
@@ -112,7 +112,11 @@ export function CodeEditor({ value, lang, dark, onChange, onCursor, highlight, t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { view.current?.dispatch({ effects: langC.current.reconfigure(langExt(lang)) }); }, [lang]);
+  useEffect(() => {
+    let live = true;
+    loadLang(lang).then((ext) => { if (live) view.current?.dispatch({ effects: langC.current.reconfigure(ext) }); });
+    return () => { live = false; };
+  }, [lang]);
   useEffect(() => { view.current?.dispatch({ effects: themeC.current.reconfigure(dark ? oneDark : []) }); }, [dark]);
   useEffect(() => { view.current?.dispatch({ effects: roC.current.reconfigure(EditorState.readOnly.of(!!readOnly)) }); }, [readOnly]);
   useEffect(() => {

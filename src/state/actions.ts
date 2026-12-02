@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { useApp, currentRoot, blankProject, type Project, type ProjectFile } from './store';
 import { engine } from '../engine/client';
 import type { CNode, FileAnalysis, Kind, NodeProps } from '../core/types';
@@ -357,6 +356,9 @@ const MAX_FILE = 2 * 1024 * 1024;
 const MAX_TOTAL = 40 * 1024 * 1024;
 const MAX_FILES = 2000;
 
+/** The ZIP library is loaded only when a ZIP is read or written. */
+export const zipLib = () => import('jszip').then((m) => m.default);
+
 export function isCodeFile(name: string) { return !!langFromFilename(name) && !/(^|\/)(node_modules|\.git|dist|build|vendor|__pycache__|\.venv)\//.test(name); }
 
 /** Validates and loads code files (individual files, folder uploads, ZIP archives). Untrusted content is only read as text. */
@@ -367,7 +369,7 @@ export async function readUploads(list: FileList | File[]): Promise<{ files: Pro
     const path = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(/^\/+/, '');
     if (f.size > 60 * 1024 * 1024) { skipped.push(`${path} (too large)`); continue; }
     if (/\.zip$/i.test(path)) {
-      const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const zip = await (await zipLib()).loadAsync(await f.arrayBuffer());
       const names = Object.keys(zip.files).filter((k) => !zip.files[k].dir);
       const top = names[0]?.split('/')[0] + '/';
       const strip = names.length > 0 && names.every((k) => k.startsWith(top)) ? top.length : 0;
@@ -384,7 +386,7 @@ export async function readUploads(list: FileList | File[]): Promise<{ files: Pro
       continue;
     }
     if (/\.xmind$/i.test(path)) {
-      const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const zip = await (await zipLib()).loadAsync(await f.arrayBuffer());
       const c = zip.file('content.json');
       if (c) maps.push(fromXMindContent(JSON.parse(await c.async('string'))));
       else skipped.push(`${path} (legacy XMind 8 XML format is not supported; export as .xmind from XMind 2020+ or OPML)`);
@@ -436,7 +438,7 @@ export function download(name: string, data: Blob | string, type = 'text/plain;c
 }
 
 export async function projectZip(p: Project): Promise<Blob> {
-  const zip = new JSZip();
+  const zip = new (await zipLib())();
   for (const f of p.files) zip.file(f.path, f.content);
   zip.file('codemind.project.json', JSON.stringify({ format: 'codemind', version: 1, project: p }, null, 2));
   return zip.generateAsync({ type: 'blob' });

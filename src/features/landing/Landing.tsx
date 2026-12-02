@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Moon, Sun, Languages, FileCode2, Lightbulb, Network, Wand2, Play, GraduationCap, ArrowLeft, ArrowRight, Keyboard, Presentation } from 'lucide-react';
 import { useApp } from '../../state/store';
 import { useT } from '../../shared/i18n';
-import { CodeEditor } from '../editor/CodeEditor';
+import { LazyCodeEditor as CodeEditor } from '../editor/LazyCodeEditor';
 import { MapPreview } from '../mindmap/MapPreview';
 import { engine } from '../../engine/client';
 import type { CNode } from '../../core/types';
