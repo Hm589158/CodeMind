@@ -762,6 +762,7 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
     if (t) ir.props.returnType = t.text;
   }
   ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
+  if (/\babstract\b|=\s*0\s*;\s*$/.test(n.text.split("\n")[0])) ir.props.isAbstract = true;
   if (spec.id === 'javascript') {
     const kw = n.children.find((c) => !!c && !c.isNamed && (c.type === 'get' || c.type === 'set'));
     if (kw) ir.props.accessor = kw.type as 'get' | 'set';

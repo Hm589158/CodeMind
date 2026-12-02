@@ -1,4 +1,4 @@
-import { convertInterpolation, convertJoin, jsIdioms, pyIdioms, pyMapFilter, foreignLeftovers } from './idioms';
+import { convertInterpolation, convertJoin, convertFormat, appendChain, jsIdioms, pyIdioms, typedIdioms, pyMapFilter, foreignLeftovers, setProgramNames } from './idioms';
 import type { CNode, Kind, Param } from './types';
 import { LANG_BY_ID } from './languages';
 import { generateWeb } from './codegen-web';
@@ -66,6 +66,10 @@ export function expr(e: string | undefined, lang: string, selfName = 'this'): st
     let y = x;
     if (SRC === 'javascript') y = jsIdioms(y, lang, LISTS);
     else if (SRC === 'python') y = pyIdioms(y, lang);
+    else if (SRC && SRC !== lang && ['java', 'kotlin', 'csharp', 'cpp'].includes(SRC)) {
+      y = typedIdioms(y, SRC, lang);
+      if (SBS.size) y = y.replace(/\b([A-Za-z_]\w*)\.(toString|ToString)\(\)/g, (m, v) => (SBS.has(v) ? v : m));
+    }
     if (isPy(lang)) {
       y = y.replace(/&&/g, ' and ').replace(/\|\|/g, ' or ').replace(/!(?!=)/g, 'not ')
         .replace(/===/g, '==').replace(/!==/g, '!=')
@@ -165,10 +169,17 @@ function elemTypeOfList(v: string): AType {
   return inferFromValue(first) || 'any';
 }
 
-function concreteType(t: AType | undefined, lang: Target, value?: string): string {
+/** Element type of a declared list type: List<Shape>, ArrayList<Integer>, vector<int>, int[], MutableList<String> … */
+function declaredElem(t?: string): AType | undefined {
+  if (!t) return undefined;
+  const m = t.trim().match(/^(?:java\.util\.|std::)?(?:List|ArrayList|LinkedList|MutableList|Array|IList|IEnumerable|ICollection|vector|Vec)\s*<\s*(.+?)\s*>$/) || t.trim().match(/^(.+?)\s*\[\]$/);
+  return m ? abstractType(m[1]) : undefined;
+}
+
+function concreteType(t: AType | undefined, lang: Target, value?: string, declared?: string): string {
   const a = t || 'any';
   if (a === 'list') {
-    const el = value && /^\[/.test(value.trim()) ? elemTypeOfList(value) : 'any';
+    const el = declaredElem(declared) || (value && /^\[/.test(value.trim()) ? elemTypeOfList(value) : 'any');
     const sub = (l: Target, fallback: string) => (el === 'any' || el === 'list' ? fallback : concreteType(el, l));
     switch (lang) {
       case 'python': return 'list';
@@ -228,6 +239,8 @@ let KT_FIELDS: Map<string, string[]> = new Map();
 let IMPLICIT: { names: Set<string>; prefix: string } | null = null;
 let GETTERS = new Set<string>();
 let LISTS = new Set<string>();
+let SBS = new Set<string>(); // StringBuilders turned into strings
+let IFACES = new Set<string>(); // interfaces of the program
 const IMPLICIT_THIS_LANGS = ['java', 'kotlin', 'csharp', 'cpp'];
 function qualifyFields(s: string): string {
   if (!IMPLICIT || !IMPLICIT.names.size) return s;
@@ -252,6 +265,7 @@ function value(v: string | undefined, lang: Target, self = 'this'): string {
   }
   if (SRC && SRC !== lang) {
     t = convertJoin(t, SRC, lang);
+    t = convertFormat(t, SRC, lang);
     if (SRC === 'javascript' && lang === 'python') t = pyMapFilter(t);
     t = convertInterpolation(t, SRC, lang, (e) => expr(qualifyFields(e), lang, self));
   }
@@ -260,10 +274,20 @@ function value(v: string | undefined, lang: Target, self = 'this'): string {
     t = outsideStrings(t, (x) => x.replace(/\.([A-Za-z_]\w*)\b(?!\s*\()/g, (m, g) => (GETTERS.has(g) ? `.${g}()` : m)));
   }
   const py = lang === 'python';
+  if (py && SRC && SRC !== 'python') t = concatToFString(t);
   let out = expr(qualifyFields(t), lang, self);
   if (py || lang === 'cpp' || lang === 'kotlin') out = out.replace(/\bnew\s+([A-Z]\w*)\s*(?:<[^>]*>)?\s*\(/g, '$1(');
   if (MAIN_RENAME) out = out.replace(/(^|[^\w.])main\s*\(/g, '$1appMain(');
   return ctorCalls(out, lang);
+}
+
+/** "Total: " + n + "!" (other languages convert numbers implicitly) → f"Total: {n}!" in Python. */
+function concatToFString(t: string): string {
+  const parts = splitTopLevel(t, '+');
+  if (parts.length < 2 || !/^"(?:[^"\\]|\\.)*"$/.test(parts[0])) return t;
+  const isLit = (p: string) => /^"(?:[^"\\]|\\.)*"$/.test(p);
+  if (parts.some((p) => !isLit(p) && /["'`]/.test(p))) return parts.map((p) => (isLit(p) ? p : `str(${p})`)).join(' + ');
+  return 'f"' + parts.map((p) => (isLit(p) ? p.slice(1, -1).replace(/[{}]/g, (b) => b + b) : `{${p}}`)).join('') + '"';
 }
 
 const EXC_MAP: Record<string, Record<string, string>> = {
@@ -443,7 +467,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
   }
   const block = (head: string, kids: CNode[], tail = true): string[] => {
     const inner = genBlock(kids, depth + 1, ctx);
-    if (py) return [...lines(ctx, depth, head + ':'), ...(inner.length ? inner : lines(ctx, depth + 1, 'pass'))];
+    if (py) return [...lines(ctx, depth, head + ':'), ...orPass(inner, ctx, depth + 1)];
     return [...lines(ctx, depth, head + ' {'), ...inner, ...(tail ? lines(ctx, depth, '}') : [])];
   };
   const kt = L === 'kotlin';
@@ -461,12 +485,13 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'variable': case 'constant': case 'field': {
       const name = n.name || 'x';
-      const at = abstractType(P.dataType) || inferFromValue(P.value);
+      const at = SBS.has(name) ? 'str' : abstractType(P.dataType) || inferFromValue(P.value);
       let v = P.value !== undefined && P.value !== '' ? value(P.value, L, ctx.self) : undefined;
       if (v === undefined) {
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId: n.id, message: `Variable "${name}" has no value or type → initialised as ${defaultValue(undefined, L)}` });
         v = defaultValue(at, L);
       }
+      if (at === 'list' && !py && L !== 'javascript' && P.value !== undefined && SRC && normalizeForeign(P.value, SRC) === '[]') v = defaultValue('list', L);
       if (at === 'list') ctx.needs.add('list');
       if (at === 'dict') ctx.needs.add('dict');
       const isConst = n.kind === 'constant' || P.isConst;
@@ -479,11 +504,13 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       }
       if (kt) {
         const needT = at && (P.value === undefined || P.value === '' || /^(mutableListOf|mutableMapOf)\(\)$/.test(v) || v === 'null' || at === 'list' || at === 'dict');
-        const tt = needT ? `: ${concreteType(at, 'kotlin', P.value)}${v === 'null' ? '?' : ''}` : '';
+        if (at === 'float' && /^-?\d+$/.test(v)) v += '.0';
+        const tt = needT || (at === 'float' && P.dataType) ? `: ${concreteType(at, 'kotlin', P.value, P.dataType)}${v === 'null' ? '?' : ''}` : '';
         out.push(...lines(ctx, depth, `${isConst ? 'val' : 'var'} ${name}${tt} = ${v}`));
         return out;
       }
-      let t = at ? concreteType(at, L, P.value) : (L === 'java' || L === 'csharp' ? 'var' : 'auto');
+      let t = at ? concreteType(at, L, P.value, P.dataType) : (L === 'java' || L === 'csharp' ? 'var' : 'auto');
+      if (L === 'cpp' && at === 'list') { const el = declaredElem(P.dataType); if (el && IFACES.has(el)) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `C++: a list of "${el}" objects needs pointers (vector<${el}*>) for the overridden methods to be called — review it` }); }
       if (L === 'cpp' && at === 'list' && v.startsWith('{')) { /* vector<int> xs = {..} */ }
       if (L === 'cpp' && at === 'str') ctx.needs.add('string');
       ctx.declared.add(name);
@@ -536,6 +563,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       return out;
     }
     case 'call': {
+      if (SBS.size) { const ap = appendChain(P.text || `${P.callee || n.name}(${P.args || ''})`, SBS, L); if (ap) { out.push(...lines(ctx, depth, value(ap, L, ctx.self) + semi)); return out; } }
       if (n.origin === 'code' && P.text && ctx.sourceLang === L) { out.push(...lines(ctx, depth, P.text.replace(/;?\s*$/, semi))); return out; }
       let callee = ctorCalls(expr(SRC && SRC !== L ? normalizeForeign(P.callee || n.name || 'f', SRC) : P.callee || n.name || 'f', L, ctx.self), L);
       if (MAIN_RENAME && callee === 'main') callee = 'appMain';
@@ -643,7 +671,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         for (const k of cases) {
           const cv = k.props.condition === 'default' || !k.props.condition ? '_' : value(k.props.condition, L);
           const inner = genBlock(bodyKids(k).filter((x) => x.kind !== 'break'), depth + 2, ctx);
-          out.push(...lines(ctx, depth + 1, `case ${cv}:`), ...(inner.length ? inner : lines(ctx, depth + 2, 'pass')));
+          out.push(...lines(ctx, depth + 1, `case ${cv}:`), ...orPass(inner, ctx, depth + 2));
         }
         return out;
       }
@@ -705,6 +733,15 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     case 'statement': case 'query': {
       const text = (P.text || n.name || '').trim();
       if (!text) return out;
+      if (SBS.size) { const ap = appendChain(text, SBS, L); if (ap) { out.push(...lines(ctx, depth, value(ap, L, ctx.self) + semi)); return out; } }
+      const inc = text.match(/^([A-Za-z_$][\w$.[\]]*)\s*(\+\+|--);?$/) || text.match(/^(\+\+|--)\s*([A-Za-z_$][\w$.[\]]*);?$/);
+      if (inc) {
+        // x++ / --x as a statement
+        const [target, op] = inc[1] === '++' || inc[1] === '--' ? [inc[2], inc[1]] : [inc[1], inc[2]];
+        const v = value(target, L, ctx.self);
+        out.push(...lines(ctx, depth, py ? `${v} ${op[0]}= 1` : `${v}${op}${semi}`));
+        return out;
+      }
       if (n.origin === 'code' && ctx.sourceLang && ctx.sourceLang !== L) {
         ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `Statement could not be translated automatically: "${text.slice(0, 50)}"` });
         out.push(...lines(ctx, depth, commentLine(ctx, `TODO (${ctx.sourceLang}): ${text}`)));
@@ -723,6 +760,11 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (n.children.length) return genBlock(bodyKids(n), depth, ctx);
       return out;
   }
+}
+
+/** A Python body that holds only comments (or nothing) needs `pass`. */
+function orPass(body: string[], ctx: Ctx, depth: number): string[] {
+  return body.some((l) => l.trim() && !/^\s*#/.test(l)) ? body : [...body, ...lines(ctx, depth, 'pass')];
 }
 
 function genBlock(kids: CNode[], depth: number, ctx: Ctx): string[] {
@@ -767,7 +809,8 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
     kids.forEach(rec);
     IMPLICIT = { names: new Set(classFields(ctx.inClass).map((f) => f.name).filter((f) => !locals.has(f))), prefix: 'this.' };
   } else IMPLICIT = null;
-  if (!kids.length) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `"${name || 'constructor'}" has an empty body` });
+  const abstract = !kids.length && !!ctx.inClass && n.kind !== 'constructor' && (ctx.inClass.kind === 'interface' || !!n.props.isAbstract);
+  if (!kids.length && !abstract) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `"${name || 'constructor'}" has an empty body` });
   if (n.props.isAsync && L !== 'javascript') ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `"${name}" is async in the source; it was written as an ordinary function — review the awaits` });
   if (n.props.accessor === 'set' && L !== 'javascript') ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `Setter "${name}" was written as a method` });
   const cls = ctx.inClass;
@@ -794,7 +837,7 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...lines(ctx, depth, `def ${fname}(${ps})${n.props.returnType ? ` -> ${concreteType(abstractType(n.props.returnType), 'python')}` : ''}:`));
       out.push(...docLines(n, depth + 1, ctx));
       const b = body(depth + 1);
-      out.push(...(b.length ? b : lines(ctx, depth + 1, 'pass')));
+      out.push(...orPass(b, ctx, depth + 1));
       break;
     }
     case 'javascript': {
@@ -807,15 +850,18 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...docLines(n, depth, ctx));
       const t = concreteType(rt, L);
       const pub = L === 'csharp' ? 'public ' : '';
+      if (abstract) { out.push(...lines(ctx, depth, `${cls?.kind === 'interface' ? '' : (L === 'java' ? 'public ' : 'public ') + 'abstract '}${t === 'auto' || t === 'var' ? 'Object' : t} ${name}(${params});`)); break; }
       const head = n.kind === 'constructor' ? `${pub}${cls?.name || 'Main'}(${params})`
-        : `${isMethod ? pub : (L === 'csharp' ? 'public ' : '') + 'static '}${n.props.isStatic && isMethod ? 'static ' : ''}${t === 'auto' || t === 'var' ? 'Object' : t} ${L === 'csharp' && !isMethod ? name : name}(${params})`;
+        : `${isMethod ? (L === 'java' && cls?.kind !== 'interface' ? 'public ' : pub) : (L === 'csharp' ? 'public ' : '') + 'static '}${n.props.isStatic && isMethod ? 'static ' : ''}${t === 'auto' || t === 'var' ? 'Object' : t} ${L === 'csharp' && !isMethod ? name : name}(${params})`;
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
     case 'cpp': {
       out.push(...docLines(n, depth, ctx));
       const t = concreteType(rt, 'cpp');
-      const head = n.kind === 'constructor' ? `${cls?.name || 'Obj'}(${params})` : `${t === 'auto' ? 'int' : t} ${name}(${params})`;
+      if (abstract) { out.push(...lines(ctx, depth, `virtual ${t === 'auto' ? 'int' : t} ${name}(${params}) = 0;`)); break; }
+      const virt = isMethod && cls && KT_OPEN.has(cls.name || '') && n.kind !== 'constructor' ? 'virtual ' : '';
+      const head = n.kind === 'constructor' ? `${cls?.name || 'Obj'}(${params})` : `${virt}${t === 'auto' ? 'int' : t} ${name}(${params})`;
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
@@ -823,7 +869,7 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...docLines(n, depth, ctx));
       const t = concreteType(rt, 'kotlin');
       if (n.kind === 'constructor') {
-        const base = cls?.props.bases?.find((b) => CLASSES.has(b));
+        const base = cls?.props.bases?.find((b) => CLASSES.has(b) && !IFACES.has(b));
         let deleg = '';
         if (base) {
           const sc = kids.find((k) => /^super(\(\))?(\.__init__)?$/.test((k.props.callee || '').trim()) || /^super(\(\)\.__init__)?\(/.test((k.props.text || '').trim()));
@@ -836,13 +882,24 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       }
       if (n.props.isStatic && isMethod) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `Static method "${name}" emitted as an instance method (Kotlin uses companion objects)` });
       const mod = isMethod && cls ? (KT_OVERRIDES.has(`${cls.name}.${name}`) ? 'override ' : KT_OPEN.has(cls.name || '') ? 'open ' : '') : '';
-      out.push(...lines(ctx, depth, `${mod}fun ${name}(${params})${t && t !== 'Unit' ? ': ' + (t === 'Any' ? 'Any?' : t) : ''} {`), ...body(depth + 1), ...lines(ctx, depth, '}'));
+      const sig = `fun ${name}(${params})${t && t !== 'Unit' ? ': ' + (t === 'Any' ? 'Any?' : t) : ''}`;
+      if (abstract) { out.push(...lines(ctx, depth, `${cls?.kind === 'interface' ? '' : 'abstract '}${sig}`)); break; }
+      out.push(...lines(ctx, depth, `${mod}${sig} {`), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
   }
   ctx.declared = savedDeclared;
   IMPLICIT = prevImplicit;
   return out;
+}
+
+/** Java: interfaces are implemented (or extended by other interfaces), classes are extended. */
+function javaExtends(bases: string[], isInterface: boolean): string {
+  if (isInterface) return ` extends ${bases.join(', ')}`;
+  const cls = bases.filter((b) => !IFACES.has(b)), ifs = bases.filter((b) => IFACES.has(b));
+  const ext = cls.length ? ` extends ${cls[0]}` : '';
+  const impl = [...cls.slice(1), ...ifs];
+  return ext + (impl.length ? ` implements ${impl.join(', ')}` : '');
 }
 
 function classFields(cls: CNode): { name: string; type?: string; value?: string }[] {
@@ -896,7 +953,7 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
       for (const f of explicitFields) if (f.props.value !== undefined && (f.props.isStatic || !ctor)) body.push(...lines(ctx, depth + 1, `${f.name} = ${value(f.props.value, L)}`));
       if (!ctor && explicitFields.some((f) => f.props.value !== undefined && !f.props.isStatic)) { /* class attributes act as defaults */ }
       for (const m of withCtor) { if (body.length) body.push(''); body.push(...genFunction(m, depth + 1, ctx)); }
-      out.push(...(body.length ? body : lines(ctx, depth + 1, 'pass')));
+      out.push(...orPass(body, ctx, depth + 1));
       break;
     }
     case 'javascript': {
@@ -909,7 +966,7 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'java': case 'csharp': {
       out.push(...docLines(n, depth, ctx));
-      const ext = bases.length ? (L === 'java' ? ` extends ${bases[0]}${bases.length > 1 ? ' implements ' + bases.slice(1).join(', ') : ''}` : ` : ${bases.join(', ')}`) : '';
+      const ext = bases.length ? (L === 'java' ? javaExtends(bases, n.kind === 'interface') : ` : ${bases.join(', ')}`) : '';
       out.push(...lines(ctx, depth, `${L === 'csharp' ? 'public ' : 'static '}${n.kind === 'interface' ? 'interface' : 'class'} ${name}${ext} {`));
       for (const f of fields) {
         const at = abstractType(f.type) || inferFromValue(f.value);
@@ -1018,6 +1075,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   if (opts.sourceLang && opts.sourceLang !== L) for (const i of imports) ctx.issues.push({ severity: 'warning', nodeId: i.id, message: `Import "${i.props.module || i.name}" from ${opts.sourceLang} has no automatic equivalent and was skipped` });
   const importsOut = opts.sourceLang && opts.sourceLang !== L ? [] : imports;
   CLASSES = new Set(classes.map((c) => c.name || '').filter(Boolean));
+  IFACES = new Set(classes.filter((c) => c.kind === 'interface').map((c) => c.name || ''));
   if (opts.sourceLang === 'javascript' && L !== 'javascript') {
     // JS private names (#x) become _x; mention them in every text property too
     const rec = (x: CNode) => { if (x.name?.startsWith('#')) x.name = '_' + x.name.slice(1); x.children.forEach(rec); };
@@ -1025,6 +1083,22 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   }
   GETTERS = new Set<string>();
   LISTS = new Set<string>();
+  {
+    // the program's own methods keep their names; variables declared as lists get the list idioms
+    const methods = new Set<string>();
+    const rec = (x: CNode) => {
+      if (FN_KINDS.includes(x.kind) && x.name) methods.add(x.name);
+      if ((x.kind === 'variable' || x.kind === 'field' || x.kind === 'constant') && x.name && abstractType(x.props.dataType) === 'list') LISTS.add(x.name.replace(/^(this|self)\./, ''));
+      x.children.forEach(rec);
+    };
+    rec(prepared);
+    setProgramNames(methods, LISTS);
+  }
+  SBS = new Set<string>();
+  if (opts.sourceLang && opts.sourceLang !== L && ['java', 'kotlin', 'csharp'].includes(opts.sourceLang)) {
+    const rec = (x: CNode) => { if (x.name && /StringBuilder\(/.test(x.props.value || '')) SBS.add(x.name); x.children.forEach(rec); };
+    rec(prepared);
+  }
   { const rec = (x: CNode) => { if ((x.kind === 'variable' || x.kind === 'constant' || x.kind === 'field') && x.name && /^\[/.test((x.props.value || '').trim())) LISTS.add(x.name.replace(/^(this|self)\./, '')); x.children.forEach(rec); }; rec(prepared); }
   { const rec = (x: CNode) => { if (x.props.accessor === 'get' && x.name) GETTERS.add(x.name); x.children.forEach(rec); }; classes.forEach(rec); }
   KT_OPEN = new Set(classes.flatMap((c) => c.props.bases || []).filter((b) => CLASSES.has(b)));

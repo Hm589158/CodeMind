@@ -44,6 +44,7 @@ export interface NodeProps {
   alias?: string;            // catch: variable name
   isConst?: boolean;
   isStatic?: boolean;
+  isAbstract?: boolean;
   accessor?: 'get' | 'set';  // js getter / setter
   isAsync?: boolean;
   direction?: 'in' | 'out';

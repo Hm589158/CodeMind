@@ -29,6 +29,55 @@ console.log(\`Items: \${cart.count}\`);
 console.log(Math.max(2, 7) + TAX);
 `;
 
+const SHAPES_JAVA = `import java.util.*;
+
+interface Shape {
+    double area();
+}
+
+class Circle implements Shape {
+    private final double r;
+    Circle(double r) { this.r = r; }
+    public double area() { return Math.PI * r * r; }
+}
+
+class Rect implements Shape {
+    private final double w, h;
+    Rect(double w, double h) { this.w = w; this.h = h; }
+    public double area() { return w * h; }
+}
+
+public class Main {
+    static String size(double a) {
+        if (a > 50) return "large";
+        else if (a > 10) return "medium";
+        return "small";
+    }
+
+    public static void main(String[] args) {
+        List<Shape> shapes = new ArrayList<>();
+        shapes.add(new Circle(2));
+        shapes.add(new Rect(3, 4));
+        shapes.add(new Rect(10, 6));
+        double total = 0;
+        for (Shape s : shapes) {
+            total += s.area();
+            System.out.println(String.format("%.2f", s.area()) + " " + size(s.area()));
+        }
+        int count = 0;
+        for (int i = 0; i < shapes.size(); i++) {
+            if (shapes.get(i).area() > 10) count++;
+        }
+        System.out.println("big: " + count);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= 3; i++) sb.append(i).append(",");
+        System.out.println(sb.toString());
+        System.out.println(Math.round(total));
+    }
+}
+`;
+const SHAPES_OUT = '12.57 medium\n12.00 medium\n60.00 large\nbig: 3\n1,2,3,\n85\n';
+
 const CART_OUT = '2 x Coffee, 1 x Cake\nItems: 2\n7.5\n';
 
 async function translate(code: string, from: string, to: any) {
@@ -74,5 +123,25 @@ describe('language idioms in translation', () => {
   it('constructs that remain untranslated are reported with their line', async () => {
     const g = await translate('fetch(url).then((r) => r.json());\n', 'javascript', 'python');
     expect(g.issues.some((i) => /Line \d+ may still use javascript/.test(i.message) || /could not be translated/.test(i.message))).toBe(true);
+  });
+
+  it('typical Java (interface, generics, String.format, StringBuilder, ++) → Python, JavaScript and Java run with the same output', async () => {
+    const a = await analyzeCode(SHAPES_JAVA, 'java', 'Main.java');
+    for (const to of ['python', 'javascript', ...(have('javac') ? ['java'] : [])] as const) {
+      const g = generate(a.root, { lang: to as any, sourceLang: 'java', tests: false });
+      expect(runFiles(to, g.files).out, g.main).toBe(SHAPES_OUT);
+    }
+  }, 60000);
+
+  it('typical Java → Kotlin and C# is valid code with real interfaces and typed lists', async () => {
+    const a = await analyzeCode(SHAPES_JAVA, 'java', 'Main.java');
+    for (const to of ['kotlin', 'csharp'] as const) {
+      const g = generate(a.root, { lang: to, sourceLang: 'java', tests: false });
+      const back = await analyzeCode(g.main, to, 'out');
+      expect(back.diagnostics.filter((d) => d.severity === 'error'), g.main).toEqual([]);
+      expect(g.main).toMatch(to === 'kotlin' ? /MutableList<Shape>/ : /List<Shape>/);
+      expect(g.main).toMatch(to === 'kotlin' ? /\n\s+fun area\(\): Double\n/ : /\n\s+double area\(\);/);
+      expect(g.main).not.toMatch(/StringBuilder|String\.format|\.size\(\)/);
+    }
   });
 });

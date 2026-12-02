@@ -6,6 +6,14 @@
 
 const Cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** Methods the program defines itself and the names known to hold lists: `cart.add(x)` stays a method call. */
+let USER = new Set<string>(), KNOWN_LISTS = new Set<string>();
+export function setProgramNames(methods: Set<string>, lists: Set<string>) { USER = methods; KNOWN_LISTS = lists; }
+/** Rename a list method unless the program defines a method of that name and the receiver is not a known list. */
+function listMethod(y: string, from: string, to: string): string {
+  return y.replace(new RegExp(`([\\w$#]*)\\.${from}(?=\\s*\\(|\\s*$)`, 'g'), (m, r: string) => (USER.has(from) && !KNOWN_LISTS.has(r.replace(/^#/, '_')) && !KNOWN_LISTS.has(r) ? m : `${r}.${to}`));
+}
+
 /** Split an interpolated string into literal text and expressions. */
 function parts(body: string, open: RegExp): { text: string[]; exprs: string[] } {
   const text: string[] = [], exprs: string[] = [];
@@ -76,7 +84,7 @@ export function jsIdioms(y: string, lang: string, lists?: Set<string>): string {
     if (lang === 'cpp') return (f === 'PI' ? 'M_PI' : f === 'E' ? 'M_E' : f) + c;
     return `Math.${f}${c}`;
   });
-  y = y.replace(/\.push(?=\s*\(|\s*$)/g, ({ python: '.append', java: '.add', kotlin: '.add', csharp: '.Add', cpp: '.push_back' } as Record<string, string>)[lang]);
+  y = listMethod(y, 'push', ADD[lang].slice(1));
   // arrays declared in the source: xs.length → the list size of the target
   if (lists?.size && !py) y = y.replace(/\b([A-Za-z_]\w*)\.length\b/g, (m, v: string) => (lists.has(v) ? ({ java: `${v}.size()`, kotlin: `${v}.size`, csharp: `${v}.Count`, cpp: `${v}.size()` } as Record<string, string>)[lang] ?? m : m));
   // simple arrow functions with an expression body
@@ -99,7 +107,7 @@ export function jsIdioms(y: string, lang: string, lists?: Set<string>): string {
 /** Code (outside strings) written with Python idioms → the target language. */
 export function pyIdioms(y: string, lang: string): string {
   if (lang === 'python') return y;
-  y = y.replace(/\.append(?=\s*\(|\s*$)/g, ({ javascript: '.push', java: '.add', kotlin: '.add', csharp: '.Add', cpp: '.push_back' } as Record<string, string>)[lang] ?? '.append');
+  y = listMethod(y, 'append', ADD[lang].slice(1));
   y = y.replace(/\blambda\s*([\w\s,]*):\s*/g, (m, ps: string) => {
     const p = ps.split(',').map((s) => s.trim()).filter(Boolean).join(', ');
     return lang === 'javascript' || lang === 'csharp' ? `(${p}) => ` : lang === 'java' ? `(${p}) -> ` : m;
@@ -114,15 +122,15 @@ export function pyIdioms(y: string, lang: string): string {
 export function foreignLeftovers(code: string, lang: string): { line: number; text: string }[] {
   const comment = lang === 'python' ? /^\s*#/ : /^\s*(\/\/|\/\*|\*)/;
   const rules: Record<string, RegExp> = {
-    python: /=>|`|\bthis\.|\.#\w|\.then\(|\bconsole\.|&&|\|\||\bnew\s+[A-Z]|\+\+|--\s*$|\bnull\b|\btrue\b|\bfalse\b/,
-    javascript: /\blambda\b|\bf["']|\bself\.|\bNone\b|\bTrue\b|\bFalse\b|\belif\b|\.append\(/,
+    python: /=>|`|\bthis\.|\.#\w|\.then\(|\bconsole\.|&&|\|\||\bnew\s+[A-Z]|\+\+|--\s*$|\bnull\b|\btrue\b|\bfalse\b|\bMath\.|\bString\.format|\bStringBuilder\b|\.size\(\)|\.add\(|\.get\(|\bSystem\.|\bConsole\./,
+    javascript: /\blambda\b|\bf["']|\bself\.|\bNone\b|\bTrue\b|\bFalse\b|\belif\b|\.append\(|\bString\.format|\bStringBuilder\b|\.size\(\)|\bSystem\.|\bConsole\./,
     java: /`|\blambda\b|\bf["']|\bself\.|\.then\(|=>|\.#\w|\bconsole\./,
     kotlin: /`|\blambda\b|\bf["']|\bself\.|\.then\(|=>|\.#\w|\bconsole\./,
     csharp: /`|\blambda\b|\bf["']|\bself\.|\.then\(|\.#\w|\bconsole\./,
     cpp: /`|\blambda\b|\bf["']|\bself\.|\.then\(|=>|\.#\w|\bconsole\./,
   };
   const re = rules[lang]; if (!re) return [];
-  const strip = (l: string) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+  const strip = (l: string) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/\.(\w+)\(/g, (m, f) => (USER.has(f) ? '.user(' : m));
   const out: { line: number; text: string }[] = [];
   code.split('\n').forEach((l, i) => { if (!comment.test(l) && re.test(strip(l).replace(lang === 'python' ? /f""/g : /$^/, ''))) out.push({ line: i + 1, text: l.trim() }); });
   return out;
@@ -147,4 +155,59 @@ export function pyMapFilter(y: string): string {
     last = j; re.lastIndex = j;
   }
   return out + y.slice(last);
+}
+
+const ADD: Record<string, string> = { python: '.append', javascript: '.push', java: '.add', kotlin: '.add', csharp: '.Add', cpp: '.push_back' };
+const MATH_FNS = 'round|floor|ceil|abs|max|min|sqrt|pow|PI|E|random';
+
+/** Code (outside strings) written with Java / Kotlin / C# / C++ collection and math idioms → the target language. */
+export function typedIdioms(y: string, src: string, lang: string): string {
+  if (src === lang) return y;
+  const R = '((?:this\\.|self\\.)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)';
+  const size = (x: string) => ({ python: `len(${x})`, javascript: `${x}.length`, java: `${x}.size()`, kotlin: `${x}.size`, csharp: `${x}.Count`, cpp: `${x}.size()` } as Record<string, string>)[lang];
+  // adding to a list
+  const addName = ({ java: 'add', kotlin: 'add', csharp: 'Add', cpp: 'push_back' } as Record<string, string>)[src];
+  if (addName) y = listMethod(y, addName, ADD[lang].slice(1));
+  // list size
+  const mine = (m: string, x: string, f: string) => USER.has(f) && !KNOWN_LISTS.has(x.split('.').pop() || '');
+  if (src === 'java' || src === 'cpp') y = y.replace(new RegExp(`${R}\\.size\\(\\)`, 'g'), (m, x) => (mine(m, x, 'size') ? m : size(x)));
+  if (src === 'csharp') y = y.replace(new RegExp(`${R}\\.(Count|Length)\\b(?!\\s*\\()`, 'g'), (_m, x) => size(x));
+  if (src === 'kotlin') y = y.replace(new RegExp(`${R}\\.size\\b(?!\\s*\\()`, 'g'), (_m, x) => size(x));
+  // list.get(i) → list[i]
+  if ((src === 'java' || src === 'kotlin') && lang !== 'java' && lang !== 'kotlin') y = y.replace(new RegExp(`${R}\\.get\\(([^()]*)\\)`, 'g'), (m, x, i) => (mine(m, x, 'get') ? m : `${x}[${i}]`));
+  // Math
+  if (src === 'java' || src === 'csharp' || src === 'kotlin') {
+    y = y.replace(new RegExp(`\\bMath\\.(${MATH_FNS}|Round|Floor|Ceiling|Abs|Max|Min|Sqrt|Pow)\\b`, 'g'), (_m, f: string) => {
+      const g = f === 'Ceiling' ? 'ceil' : f === 'PI' || f === 'E' ? f : f[0].toLowerCase() + f.slice(1);
+      if (lang === 'python') return ({ round: 'round', abs: 'abs', max: 'max', min: 'min', pow: 'pow', floor: 'math.floor', ceil: 'math.ceil', sqrt: 'math.sqrt', PI: 'math.pi', E: 'math.e', random: 'random.random' } as Record<string, string>)[g];
+      if (lang === 'javascript' || lang === 'java') return `Math.${g}`;
+      if (lang === 'csharp') return `Math.${g === 'PI' || g === 'E' ? g : g === 'ceil' ? 'Ceiling' : g[0].toUpperCase() + g.slice(1)}`;
+      if (lang === 'cpp') return g === 'PI' ? 'M_PI' : g === 'E' ? 'M_E' : g;
+      return `Math.${g}`; // kotlin: kotlin.math has the same names via Math
+    });
+  }
+  // StringBuilder → a plain string that grows
+  if (src === 'java' || src === 'csharp' || src === 'kotlin') {
+    y = y.replace(/\bnew\s+StringBuilder\(\s*\)|\bStringBuilder\(\s*\)/g, '""');
+  }
+  return y;
+}
+
+/** String.format("%.2f", x) (Java / Kotlin "%.2f".format(x)) → the target's number formatting; works on the whole text. */
+export function convertFormat(t: string, src: string, lang: string): string {
+  if (src === lang) return t;
+  const fix = (n: string, x: string) => ({ python: `f"{${x}:.${n}f}"`, javascript: `(${x}).toFixed(${n})`, java: `String.format("%.${n}f", ${x})`, kotlin: `"%.${n}f".format(${x})`, csharp: `(${x}).ToString("F${n}")`, cpp: `to_string(${x})` } as Record<string, string>)[lang] ?? t;
+  return t
+    .replace(/\bString\.format\(\s*"%\.(\d)f"\s*,\s*([^()]+(?:\([^()]*\))?[^()]*)\)/g, (_m, n, x) => fix(n, x.trim()))
+    .replace(/"%\.(\d)f"\.format\(([^()]+(?:\([^()]*\))?[^()]*)\)/g, (_m, n, x) => fix(n, x.trim()));
+}
+
+/** sb.append(a).append(b) with a StringBuilder turned into a string: `sb += a + b` style statement. */
+export function appendChain(text: string, sbNames: Set<string>, lang: string): string | null {
+  const m = text.trim().replace(/;$/, '').match(/^([A-Za-z_]\w*)((?:\.append\((?:[^()]|\([^()]*\))*\))+)$/);
+  if (!m || !sbNames.has(m[1])) return null;
+  const parts = [...m[2].matchAll(/\.append\(((?:[^()]|\([^()]*\))*)\)/g)].map((x) => x[1].trim());
+  const str = (p: string) => (/^["']/.test(p) ? p : lang === 'python' ? `str(${p})` : lang === 'cpp' ? `to_string(${p})` : lang === 'javascript' ? `String(${p})` : `"" + ${p}`);
+  const rhs = parts.map((p, i) => (i === 0 && lang !== 'python' && lang !== 'cpp' && !/^["']/.test(p) ? str(p) : str(p))).join(' + ');
+  return `${m[1]} += ${rhs}`;
 }
