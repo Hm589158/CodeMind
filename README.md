@@ -2,6 +2,8 @@
 
 CodeMind turns source code into an interactive, **Mindomo-style mind map**, and lets you design programs as mind maps and generate the code from them. Parsing is real (Tree-sitter), conversion is deterministic (no AI required), and everything runs in the browser.
 
+**Live site:** https://hm589158.github.io/CodeMind/
+
 ![Idea map](docs/screenshots/idea-map.png)
 
 ## What's new in version 2
@@ -63,6 +65,10 @@ npm run migrate && npm start   # http://localhost:8787
 ```
 
 Or with Docker: `docker compose up --build`, then open `http://localhost:8787`.
+
+### Deployment
+
+Every push to `main` builds the static site and publishes it to GitHub Pages (`.github/workflows/deploy-pages.yml`). The app uses hash routes and relative paths, so it works under the `/CodeMind/` sub-path; features that need the server (accounts, cloud, AI) show as unavailable there.
 
 ## Tests
 
