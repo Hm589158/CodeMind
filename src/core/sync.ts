@@ -90,7 +90,7 @@ function reindent(text: string, indent: string): string {
 }
 
 function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode): string | null {
-  const target = langId === 'c' ? 'cpp' : langId;
+  const target = langId;
   if (node.props.text && node.kind === 'statement') return node.props.text;
   if (node.kind === 'comment') return `${LANG_BY_ID[langId]?.comment || '//'} ${node.props.text || node.name || ''}`;
   if (!(CODEGEN_TARGETS as readonly string[]).includes(target)) return null;
@@ -104,7 +104,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
   const changes: TextChange[] = [];
   const unit = detectUnit(code, langId);
   const py = langId === 'python';
-  const braces = !['python', 'ruby', 'bash', 'r', 'matlab', 'sql'].includes(langId);
+  const braces = langId !== 'python';
   const before = await errorCount(code, langId);
   let infoLoss = false;
 
@@ -158,7 +158,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
           const keepSelf = py && /^\(\s*(self|cls)\b/.test(orig) && !/^\s*(self|cls)\b/.test(val) ? orig.match(/^\(\s*(self|cls)/)![1] + (val.trim() ? ', ' : '') : '';
           text = orig.startsWith('(') ? `(${keepSelf}${val})` : val;
         }
-        if (op.field === 'condition' || op.field === 'value') text = expr(val, langId === 'c' ? 'cpp' : langId);
+        if (op.field === 'condition' || op.field === 'value') text = expr(val, langId);
         changes.push({ start: r.start.index, end: r.end.index, text });
         break;
       }
@@ -228,7 +228,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         const ind = lineIndent(code, pr.start.index);
         const existingElse = parent.children.find((c) => c.kind === (BRANCH.has(child.kind) ? 'else' : 'finally'));
         const condRaw = child.props.condition || 'true';
-        const cond = expr(condRaw, langId === 'c' ? 'cpp' : langId);
+        const cond = expr(condRaw, langId);
         const kidsText = child.children.map((k) => snippetFor(k, langId, unit, inClass)).filter((x): x is string => !!x).map((s) => reindent(s, ind + unit)).join('\n');
         let text = '';
         if (py) {
@@ -237,8 +237,9 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
           const at = existingElse && child.kind !== existingElse.kind && existingElse.ranges?.node ? lineStart(code, existingElse.ranges.node.start.index) : Math.min(lineEnd(code, pr.end.index) + 1, code.length);
           changes.push({ start: at, end: at, text: at === code.length && !code.endsWith('\n') ? '\n' + text : text });
         } else if (braces) {
-          const go = langId === 'go';
-          const head = child.kind === 'elif' ? `else if ${go ? cond : `(${cond})`}` : child.kind === 'else' ? 'else' : child.kind === 'catch' ? `catch (${child.props.exception ? child.props.exception + ' ' : ''}${child.props.alias || 'e'})` : 'finally';
+          const kt = langId === 'kotlin';
+          const exc = child.props.exception;
+          const head = child.kind === 'elif' ? `else if (${cond})` : child.kind === 'else' ? 'else' : child.kind === 'catch' ? (kt ? `catch (${child.props.alias || 'e'}: ${exc || 'Exception'})` : `catch (${exc ? exc + ' ' : ''}${child.props.alias || 'e'})`) : 'finally';
           const blockText = `${head} {\n${kidsText ? kidsText + '\n' : ''}${ind}}`;
           if (existingElse && child.kind !== existingElse.kind && existingElse.ranges?.node) {
             const at = existingElse.ranges.node.start.index;
@@ -257,7 +258,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       if (parent.kind === 'file' || parent.kind === 'program') {
         const isDecl = ['function', 'class', 'struct', 'interface', 'enum', 'import', 'constant'].includes(child.kind);
         if (['java', 'csharp'].includes(langId) && !(langId === 'csharp' && !isDecl)) warnings.push(`In ${LANG_BY_ID[langId].name}, top-level ${child.kind} declarations must be placed inside a class. Add it under a class node instead.`);
-        if (['go', 'c', 'cpp', 'rust'].includes(langId) && !isDecl) warnings.push('Executable statements must be placed inside a function (e.g. main) in this language.');
+        if (langId === 'cpp' && !isDecl) warnings.push('Executable statements must be placed inside a function (e.g. main) in this language.');
         let at = code.length;
         let text = (code.endsWith('\n') || !code ? '' : '\n') + (isDecl && code.trim() ? '\n' : '') + snip + '\n';
         if (child.kind === 'import') {

@@ -3,9 +3,9 @@ import { LANG_BY_ID } from './languages';
 
 /**
  * Deterministic code generators: IR (mind map) → source code.
- * Supported targets: python, javascript, typescript, java, cpp, go, csharp.
+ * Supported targets: python, javascript, java, kotlin, cpp, csharp.
  */
-export const CODEGEN_TARGETS = ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'csharp'] as const;
+export const CODEGEN_TARGETS = ['python', 'javascript', 'java', 'kotlin', 'csharp', 'cpp'] as const;
 export type Target = (typeof CODEGEN_TARGETS)[number];
 
 export interface GenOptions {
@@ -63,20 +63,19 @@ export function expr(e: string | undefined, lang: string, selfName = 'this'): st
     } else {
       y = y.replace(/\band\b/g, '&&').replace(/\bor\b/g, '||').replace(/\bnot\s+/g, '!')
         .replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
-      const nul = lang === 'go' ? 'nil' : lang === 'cpp' ? 'nullptr' : 'null';
+      const nul = lang === 'cpp' ? 'nullptr' : 'null';
       y = y.replace(/\b(None|null|nil|nullptr|undefined)\b/g, nul);
-      if (lang === 'javascript' || lang === 'typescript') y = y.replace(/([^=!<>])==([^=])/g, '$1===$2').replace(/!=([^=])/g, '!==$1');
-      const self = lang === 'cpp' ? 'this->' : lang === 'go' ? selfName + '.' : 'this.';
+      if (lang === 'javascript') y = y.replace(/([^=!<>])==([^=])/g, '$1===$2').replace(/!=([^=])/g, '!==$1');
+      const self = lang === 'cpp' ? 'this->' : 'this.';
       y = y.replace(/\b(self|this)\s*(\.|->)/g, self);
-      y = y.replace(/\blen\(([^()]+)\)/g, (_m, a) => lang === 'go' ? `len(${a})` : lang === 'java' || lang === 'cpp' ? `${a}.size()` : lang === 'csharp' ? `${a}.Count` : `${a}.length`);
-      if (lang !== 'go') y = y.replace(/\bstr\(([^()]+)\)/g, (_m, a) => lang === 'java' ? `String.valueOf(${a})` : lang === 'cpp' ? `to_string(${a})` : lang === 'csharp' ? `${a}.ToString()` : `String(${a})`);
-      if (lang === 'go') y = y.replace(/\bstr\(([^()]+)\)/g, 'fmt.Sprint($1)');
-      y = y.replace(/(\w+(?:\[[^\]]*\])?|\([^()]*\))\s*\/\/\s*(\w+|\([^()]*\))/g, (_m, a, b) => (lang === 'javascript' || lang === 'typescript' ? `Math.floor(${a} / ${b})` : `${a} / ${b}`));
+      y = y.replace(/\blen\(([^()]+)\)/g, (_m, a) => lang === 'java' || lang === 'cpp' ? `${a}.size()` : lang === 'csharp' ? `${a}.Count` : lang === 'kotlin' ? `${a}.size` : `${a}.length`);
+      y = y.replace(/\bstr\(([^()]+)\)/g, (_m, a) => lang === 'java' ? `String.valueOf(${a})` : lang === 'cpp' ? `to_string(${a})` : lang === 'csharp' ? `${a}.ToString()` : lang === 'kotlin' ? `${a}.toString()` : `String(${a})`);
+      y = y.replace(/(\w+(?:\[[^\]]*\])?|\([^()]*\))\s*\/\/\s*(\w+|\([^()]*\))/g, (_m, a, b) => (lang === 'javascript' ? `Math.floor(${a} / ${b})` : `${a} / ${b}`));
     }
     return y;
   });
-  if (!isPy(lang) && /^'[^']*'$/.test(s) && lang !== 'javascript' && lang !== 'typescript') s = `"${s.slice(1, -1).replace(/"/g, '\\"')}"`;
-  if (lang === 'java' || lang === 'cpp' || lang === 'go' || lang === 'csharp') s = s.replace(/'((?:[^'\\]|\\.){2,})'/g, (_m, a) => `"${a}"`);
+  if (!isPy(lang) && /^'[^']*'$/.test(s) && lang !== 'javascript') s = `"${s.slice(1, -1).replace(/"/g, '\\"')}"`;
+  if (lang === 'java' || lang === 'cpp' || lang === 'kotlin' || lang === 'csharp') s = s.replace(/'((?:[^'\\]|\\.){2,})'/g, (_m, a) => `"${a}"`);
   return s;
 }
 
@@ -92,7 +91,7 @@ export function abstractType(t?: string): AType | undefined {
   if (/^(list|array|List.*|\[\].*|.*\[\]|vector<.*>|ArrayList.*|Vec<.*>|any\[\])$/i.test(s)) return 'list';
   if (/^(dict|map|object|Map.*|HashMap.*|Record<.*>|Dictionary.*|dictionary)$/i.test(s)) return 'dict';
   if (/^(void|None|null|unit|\(\))$/i.test(s)) return 'void';
-  if (/^(any|Object|object|auto|var|dynamic|interface\{\})$/.test(s)) return 'any';
+  if (/^(any|Any|Any\?|Object|object|auto|var|dynamic)$/.test(s)) return 'any';
   return s;
 }
 
@@ -128,21 +127,19 @@ function concreteType(t: AType | undefined, lang: Target, value?: string): strin
     const sub = (l: Target, fallback: string) => (el === 'any' || el === 'list' ? fallback : concreteType(el, l));
     switch (lang) {
       case 'python': return 'list';
-      case 'typescript': return `${sub('typescript', 'any')}[]`;
       case 'java': return `List<${boxed(sub('java', 'Object'))}>`;
       case 'cpp': return `vector<${sub('cpp', 'int')}>`;
-      case 'go': return `[]${sub('go', 'interface{}')}`;
+      case 'kotlin': return `MutableList<${sub('kotlin', 'Any')}>`;
       case 'csharp': return `List<${sub('csharp', 'object')}>`;
       default: return 'list';
     }
   }
   const m: Record<string, Record<string, string>> = {
     python: { int: 'int', float: 'float', str: 'str', bool: 'bool', dict: 'dict', void: 'None', any: 'object' },
-    typescript: { int: 'number', float: 'number', str: 'string', bool: 'boolean', dict: 'Record<string, any>', void: 'void', any: 'any' },
     javascript: {},
     java: { int: 'int', float: 'double', str: 'String', bool: 'boolean', dict: 'Map<String, Object>', void: 'void', any: 'Object' },
     cpp: { int: 'int', float: 'double', str: 'string', bool: 'bool', dict: 'map<string, string>', void: 'void', any: 'auto' },
-    go: { int: 'int', float: 'float64', str: 'string', bool: 'bool', dict: 'map[string]interface{}', void: '', any: 'interface{}' },
+    kotlin: { int: 'Int', float: 'Double', str: 'String', bool: 'Boolean', dict: 'MutableMap<String, Any>', void: 'Unit', any: 'Any' },
     csharp: { int: 'int', float: 'double', str: 'string', bool: 'bool', dict: 'Dictionary<string, object>', void: 'void', any: 'object' },
   };
   return m[lang]?.[a] ?? a;
@@ -156,9 +153,9 @@ function defaultValue(t: AType | undefined, lang: Target): string {
     case 'float': return '0.0';
     case 'str': return '""';
     case 'bool': return py ? 'False' : 'false';
-    case 'list': return py || lang === 'javascript' || lang === 'typescript' ? '[]' : lang === 'java' ? 'new ArrayList<>()' : lang === 'go' ? 'nil' : lang === 'csharp' ? 'new()' : '{}';
-    case 'dict': return py || lang === 'javascript' || lang === 'typescript' ? '{}' : lang === 'java' ? 'new HashMap<>()' : lang === 'go' ? 'map[string]interface{}{}' : lang === 'csharp' ? 'new()' : '{}';
-    default: return py ? 'None' : lang === 'go' ? 'nil' : lang === 'cpp' ? '{}' : 'null';
+    case 'list': return py || lang === 'javascript' ? '[]' : lang === 'java' ? 'new ArrayList<>()' : lang === 'kotlin' ? 'mutableListOf()' : lang === 'csharp' ? 'new()' : '{}';
+    case 'dict': return py || lang === 'javascript' ? '{}' : lang === 'java' ? 'new HashMap<>()' : lang === 'kotlin' ? 'mutableMapOf()' : lang === 'csharp' ? 'new()' : '{}';
+    default: return py ? 'None' : lang === 'cpp' ? '{}' : 'null';
   }
 }
 
@@ -169,7 +166,7 @@ function listLiteral(v: string, lang: Target): string {
   switch (lang) {
     case 'java': return items.length ? `new ArrayList<>(List.of(${items.join(', ')}))` : 'new ArrayList<>()';
     case 'cpp': return `{${items.join(', ')}}`;
-    case 'go': return `${concreteType('list', 'go', v)}{${items.join(', ')}}`;
+    case 'kotlin': return `mutableListOf(${items.join(', ')})`;
     case 'csharp': return `new List<${el === 'any' ? 'object' : concreteType(el, 'csharp')}> { ${items.join(', ')} }`;
     default: return `[${items.join(', ')}]`;
   }
@@ -178,22 +175,32 @@ function listLiteral(v: string, lang: Target): string {
 let CLASSES: Set<string> = new Set();
 let SRC: string | undefined;
 let MAIN_RENAME = false;
+let KT_OPEN: Set<string> = new Set();        // kotlin: classes that are extended → open
+let KT_OVERRIDES: Set<string> = new Set();   // kotlin: "Class.method" pairs that override a base method
+let KT_FIELDS: Map<string, string[]> = new Map();
+/** Field names reachable without `this` in the source language (java/kotlin/c#/c++) while generating a method body. */
+let IMPLICIT: { names: Set<string>; prefix: string } | null = null;
+const IMPLICIT_THIS_LANGS = ['java', 'kotlin', 'csharp', 'cpp'];
+function qualifyFields(s: string): string {
+  if (!IMPLICIT || !IMPLICIT.names.size) return s;
+  const { names, prefix } = IMPLICIT;
+  return outsideStrings(s, (x) => x.replace(/(^|[^\w.$>])([A-Za-z_]\w*)\b(?!\s*\()/g, (m, pre, id) => (names.has(id) ? pre + prefix + id : m)));
+}
 function ctorCalls(s: string, lang: Target): string {
-  if (!CLASSES.size || lang === 'python' || lang === 'cpp') return s;
+  if (!CLASSES.size || lang === 'python' || lang === 'cpp' || lang === 'kotlin') return s;
   return outsideStrings(s, (x) => x.replace(/(^|[^\w.])([A-Z]\w*)\s*\(/g, (m, pre, name) => {
     if (!CLASSES.has(name) || /new\s+$/.test(pre)) return m;
-    return lang === 'go' ? `${pre}New${name}(` : `${pre}new ${name}(`;
+    return `${pre}new ${name}(`;
   }).replace(/new\s+new\s+/g, 'new '));
 }
 function value(v: string | undefined, lang: Target, self = 'this'): string {
   if (v === undefined) return '';
   let t = v.trim();
   if (SRC && SRC !== lang) t = normalizeForeign(t, SRC);
-  if (/^\[.*\]$/s.test(t) && !['python', 'javascript', 'typescript'].includes(lang)) return ctorCalls(listLiteral(t, lang), lang);
+  if (/^\[.*\]$/s.test(t) && !['python', 'javascript'].includes(lang)) return ctorCalls(listLiteral(t, lang), lang);
   const py = lang === 'python';
-  let out = expr(t, lang, self);
-  if (py || lang === 'cpp') out = out.replace(/\bnew\s+([A-Z]\w*)\s*(?:<[^>]*>)?\s*\(/g, '$1(');
-  else if (lang === 'go') out = out.replace(/\bnew\s+([A-Z]\w*)\s*\(/g, 'New$1(');
+  let out = expr(qualifyFields(t), lang, self);
+  if (py || lang === 'cpp' || lang === 'kotlin') out = out.replace(/\bnew\s+([A-Z]\w*)\s*(?:<[^>]*>)?\s*\(/g, '$1(');
   if (MAIN_RENAME) out = out.replace(/(^|[^\w.])main\s*\(/g, '$1appMain(');
   return ctorCalls(out, lang);
 }
@@ -202,7 +209,8 @@ const EXC_MAP: Record<string, Record<string, string>> = {
   java: { ValueError: 'NumberFormatException', ZeroDivisionError: 'ArithmeticException', IndexError: 'IndexOutOfBoundsException', Error: 'RuntimeException', Exception: 'Exception', TypeError: 'ClassCastException', KeyError: 'java.util.NoSuchElementException' },
   csharp: { ValueError: 'FormatException', ZeroDivisionError: 'DivideByZeroException', IndexError: 'IndexOutOfRangeException', Error: 'Exception', KeyError: 'KeyNotFoundException' },
   python: { Error: 'Exception', ArithmeticException: 'ZeroDivisionError', NumberFormatException: 'ValueError', RuntimeException: 'Exception', IllegalArgumentException: 'ValueError' },
-  cpp: {}, javascript: {}, typescript: {}, go: {},
+  kotlin: { ValueError: 'NumberFormatException', ZeroDivisionError: 'ArithmeticException', IndexError: 'IndexOutOfBoundsException', Error: 'RuntimeException', Exception: 'Exception', TypeError: 'ClassCastException', KeyError: 'NoSuchElementException' },
+  cpp: {}, javascript: {},
 };
 
 // ---------------------------------------------------------------- cross-language normalisation
@@ -219,10 +227,8 @@ export function normalizeForeign(v: string, src?: string): string {
   if ((m = s.match(/^new\s+\w+(?:<[^>]*>)?\s*\[\s*\]\s*\{([\s\S]*)\}$/))) return list(m[1]);
   if ((m = s.match(/^new\s*\[\s*\]\s*\{([\s\S]*)\}$/))) return list(m[1]);
   if ((m = s.match(/^new\s+List\s*<[^>]*>\s*(?:\(\s*\))?\s*\{([\s\S]*)\}$/))) return list(m[1]);
-  if ((m = s.match(/^\[\]\w+\s*\{([\s\S]*)\}$/))) return list(m[1]);
-  if ((m = s.match(/^vec!\[([\s\S]*)\]$/))) return list(m[1]);
-  if ((m = s.match(/^(?:vector<[^>]*>\s*)?\{([\s\S]*)\}$/)) && (src === 'cpp' || src === 'c')) return list(m[1]);
-  if ((m = s.match(/^&(\w+)\{\s*\}$/))) return `${m[1]}()`;
+  if ((m = s.match(/^(?:mutableListOf|listOf|arrayListOf|arrayOf|intArrayOf)\s*(?:<[^>]*>)?\(([\s\S]*)\)$/))) return list(m[1]);
+  if ((m = s.match(/^(?:vector<[^>]*>\s*)?\{([\s\S]*)\}$/)) && src === 'cpp') return list(m[1]);
   s = s.replace(/\bstd::/g, '');
   if (src === 'python') s = s.replace(/\bself\./g, 'this.');
   return s;
@@ -231,7 +237,13 @@ export function normalizeForeign(v: string, src?: string): string {
 /** println(a + " " + b) / cout << a << " " << b → [a, b] */
 export function splitPrintArgs(args: string, src?: string): string[] {
   const parts = splitTopLevel(args);
-  if (parts.length !== 1 || !src || src === 'python' || src === 'javascript' || src === 'typescript') return parts;
+  if (parts.length !== 1 || !src || src === 'python' || src === 'javascript') return parts;
+  // kotlin / c# string templates: "${a} ${b}" or $"{a} {b}" → [a, b]
+  const tpl = parts[0].match(/^\$?"((?:\$\{[^}]*\}|\$\w+|\{[^}]*\}|\s)+)"$/);
+  if (tpl && (src === 'kotlin' || src === 'csharp')) {
+    const items = [...tpl[1].matchAll(/\$\{([^}]*)\}|\$(\w+)|\{([^}]*)\}/g)].map((m) => (m[1] ?? m[2] ?? m[3]).trim());
+    if (items.length) return items;
+  }
   const plus = splitTopLevel(parts[0], '+');
   if (plus.length > 1 && plus.some((p) => /^["'] ["']$/.test(p))) return plus.filter((p) => !/^["'] ["']$/.test(p));
   return parts;
@@ -243,7 +255,7 @@ const EXC_RE = /^(?:new\s+)?(?:[\w.]+\.)?(\w*(?:Exception|Error)|runtime_error|l
 function liftEntry(root: CNode, src?: string): CNode {
   const kids: CNode[] = [];
   const isEntryGuard = (n: CNode) => n.kind === 'if' && /__name__\s*==\s*['"]__main__['"]|require\.main\s*===?\s*module|process\.argv|import\.meta\.main/.test(n.props.condition || '');
-  const entryLangs = ['java', 'csharp', 'cpp', 'c', 'go', 'rust', 'kotlin', 'swift', 'dart'];
+  const entryLangs = ['java', 'csharp', 'cpp', 'kotlin'];
   const flatten = (list: CNode[]) => {
     for (const k of list) {
       if (k.kind === 'module' || (k.kind === 'file' && k !== root)) { flatten(k.children); continue; }
@@ -262,10 +274,6 @@ function liftEntry(root: CNode, src?: string): CNode {
       if (src && entryLangs.includes(src) && k.kind === 'function' && /^main$/.test(k.name || '')) {
         kids.push(...k.children.filter((c) => !c.props.inline && !(c.kind === 'return' && /^0?$/.test((c.props.value || '').trim()))));
         continue;
-      }
-      if (src === 'go' && k.kind === 'method' && k.props.bases?.[0]) {
-        const host = list.find((x) => CLASS_KINDS.includes(x.kind) && x.name === k.props.bases![0]) || kids.find((x) => CLASS_KINDS.includes(x.kind) && x.name === k.props.bases![0]);
-        if (host) { host.children.push({ ...k, props: { ...k.props, bases: undefined } }); continue; }
       }
       kids.push(k);
     }
@@ -304,12 +312,12 @@ interface Ctx {
   issues: GenIssue[];
   comments: boolean;
   sourceLang?: string;
-  self: string;               // receiver name for go
+  self: string;               // receiver name (reserved)
   inClass?: CNode;
   globals: Set<string>;       // java/csharp: top-level variables promoted to static fields
   needs: Set<string>;         // imports/features required
   fnReturn?: string;
-  declared: Set<string>;      // go/cpp/java: variables declared in current function
+  declared: Set<string>;      // typed languages: variables declared in current function
   classNames: Set<string>;
 }
 
@@ -332,10 +340,9 @@ function paramList(ps: Param[] | undefined, ctx: Ctx, nodeId: string): string {
     switch (ctx.lang) {
       case 'python': return `${name}${p.type ? `: ${concreteType(at, 'python')}` : ''}${def !== undefined ? ` = ${def}` : ''}`;
       case 'javascript': return `${name}${def !== undefined ? ` = ${def}` : ''}`;
-      case 'typescript': return `${name}: ${concreteType(at, 'typescript')}${def !== undefined ? ` = ${def}` : ''}`;
-      case 'go': {
-        if (!at) ctx.issues.push({ severity: 'assumption', nodeId, message: `Parameter "${name}" has no type → assumed int` });
-        return `${name} ${concreteType(at || 'int', 'go')}`;
+      case 'kotlin': {
+        if (!at) ctx.issues.push({ severity: 'assumption', nodeId, message: `Parameter "${name}" has no type → assumed Int` });
+        return `${name}: ${concreteType(at || 'int', 'kotlin', p.default)}${def !== undefined ? ` = ${def}` : ''}`;
       }
       default: {
         if (!at) ctx.issues.push({ severity: 'assumption', nodeId, message: `Parameter "${name}" has no type → assumed int` });
@@ -378,7 +385,8 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     if (py) return [...lines(ctx, depth, head + ':'), ...(inner.length ? inner : lines(ctx, depth + 1, 'pass'))];
     return [...lines(ctx, depth, head + ' {'), ...inner, ...(tail ? lines(ctx, depth, '}') : [])];
   };
-  const semi = py || L === 'go' ? '' : ';';
+  const kt = L === 'kotlin';
+  const semi = py || kt ? '' : ';';
   switch (n.kind) {
     case 'comment': if (ctx.comments) out.push(...lines(ctx, depth, commentLine(ctx, P.text || n.name || ''))); return out;
     case 'note': return out;
@@ -387,7 +395,6 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (!mod) return out;
       if (py) out.push(...lines(ctx, depth, P.names?.length ? `from ${mod} import ${P.names.join(', ')}` : `import ${mod}`));
       else if (L === 'javascript') out.push(...lines(ctx, depth, P.names?.length ? `const { ${P.names.join(', ')} } = require('${mod}');` : `const ${mod.replace(/\W/g, '_')} = require('${mod}');`));
-      else if (L === 'typescript') out.push(...lines(ctx, depth, P.names?.length ? `import { ${P.names.join(', ')} } from '${mod}';` : `import * as ${mod.replace(/\W/g, '_')} from '${mod}';`));
       else ctx.needs.add('import:' + mod);
       return out;
     }
@@ -403,19 +410,16 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (at === 'dict') ctx.needs.add('dict');
       const isConst = n.kind === 'constant' || P.isConst;
       if (py) { out.push(...lines(ctx, depth, `${name} = ${v}`)); return out; }
-      if (n.kind !== 'field' && L !== 'go' && ctx.declared.has(name)) { out.push(...lines(ctx, depth, `${name} = ${v};`)); return out; }
-      if (n.kind !== 'field' && L !== 'go') ctx.declared.add(name);
-      if (L === 'javascript' || L === 'typescript') {
-        const t = L === 'typescript' && P.dataType ? `: ${concreteType(at, 'typescript', P.value)}` : '';
-        out.push(...lines(ctx, depth, `${isConst ? 'const' : 'let'} ${name}${t} = ${v};`));
+      if (n.kind !== 'field' && ctx.declared.has(name)) { out.push(...lines(ctx, depth, `${name} = ${v}${semi}`)); return out; }
+      if (n.kind !== 'field') ctx.declared.add(name);
+      if (L === 'javascript') {
+        out.push(...lines(ctx, depth, `${isConst ? 'const' : 'let'} ${name} = ${v};`));
         return out;
       }
-      if (L === 'go') {
-        if (ctx.declared.has(name)) { out.push(...lines(ctx, depth, `${name} = ${v}`)); return out; }
-        ctx.declared.add(name);
-        if (isConst && /^[-\d."']/.test(v)) out.push(...lines(ctx, depth, `const ${name} = ${v}`));
-        else out.push(...lines(ctx, depth, at && P.value === undefined ? `var ${name} ${concreteType(at, 'go')} = ${v}` : `${name} := ${v}`));
-        if (depth > 0 && n.kind !== 'constant') out.push(...lines(ctx, depth, `_ = ${name}`));
+      if (kt) {
+        const needT = at && (P.value === undefined || P.value === '' || /^(mutableListOf|mutableMapOf)\(\)$/.test(v) || v === 'null' || at === 'list' || at === 'dict');
+        const tt = needT ? `: ${concreteType(at, 'kotlin', P.value)}${v === 'null' ? '?' : ''}` : '';
+        out.push(...lines(ctx, depth, `${isConst ? 'val' : 'var'} ${name}${tt} = ${v}`));
         return out;
       }
       let t = at ? concreteType(at, L, P.value) : (L === 'java' || L === 'csharp' ? 'var' : 'auto');
@@ -429,11 +433,13 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'assign': {
       let name = n.name || 'x';
-      name = py ? name.replace(/^this\./, 'self.') : name.replace(/^(self|this)\./, L === 'cpp' ? 'this->' : L === 'go' ? ctx.self + '.' : 'this.');
+      name = name.replace(/^this->/, 'this.');
+      if (IMPLICIT?.names.has(name)) name = 'this.' + name;
+      name = py ? name.replace(/^this\./, 'self.') : name.replace(/^(self|this)\./, L === 'cpp' ? 'this->' : 'this.');
       const op = P.op || '=';
       if (op === '++' || op === '--') { out.push(...lines(ctx, depth, py ? `${name} ${op[0]}= 1` : `${name}${op}${semi}`)); return out; }
       const finalOp = op === ':=' || op === '<-' ? '=' : op;
-      if ((L === 'go' || L === 'cpp' || L === 'java' || L === 'csharp') && finalOp === '=' && !name.includes('.') && !name.includes('[') && !name.includes('->') && !ctx.declared.has(name) && !ctx.globals.has(name)) {
+      if ((kt || L === 'cpp' || L === 'java' || L === 'csharp') && finalOp === '=' && !name.includes('.') && !name.includes('[') && !name.includes('->') && !ctx.declared.has(name) && !ctx.globals.has(name)) {
         // assignment to an undeclared local in a typed language → declare it
         return genNode({ ...n, kind: 'variable' }, depth, ctx);
       }
@@ -447,10 +453,10 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         const pr = P.prompt ? value(P.prompt, L) : '""';
         switch (L) {
           case 'python': out.push(...lines(ctx, depth, `${name} = ${t === 'int' ? 'int(' : t === 'float' ? 'float(' : ''}input(${P.prompt ? pr : ''})${t === 'int' || t === 'float' ? ')' : ''}`)); break;
-          case 'javascript': case 'typescript': out.push(...lines(ctx, depth, `const ${name} = ${t === 'int' || t === 'float' ? 'Number(' : ''}prompt(${pr})${t === 'int' || t === 'float' ? ')' : ''};`)); break;
+          case 'javascript': out.push(...lines(ctx, depth, `const ${name} = ${t === 'int' || t === 'float' ? 'Number(' : ''}prompt(${pr})${t === 'int' || t === 'float' ? ')' : ''};`)); break;
+          case 'kotlin': if (P.prompt) out.push(...lines(ctx, depth, `print(${pr})`)); out.push(...lines(ctx, depth, `val ${name} = ${t === 'int' ? '(readLine() ?: "0").trim().toInt()' : t === 'float' ? '(readLine() ?: "0").trim().toDouble()' : 'readLine() ?: ""'}`)); break;
           case 'java': ctx.needs.add('scanner'); if (P.prompt) out.push(...lines(ctx, depth, `System.out.print(${pr});`)); out.push(...lines(ctx, depth, `${concreteType(t, 'java')} ${name} = ${t === 'int' ? 'Integer.parseInt(__in.nextLine().trim())' : t === 'float' ? 'Double.parseDouble(__in.nextLine().trim())' : '__in.nextLine()'};`)); break;
           case 'cpp': ctx.needs.add('string'); if (P.prompt) out.push(...lines(ctx, depth, `cout << ${pr};`)); out.push(...lines(ctx, depth, `${concreteType(t, 'cpp')} ${name};`), ...lines(ctx, depth, t === 'str' ? `getline(cin, ${name});` : `cin >> ${name};`)); break;
-          case 'go': if (P.prompt) out.push(...lines(ctx, depth, `fmt.Print(${pr})`)); out.push(...lines(ctx, depth, `var ${name} ${concreteType(t, 'go')}`), ...lines(ctx, depth, `fmt.Scanln(&${name})`)); ctx.needs.add('fmt'); break;
           case 'csharp': if (P.prompt) out.push(...lines(ctx, depth, `Console.Write(${pr});`)); out.push(...lines(ctx, depth, `${concreteType(t, 'csharp')} ${name} = ${t === 'int' ? 'int.Parse(Console.ReadLine() ?? "0")' : t === 'float' ? 'double.Parse(Console.ReadLine() ?? "0")' : 'Console.ReadLine() ?? ""'};`)); break;
         }
         ctx.declared.add(name);
@@ -460,10 +466,10 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       const args = (ctx.sourceLang && ctx.sourceLang !== L ? splitPrintArgs(P.args || P.value || '', ctx.sourceLang) : splitTopLevel(P.args || P.value || '')).map((a) => value(a, L, ctx.self));
       switch (L) {
         case 'python': out.push(...lines(ctx, depth, `print(${args.join(', ')})`)); break;
-        case 'javascript': case 'typescript': out.push(...lines(ctx, depth, `console.log(${args.join(', ')});`)); break;
+        case 'javascript': out.push(...lines(ctx, depth, `console.log(${args.join(', ')});`)); break;
+        case 'kotlin': out.push(...lines(ctx, depth, `println(${args.length <= 1 ? args[0] || '' : '"' + args.map((a) => '${' + a + '}').join(' ') + '"'})`)); break;
         case 'java': out.push(...lines(ctx, depth, `System.out.println(${args.length ? args.length === 1 ? args[0] : args.join(' + " " + ') : '""'});`)); break;
         case 'cpp': out.push(...lines(ctx, depth, `cout${args.map((a, i) => (i ? ' << " " << ' : ' << ') + a).join('')} << endl;`)); break;
-        case 'go': ctx.needs.add('fmt'); out.push(...lines(ctx, depth, `fmt.Println(${args.join(', ')})`)); break;
         case 'csharp': out.push(...lines(ctx, depth, `Console.WriteLine(${args.length <= 1 ? args[0] || '""' : '$"' + args.map((a) => `{${a}}`).join(' ') + '"'});`)); break;
       }
       return out;
@@ -472,8 +478,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (n.origin === 'code' && P.text && ctx.sourceLang === L) { out.push(...lines(ctx, depth, P.text.replace(/;?\s*$/, semi))); return out; }
       let callee = ctorCalls(expr(SRC && SRC !== L ? normalizeForeign(P.callee || n.name || 'f', SRC) : P.callee || n.name || 'f', L, ctx.self), L);
       if (MAIN_RENAME && callee === 'main') callee = 'appMain';
-      if (L === 'go' && /^new\s+/.test(callee)) callee = callee.replace(/^new\s+/, 'New');
-      if ((L === 'python' || L === 'cpp') && /^new\s+/.test(callee)) callee = callee.replace(/^new\s+/, '');
+      if ((L === 'python' || L === 'cpp' || kt) && /^new\s+/.test(callee)) callee = callee.replace(/^new\s+/, '');
       out.push(...lines(ctx, depth, `${callee}(${printArgs(P.args || '', ctx).join(', ')})${semi}`));
       return out;
     }
@@ -490,10 +495,10 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       const msg = isStr ? v : v;
       switch (L) {
         case 'python': out.push(...lines(ctx, depth, `raise ${isStr ? `Exception(${v})` : v.replace(/^new\s+/, '')}`)); break;
-        case 'javascript': case 'typescript': out.push(...lines(ctx, depth, `throw ${isStr ? `new Error(${v})` : /^new\s/.test(v) || /^[a-z]/.test(v) ? v : 'new ' + v};`)); break;
+        case 'javascript': out.push(...lines(ctx, depth, `throw ${isStr ? `new Error(${v})` : /^new\s/.test(v) || /^[a-z]/.test(v) ? v : 'new ' + v};`)); break;
         case 'java': out.push(...lines(ctx, depth, `throw ${isStr ? `new RuntimeException(${msg})` : /^new\s/.test(v) ? v : 'new ' + v};`)); break;
         case 'cpp': ctx.needs.add('stdexcept'); out.push(...lines(ctx, depth, `throw runtime_error(${isStr ? msg : '"' + v.replace(/"/g, "'") + '"'});`)); break;
-        case 'go': out.push(...lines(ctx, depth, `panic(${isStr ? msg : '"' + v.replace(/"/g, "'") + '"'})`)); break;
+        case 'kotlin': out.push(...lines(ctx, depth, `throw ${isStr ? `RuntimeException(${msg})` : v.replace(/^new\s+/, '')}`)); break;
         case 'csharp': out.push(...lines(ctx, depth, `throw ${isStr ? `new Exception(${msg})` : /^new\s/.test(v) ? v : 'new ' + v};`)); break;
       }
       return out;
@@ -501,7 +506,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     case 'if': {
       const c = value(P.condition || 'true', L, ctx.self);
       if (!P.condition) ctx.issues.push({ severity: 'error', nodeId: n.id, message: 'Condition is empty' });
-      const head = py ? `if ${c}` : L === 'go' ? `if ${c}` : `if (${c})`;
+      const head = py ? `if ${c}` : `if (${c})`;
       const branches = n.children.filter((x) => BRANCH_KINDS.includes(x.kind));
       out.push(...block(head, bodyKids(n), branches.length === 0));
       branches.forEach((b, i) => {
@@ -510,7 +515,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
           const bc = value(b.props.condition || 'true', L, ctx.self);
           if (!b.props.condition) ctx.issues.push({ severity: 'error', nodeId: b.id, message: 'Else-if condition is empty' });
           if (py) out.push(...block(`elif ${bc}`, bodyKids(b)));
-          else { out.push(...block(`} else if ${L === 'go' ? bc : `(${bc})`}`, bodyKids(b), last)); }
+          else { out.push(...block(`} else if (${bc})`, bodyKids(b), last)); }
         } else {
           if (py) out.push(...block('else', bodyKids(b)));
           else out.push(...block('} else', bodyKids(b), true));
@@ -533,22 +538,26 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (hasRange) {
         switch (L) {
           case 'python': head = `for ${v} in range(${s === '0' && st === '1' ? e : [s, e, ...(st !== '1' ? [st] : [])].join(', ')})`; break;
-          case 'javascript': case 'typescript': head = `for (let ${v} = ${s}; ${v} ${cmp} ${e}; ${stepExpr})`; break;
+          case 'javascript': head = `for (let ${v} = ${s}; ${v} ${cmp} ${e}; ${stepExpr})`; break;
           case 'java': case 'csharp': case 'cpp': head = `for (int ${v} = ${s}; ${v} ${cmp} ${e}; ${stepExpr})`; break;
-          case 'go': head = `for ${v} := ${s}; ${v} ${cmp} ${e}; ${stepExpr}`; break;
+          case 'kotlin': {
+            const k = st.replace(/^-/, '').trim();
+            head = neg ? `for (${v} in ${s} downTo ${/^-?\d+$/.test(e) ? String(Number(e) + 1) : `(${e}) + 1`}${k !== '1' ? ` step ${k}` : ''})` : `for (${v} in ${s} until ${e}${k !== '1' ? ` step ${k}` : ''})`;
+            break;
+          }
         }
       } else if (P.iterable) {
         const it = value(P.iterable, L, ctx.self);
         switch (L) {
           case 'python': head = `for ${v} in ${it}`; break;
-          case 'javascript': case 'typescript': head = `for (const ${v} of ${it})`; break;
+          case 'javascript': head = `for (const ${v} of ${it})`; break;
+          case 'kotlin': head = `for (${v} in ${it})`; break;
           case 'java': head = `for (var ${v} : ${it})`; break;
           case 'cpp': head = `for (auto ${v} : ${it})`; break;
           case 'csharp': head = `foreach (var ${v} in ${it})`; break;
-          case 'go': head = `for _, ${v} := range ${it}`; break;
         }
       } else {
-        head = py ? `for ${P.header || '_ in range(0)'}` : L === 'go' ? `for ${P.header || ''}` : `for (${P.header || ';;'})`;
+        head = py ? `for ${P.header || '_ in range(0)'}` : `for (${P.header || ';;'})`;
         if (n.origin === 'code' && ctx.sourceLang !== L) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: 'Loop header copied verbatim; review it for the target language' });
       }
       ctx.declared.add(v);
@@ -558,11 +567,11 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     case 'while': {
       const c = value(P.condition || 'true', L, ctx.self);
       if (!P.condition) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: 'While condition is empty → infinite loop (true)' });
-      if (P.header === 'do-while' && !py && L !== 'go') {
-        out.push(...lines(ctx, depth, 'do {'), ...genBlock(bodyKids(n), depth + 1, ctx), ...lines(ctx, depth, `} while (${c});`));
+      if (P.header === 'do-while' && !py) {
+        out.push(...lines(ctx, depth, 'do {'), ...genBlock(bodyKids(n), depth + 1, ctx), ...lines(ctx, depth, `} while (${c})${semi}`));
         return out;
       }
-      out.push(...block(py ? `while ${c}` : L === 'go' ? `for ${c}` : `while (${c})`, bodyKids(n)));
+      out.push(...block(py ? `while ${c}` : `while (${c})`, bodyKids(n)));
       return out;
     }
     case 'switch': {
@@ -577,13 +586,22 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         }
         return out;
       }
-      out.push(...lines(ctx, depth, L === 'go' ? `switch ${c} {` : `switch (${c}) {`));
+      if (kt) {
+        out.push(...lines(ctx, depth, `when (${c}) {`));
+        for (const k of cases) {
+          const isDef = k.props.condition === 'default' || !k.props.condition;
+          out.push(...lines(ctx, depth + 1, `${isDef ? 'else' : value(k.props.condition, L)} -> {`), ...genBlock(bodyKids(k).filter((x) => x.kind !== 'break'), depth + 2, ctx), ...lines(ctx, depth + 1, '}'));
+        }
+        out.push(...lines(ctx, depth, '}'));
+        return out;
+      }
+      out.push(...lines(ctx, depth, `switch (${c}) {`));
       for (const k of cases) {
         const isDef = k.props.condition === 'default' || !k.props.condition;
         out.push(...lines(ctx, depth + 1, isDef ? 'default:' : `case ${value(k.props.condition, L)}:`));
-        const kids = bodyKids(k).filter((x) => !(L === 'go' && x.kind === 'break'));
+        const kids = bodyKids(k);
         out.push(...genBlock(kids, depth + 2, ctx));
-        if (L !== 'go' && !kids.some((x) => ['break', 'return', 'throw'].includes(x.kind))) out.push(...lines(ctx, depth + 2, 'break;'));
+        if (!kids.some((x) => ['break', 'return', 'throw'].includes(x.kind))) out.push(...lines(ctx, depth + 2, 'break;'));
       }
       out.push(...lines(ctx, depth, '}'));
       return out;
@@ -591,19 +609,6 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     case 'case': return genBlock(bodyKids(n), depth, ctx);
     case 'try': {
       const handlers = n.children.filter((x) => HANDLER_KINDS.includes(x.kind));
-      if (L === 'go') {
-        ctx.issues.push({ severity: 'warning', nodeId: n.id, message: 'Go has no try/catch: body emitted with a recover() guard' });
-        out.push(...lines(ctx, depth, 'func() {'));
-        const c = handlers.find((h) => h.kind === 'catch');
-        if (c) {
-          out.push(...lines(ctx, depth + 1, 'defer func() {'), ...lines(ctx, depth + 2, `if ${c.props.alias || 'r'} := recover(); ${c.props.alias || 'r'} != nil {`));
-          out.push(...genBlock(bodyKids(c), depth + 3, ctx), ...lines(ctx, depth + 2, '}'), ...lines(ctx, depth + 1, '}()'));
-        }
-        out.push(...genBlock(bodyKids(n), depth + 1, ctx), ...lines(ctx, depth, '}()'));
-        const f = handlers.find((h) => h.kind === 'finally');
-        if (f) out.push(...genBlock(bodyKids(f), depth, ctx));
-        return out;
-      }
       out.push(...block(py ? 'try' : 'try', bodyKids(n), false));
       if (py) out.push();
       for (const h of handlers) {
@@ -614,7 +619,8 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
           let head = '';
           switch (L) {
             case 'python': head = `except${ex ? ' ' + ex : ' Exception'} as ${al}`; break;
-            case 'javascript': case 'typescript': head = `} catch (${al})`; break;
+            case 'javascript': head = `} catch (${al})`; break;
+            case 'kotlin': head = `} catch (${al}: ${ex || 'Exception'})`; break;
             case 'java': head = `} catch (${ex || 'Exception'} ${al})`; break;
             case 'cpp': ctx.needs.add('stdexcept'); head = `} catch (const ${ex && !/Error$/.test(ex) ? ex : 'exception'}& ${al})`; break;
             case 'csharp': head = `} catch (${ex || 'Exception'} ${al})`; break;
@@ -627,7 +633,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       }
       if (!py) {
         if (!handlers.some((h) => h.kind === 'catch' || (h.kind === 'finally' && L !== 'cpp'))) {
-          out.push(...lines(ctx, depth, L === 'cpp' ? '} catch (...) {' : L === 'java' || L === 'csharp' ? '} catch (Exception e) {' : '} catch (e) {'));
+          out.push(...lines(ctx, depth, L === 'cpp' ? '} catch (...) {' : L === 'java' || L === 'csharp' ? '} catch (Exception e) {' : kt ? '} catch (e: Exception) {' : '} catch (e) {'));
         }
         out.push(...lines(ctx, depth, '}'));
         if (L === 'cpp') { const f = handlers.find((h) => h.kind === 'finally'); if (f) out.push(...genBlock(bodyKids(f), depth, ctx)); }
@@ -644,7 +650,7 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         return out;
       }
       let t = text;
-      if (!py && !/[;{}]$/.test(t) && L !== 'go') t += ';';
+      if (!py && !kt && !/[;{}]$/.test(t)) t += ';';
       out.push(...lines(ctx, depth, t));
       return out;
     }
@@ -668,7 +674,7 @@ function docLines(n: CNode, depth: number, ctx: Ctx): string[] {
   const d = n.doc || n.props.description;
   if (!d || !ctx.comments) return [];
   if (ctx.lang === 'python') return lines(ctx, depth, `"""${d.replace(/"""/g, "'''")}"""`);
-  if (ctx.lang === 'go' || ctx.lang === 'cpp') return lines(ctx, depth, commentLine(ctx, `${n.name || ''} ${d}`.trim()));
+  if (ctx.lang === 'cpp') return lines(ctx, depth, commentLine(ctx, `${n.name || ''} ${d}`.trim()));
   if (ctx.lang === 'csharp') return lines(ctx, depth, `/// <summary>${d}</summary>`);
   return lines(ctx, depth, `/** ${d} */`);
 }
@@ -686,6 +692,13 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
     ctx.issues.push({ severity: 'assumption', nodeId: n.id, message: `Return type of "${name}" inferred as ${rt}` });
   }
   const kids = bodyKids(n);
+  const prevImplicit = IMPLICIT;
+  if (ctx.inClass && SRC && IMPLICIT_THIS_LANGS.includes(SRC) && (L === 'python' || L === 'javascript')) {
+    const locals = new Set((n.props.params || []).map((p) => p.name));
+    const rec = (x: CNode) => { if ((x.kind === 'variable' || x.kind === 'constant') && x.name) locals.add(x.name); if (x.kind === 'for' && x.props.iterVar) locals.add(x.props.iterVar); x.children.forEach(rec); };
+    kids.forEach(rec);
+    IMPLICIT = { names: new Set(classFields(ctx.inClass).map((f) => f.name).filter((f) => !locals.has(f))), prefix: 'this.' };
+  } else IMPLICIT = null;
   if (!kids.length) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `"${name || 'constructor'}" has an empty body` });
   const cls = ctx.inClass;
   const isMethod = !!cls && (n.kind === 'method' || n.kind === 'function' || n.kind === 'constructor');
@@ -697,7 +710,7 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       b.unshift(...pre);
     }
     if (n.kind === 'constructor' && cls?.props.bases?.length && !kids.some((k) => /\bsuper\b/.test(k.props.text || k.props.callee || ''))) {
-      const sup = L === 'python' ? 'super().__init__()' : L === 'javascript' || L === 'typescript' ? 'super();' : '';
+      const sup = L === 'python' ? 'super().__init__()' : L === 'javascript' ? 'super();' : '';
       if (sup) b.unshift(...lines(ctx, d, sup));
     }
     return b;
@@ -713,10 +726,9 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...(b.length ? b : lines(ctx, depth + 1, 'pass')));
       break;
     }
-    case 'javascript': case 'typescript': {
+    case 'javascript': {
       out.push(...docLines(n, depth, ctx));
-      const ret = L === 'typescript' && n.kind !== 'constructor' ? `: ${concreteType(rt, 'typescript')}` : '';
-      const head = isMethod ? (n.kind === 'constructor' ? `constructor(${params})` : `${n.props.isStatic ? 'static ' : ''}${name}(${params})${ret}`) : `function ${name}(${params})${ret}`;
+      const head = isMethod ? (n.kind === 'constructor' ? `constructor(${params})` : `${n.props.isStatic ? 'static ' : ''}${name}(${params})`) : `function ${name}(${params})`;
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
@@ -736,25 +748,29 @@ function genFunction(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...lines(ctx, depth, head + ' {'), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
-    case 'go': {
+    case 'kotlin': {
       out.push(...docLines(n, depth, ctx));
-      const t = concreteType(rt, 'go');
-      if (n.kind === 'constructor' && cls) {
-        const fields = classFields(cls);
-        out.push(...lines(ctx, depth, `func New${cls.name}(${params}) *${cls.name} {`));
-        out.push(...lines(ctx, depth + 1, `${ctx.self} := &${cls.name}{}`));
-        for (const f of fields) if (f.value !== undefined) out.push(...lines(ctx, depth + 1, `${ctx.self}.${f.name} = ${value(f.value, 'go', ctx.self)}`));
-        out.push(...genBlock(kids, depth + 1, ctx));
-        if (!kids.length) for (const f of fields) if ((n.props.params || []).some((p) => p.name === f.name)) out.push(...lines(ctx, depth + 1, `${ctx.self}.${f.name} = ${f.name}`));
-        out.push(...lines(ctx, depth + 1, `return ${ctx.self}`), ...lines(ctx, depth, '}'));
+      const t = concreteType(rt, 'kotlin');
+      if (n.kind === 'constructor') {
+        const base = cls?.props.bases?.find((b) => CLASSES.has(b));
+        let deleg = '';
+        if (base) {
+          const sc = kids.find((k) => /^super(\(\))?(\.__init__)?$/.test((k.props.callee || '').trim()) || /^super(\(\)\.__init__)?\(/.test((k.props.text || '').trim()));
+          const args = sc ? (sc.props.callee ? sc.props.args || '' : (sc.props.text || '').replace(/^super(\(\)\.__init__)?\(/, '').replace(/\);?\s*$/, '')) : '';
+          deleg = ` : super(${printArgs(args, ctx).join(', ')})`;
+          if (sc) kids.splice(kids.indexOf(sc), 1);
+        }
+        out.push(...lines(ctx, depth, `constructor(${params})${deleg} {`), ...body(depth + 1), ...lines(ctx, depth, '}'));
         break;
       }
-      const recv = isMethod && cls ? `(${ctx.self} *${cls.name}) ` : '';
-      out.push(...lines(ctx, depth, `func ${recv}${name}(${params})${t ? ' ' + t : ''} {`), ...body(depth + 1), ...lines(ctx, depth, '}'));
+      if (n.props.isStatic && isMethod) ctx.issues.push({ severity: 'warning', nodeId: n.id, message: `Static method "${name}" emitted as an instance method (Kotlin uses companion objects)` });
+      const mod = isMethod && cls ? (KT_OVERRIDES.has(`${cls.name}.${name}`) ? 'override ' : KT_OPEN.has(cls.name || '') ? 'open ' : '') : '';
+      out.push(...lines(ctx, depth, `${mod}fun ${name}(${params})${t && t !== 'Unit' ? ': ' + (t === 'Any' ? 'Any?' : t) : ''} {`), ...body(depth + 1), ...lines(ctx, depth, '}'));
       break;
     }
   }
   ctx.declared = savedDeclared;
+  IMPLICIT = prevImplicit;
   return out;
 }
 
@@ -780,7 +796,6 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
   const prev = ctx.inClass;
   const prevSelf = ctx.self;
   ctx.inClass = n;
-  if (L === 'go') ctx.self = (name[0] || 's').toLowerCase();
   const bases = n.props.bases || [];
   const fields = classFields(n);
   const explicitFields = n.children.filter((c) => c.kind === 'field' || c.kind === 'variable' || c.kind === 'constant');
@@ -806,12 +821,10 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...(body.length ? body : lines(ctx, depth + 1, 'pass')));
       break;
     }
-    case 'javascript': case 'typescript': {
+    case 'javascript': {
       out.push(...docLines(n, depth, ctx));
-      const kw = n.kind === 'interface' && L === 'typescript' ? 'interface' : 'class';
-      out.push(...lines(ctx, depth, `${kw} ${name}${bases.length ? ` extends ${bases[0]}` : ''}${bases.length > 1 && L === 'typescript' ? ` implements ${bases.slice(1).join(', ')}` : ''} {`));
-      if (L === 'typescript') for (const f of fields) out.push(...lines(ctx, depth + 1, `${f.name}${kw === 'interface' ? '' : f.value === undefined ? '!' : ''}: ${concreteType(abstractType(f.type) || inferFromValue(f.value) || 'any', 'typescript', f.value)}${f.value !== undefined && kw !== 'interface' ? ` = ${fieldDefault(f)}` : ''};`));
-      else for (const f of explicitFields) if (f.props.value !== undefined) out.push(...lines(ctx, depth + 1, `${f.name} = ${fieldDefault({ value: f.props.value })};`));
+      out.push(...lines(ctx, depth, `class ${name}${bases.length ? ` extends ${bases[0]}` : ''} {`));
+      for (const f of explicitFields) if (f.props.value !== undefined) out.push(...lines(ctx, depth + 1, `${f.name} = ${fieldDefault({ value: f.props.value })};`));
       for (const m of withCtor) out.push(...genFunction(m, depth + 1, ctx));
       out.push(...lines(ctx, depth, '}'));
       break;
@@ -841,13 +854,23 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
       out.push(...lines(ctx, depth, '};'));
       break;
     }
-    case 'go': {
+    case 'kotlin': {
       out.push(...docLines(n, depth, ctx));
-      out.push(...lines(ctx, depth, `type ${name} struct {`));
-      for (const b of bases) out.push(...lines(ctx, depth + 1, b));
-      for (const f of fields) out.push(...lines(ctx, depth + 1, `${f.name} ${concreteType(abstractType(f.type) || inferFromValue(f.value) || 'int', 'go', f.value)}`));
+      const isIface = n.kind === 'interface';
+      const sup = bases.map((b, i) => (i === 0 && CLASSES.has(b) && !ctor ? `${b}()` : b));
+      out.push(...lines(ctx, depth, `${isIface ? 'interface' : KT_OPEN.has(name) ? 'open class' : 'class'} ${name}${sup.length ? ` : ${sup.join(', ')}` : ''} {`));
+      const inherited = new Set<string>();
+      for (const b of bases) for (const f of KT_FIELDS.get(b) || []) inherited.add(f);
+      if (!isIface) for (const f of fields) {
+        if (inherited.has(f.name)) continue;
+        const at = abstractType(f.type) || inferFromValue(f.value);
+        if (!at) ctx.issues.push({ severity: 'assumption', nodeId: n.id, message: `Field "${f.name}" type unknown → assumed Int` });
+        const tt = concreteType(at || 'int', 'kotlin', f.value);
+        const dv = f.value !== undefined ? fieldDefault(f) : defaultValue(at || 'int', 'kotlin');
+        out.push(...lines(ctx, depth + 1, `${KT_OPEN.has(name) ? 'open ' : ''}var ${f.name}: ${tt}${dv === 'null' ? '?' : ''} = ${dv}`));
+      }
+      for (const m of withCtor) { out.push(''); out.push(...genFunction(m, depth + 1, ctx)); }
       out.push(...lines(ctx, depth, '}'));
-      for (const m of withCtor) { out.push(''); out.push(...genFunction(m, depth, ctx)); }
       break;
     }
   }
@@ -868,7 +891,8 @@ function topLevel(root: CNode) {
   const imports = flat.filter((k) => k.kind === 'import');
   const classes = flat.filter((k) => CLASS_KINDS.includes(k.kind));
   const functions = flat.filter((k) => FN_KINDS.includes(k.kind));
-  const consts = flat.filter((k) => k.kind === 'constant' || (k.kind === 'variable' && k.props.isConst));
+  // only literal-valued constants are hoisted above classes/functions; other `val`/`final` values keep their order
+  const consts = flat.filter((k) => k.kind === 'constant' || (k.kind === 'variable' && k.props.isConst && /^[-\d."'[]/.test((k.props.value || '').trim())));
   const statements = flat.filter((k) => !k.props.inline && !imports.includes(k) && !classes.includes(k) && !functions.includes(k) && !consts.includes(k) && k.kind !== 'note');
   return { imports, classes, functions, consts, statements };
 }
@@ -904,11 +928,16 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   const prepared = opts.sourceLang ? liftEntry(JSON.parse(JSON.stringify(root)), opts.sourceLang) : root;
   if (opts.sourceLang) inferParamTypes(prepared);
   const { imports, classes, functions, consts, statements } = topLevel(prepared);
-  MAIN_RENAME = ['java', 'csharp', 'go', 'cpp'].includes(L) && functions.some((f) => /^main$/i.test(f.name || ''));
+  MAIN_RENAME = ['java', 'csharp', 'kotlin', 'cpp'].includes(L) && functions.some((f) => /^main$/i.test(f.name || ''));
   if (MAIN_RENAME) for (const f of functions) if (/^main$/i.test(f.name || '')) f.name = 'appMain';
   if (opts.sourceLang && opts.sourceLang !== L) for (const i of imports) ctx.issues.push({ severity: 'warning', nodeId: i.id, message: `Import "${i.props.module || i.name}" from ${opts.sourceLang} has no automatic equivalent and was skipped` });
   const importsOut = opts.sourceLang && opts.sourceLang !== L ? [] : imports;
   CLASSES = new Set(classes.map((c) => c.name || '').filter(Boolean));
+  KT_OPEN = new Set(classes.flatMap((c) => c.props.bases || []).filter((b) => CLASSES.has(b)));
+  KT_FIELDS = new Map(classes.map((c) => [c.name || '', classFields(c).map((f) => f.name)]));
+  const methodsOf = new Map(classes.map((c) => [c.name || '', new Set(c.children.filter((x) => x.kind === 'method' || x.kind === 'function').map((x) => x.name || ''))]));
+  KT_OVERRIDES = new Set();
+  for (const c of classes) for (const b of c.props.bases || []) for (const m of methodsOf.get(c.name || '') || []) if (methodsOf.get(b)?.has(m)) KT_OVERRIDES.add(`${c.name}.${m}`);
   ctx.classNames = CLASSES;
   const tests = opts.tests ? testCases([...functions, ...classes.flatMap((c) => c.children.filter((x) => FN_KINDS.includes(x.kind)))]) : [];
   const head: string[] = [];
@@ -936,7 +965,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       }
       break;
     }
-    case 'javascript': case 'typescript': {
+    case 'javascript': {
       if (desc && ctx.comments) head.push(`/** ${desc} */`);
       for (const i of importsOut) head.push(...genNode(i, 0, ctx));
       for (const c of consts) body.push(...genNode(c, 0, ctx));
@@ -946,13 +975,12 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       const st = genBlock(statements, tests.length ? 1 : 0, ctx);
       if (st.length) {
         blank();
-        if (tests.length) body.push(L === 'typescript' ? 'declare const process: any;\nif (typeof process === "undefined" || /main\\.[tj]s$/.test(process.argv?.[1] ?? "")) {' : 'if (typeof module === "undefined" || require.main === module) {', ...st, '}');
+        if (tests.length) body.push('if (typeof module === "undefined" || require.main === module) {', ...st, '}');
         else body.push(...st);
       }
       if (tests.length && exported.length) {
-        body.push('', L === 'typescript' ? `export { ${exported.join(', ')} };` : `if (typeof module !== "undefined") module.exports = { ${exported.join(', ')} };`);
-        const ext = L === 'typescript' ? 'ts' : 'js';
-        files.push({ path: `main.test.${ext}`, content: [L === 'typescript' ? `import assert from 'node:assert';\nimport { ${exported.join(', ')} } from './main.ts';` : `const assert = require('node:assert');\nconst { ${exported.join(', ')} } = require('./main.js');`, '', ...tests.map((t) => `assert.deepStrictEqual(${expr(t.call, L)}, ${expr(t.expected, L)});`), "console.log('All tests passed');", ''].join('\n') });
+        body.push('', `if (typeof module !== "undefined") module.exports = { ${exported.join(', ')} };`);
+        files.push({ path: 'main.test.js', content: [`const assert = require('node:assert');\nconst { ${exported.join(', ')} } = require('./main.js');`, '', ...tests.map((t) => `assert.deepStrictEqual(${expr(t.call, L)}, ${expr(t.expected, L)});`), "console.log('All tests passed');", ''].join('\n') });
       }
       break;
     }
@@ -1031,28 +1059,22 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
       if (tests.length) files.push({ path: 'test_main.cpp', content: ['#include <cassert>', '#define main app_main', '#include "main.cpp"', '#undef main', '', 'int main() {', ...tests.map((t) => `    assert((${expr(t.call, L)}) == (${expr(t.expected, L)}));`), '    cout << "All tests passed" << endl;', '    return 0;', '}', ''].join('\n') });
       break;
     }
-    case 'go': {
-      mainPath = 'main.go';
+    case 'kotlin': {
+      mainPath = 'Main.kt';
       const glob: string[] = [];
-      for (const c of consts) glob.push(...genNode(c, 0, ctx).map((l) => l.replace(/^(\w+) := /, 'var $1 = ')));
-      for (const v of topVars) if (usedInFns.has(v.name || '')) { ctx.globals.add(v.name || ''); glob.push(...genNode(v, 0, ctx).map((l) => l.replace(/^(\w+) := /, 'var $1 = '))); }
+      for (const c of consts) glob.push(...genNode(c, 0, ctx));
+      for (const v of topVars) if (usedInFns.has(v.name || '')) { ctx.globals.add(v.name || ''); glob.push(...genNode(v, 0, ctx)); }
       const cls: string[] = [];
       for (const c of classes) cls.push(...genNode(c, 0, ctx), '');
       const fns: string[] = [];
       for (const f of functions) fns.push(...genNode(f, 0, ctx), '');
       ctx.declared = new Set(ctx.globals);
       const st = genBlock(statements.filter((s) => !ctx.globals.has(s.name || '') || s.kind === 'assign'), 1, ctx);
-      const all = [...glob, ...cls, ...fns, ...st].join('\n');
-      head.push('package main', '');
-      const imps = new Set<string>();
-      if (/fmt\./.test(all)) imps.add('fmt');
-      if (/math\./.test(all)) imps.add('math');
-      if (/strings\./.test(all)) imps.add('strings');
-      for (const n of ctx.needs) if (n.startsWith('import:')) imps.add(n.slice(7).replace(/["()\s]/g, ''));
-      if (imps.size) head.push(imps.size === 1 ? `import "${[...imps][0]}"` : `import (\n${[...imps].map((i) => `\t"${i}"`).join('\n')}\n)`, '');
+      for (const n of ctx.needs) if (n.startsWith('import:') && /^[\w.*]+$/.test(n.slice(7))) head.push(`import ${n.slice(7)}`);
+      if (head.length) head.push('');
       if (desc && ctx.comments) head.push(`// ${desc}`, '');
-      body.push(...glob, ...(glob.length ? [''] : []), ...cls, ...fns, 'func main() {', ...st, '}');
-      if (tests.length) files.push({ path: 'main_test.go', content: ['package main', '', 'import "testing"', '', ...tests.map((t, i) => `func Test_${t.fn}_${i + 1}(t *testing.T) {\n\tif got := ${expr(t.call, L)}; got != ${expr(t.expected, L)} {\n\t\tt.Errorf("${t.call.replace(/"/g, "'")} = %v, want ${t.expected.replace(/"/g, "'")}", got)\n\t}\n}\n`), ''].join('\n') });
+      body.push(...glob, ...(glob.length ? [''] : []), ...cls, ...fns, 'fun main() {', ...st, '}');
+      if (tests.length) files.push({ path: 'MainTest.kt', content: ['import kotlin.test.Test', 'import kotlin.test.assertEquals', '', 'class MainTest {', ...tests.map((t, i) => `    @Test\n    fun test_${t.fn}_${i + 1}() {\n        assertEquals(${expr(t.expected, L)}, ${expr(t.call, L)})\n    }`), '}', ''].join('\n') });
       break;
     }
   }

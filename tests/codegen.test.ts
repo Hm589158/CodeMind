@@ -4,7 +4,7 @@ import { analyzeCode } from '../src/core/analyze';
 import { gradesMap, GRADES_OUTPUT, m } from './fixtures/maps';
 import { runFiles, have } from './run-lang';
 
-const TOOL: Record<string, string> = { python: 'python3', javascript: 'node', typescript: 'node', java: 'javac', cpp: 'g++', go: 'go' };
+const TOOL: Record<string, string> = { python: 'python3', javascript: 'node', java: 'javac', cpp: 'g++', kotlin: 'kotlinc', csharp: 'dotnet' };
 
 describe('map → code: generated programs compile, run and pass their generated tests', () => {
   for (const lang of CODEGEN_TARGETS) {
@@ -14,7 +14,7 @@ describe('map → code: generated programs compile, run and pass their generated
       // syntax validation with the real grammar
       const a = await analyzeCode(r.main, lang, 'gen');
       expect(a.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      if (lang === 'csharp' || !have(TOOL[lang])) return; // no .NET SDK in CI image: syntax-checked only
+      if (!have(TOOL[lang])) return; // toolchain missing (e.g. kotlinc / .NET SDK): syntax-checked only
       const out = runFiles(lang, r.files, { tests: true });
       expect(out.out).toBe(GRADES_OUTPUT);
       if (out.testOut !== undefined) expect(out.testOut).toMatch(/OK|passed|ok\s/);

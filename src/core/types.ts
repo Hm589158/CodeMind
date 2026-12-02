@@ -116,7 +116,7 @@ export interface FileAnalysis {
   stats: { lines: number; nodes: number; functions: number; classes: number; ms: number };
 }
 
-export type SupportLevel = 'full' | 'structural' | 'heuristic';
+export type SupportLevel = 'full' | 'markup';
 
 export const LEVEL_OF: Record<Kind, number> = {
   program: 1, file: 1, module: 1, class: 1, interface: 1, struct: 1, enum: 1, table: 1,

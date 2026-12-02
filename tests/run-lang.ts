@@ -13,10 +13,9 @@ export function runFiles(lang: string, files: { path: string; content: string }[
   switch (lang) {
     case 'python': return { out: ex('python3', ['main.py']), testOut: opts.tests ? spawnSync('python3', ['-m', 'unittest', 'test_main'], { cwd: dir, encoding: 'utf8' }).stderr : undefined };
     case 'javascript': return { out: ex('node', ['main.js']), testOut: opts.tests ? ex('node', ['main.test.js']) : undefined };
-    case 'typescript': fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}'); return { out: ex('node', ['--experimental-strip-types', '--no-warnings', 'main.ts']), testOut: opts.tests ? ex('node', ['--experimental-strip-types', '--no-warnings', 'main.test.ts']) : undefined };
     case 'java': ex('javac', ['Main.java']); return { out: ex('java', ['-cp', '.', 'Main']) };
     case 'cpp': ex('g++', ['-std=c++17', '-o', 'app', 'main.cpp']); { const r = { out: ex('./app', []) } as { out: string; testOut?: string }; if (opts.tests && fs.existsSync(path.join(dir, 'test_main.cpp'))) { ex('g++', ['-std=c++17', '-o', 'tst', 'test_main.cpp']); r.testOut = ex('./tst', []); } return r; }
-    case 'go': fs.writeFileSync(path.join(dir, 'go.mod'), 'module app\n\ngo 1.21\n'); { const r = { out: ex('go', ['run', '.']) } as { out: string; testOut?: string }; if (opts.tests) r.testOut = ex('go', ['test', './...']); return r; }
+    case 'kotlin': ex('kotlinc', ['Main.kt', '-include-runtime', '-d', 'app.jar']); return { out: ex('java', ['-jar', 'app.jar']) };
   }
   throw new Error('no runner for ' + lang);
 }

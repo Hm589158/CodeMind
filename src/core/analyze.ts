@@ -3,7 +3,6 @@ import type { CNode, Diagnostic, Edge, FileAnalysis, Kind, Param, Range } from '
 import { walk } from './types';
 import { COMMENT_TYPES, IO_IN, IO_OUT, LANG_BY_ID, type LangSpec } from './languages';
 import { parse } from './parser';
-import { analyzeHeuristic } from './heuristic';
 import { labelOf } from './labels';
 
 interface Ctx {
@@ -21,7 +20,6 @@ interface Ctx {
 }
 
 const IDENT_RE = /^(identifier|simple_identifier|type_identifier|constant|name|word|field_identifier|property_identifier|variable_name|shorthand_property_identifier)$/;
-const RUBY_LOOP_METHODS = new Set(['each', 'times', 'each_with_index', 'map', 'upto', 'downto', 'step', 'loop', 'each_char', 'select']);
 
 export function toRange(n: TSNode): Range {
   return {
@@ -150,25 +148,13 @@ function calleeOf(n: TSNode, spec: LangSpec): string {
     const o = field(n, 'object');
     return (o ? o.text + '.' : '') + (field(n, 'name')?.text || '');
   }
-  if (spec.id === 'ruby') {
-    const r = field(n, 'receiver');
-    return (r ? r.text + '.' : '') + (field(n, 'method')?.text || '');
-  }
-  if (n.type === 'member_call_expression' || n.type === 'scoped_call_expression') {
-    const o = field(n, 'object') || field(n, 'scope');
-    return (o ? o.text + '->' : '') + (field(n, 'name')?.text || '');
-  }
-  if (n.type === 'command') return field(n, 'name')?.text || named(n)[0]?.text || '';
   const first = named(n)[0];
   return first ? first.text : '';
 }
 
 function argsOf(n: TSNode): string {
   const a = field(n, 'arguments') || n.namedChildren.find((c) => c && /argument|call_suffix|value_arguments|token_tree/.test(c.type));
-  if (!a) {
-    if (n.type === 'command') return named(n).slice(1).map((c) => c.text).join(' ');
-    return '';
-  }
+  if (!a) return '';
   let t = a.text.trim();
   if ((t.startsWith('(') && t.endsWith(')')) || (t.startsWith('[') && t.endsWith(']'))) t = t.slice(1, -1);
   return t;
@@ -196,7 +182,7 @@ function varParts(n: TSNode) {
     d = d.namedChildren.find((c) => !!c && c.type === 'variable_declarator') || d;
   }
   let nameN: TSNode | null = field(n, 'name') || field(n, 'left') || field(n, 'pattern') || field(n, 'target');
-  let valueN: TSNode | null = field(n, 'value') || field(n, 'right') || field(n, 'result');
+  let valueN: TSNode | null = field(n, 'value') || field(n, 'right') || field(n, 'result') || field(n, 'default_value');
   if (d) {
     nameN = nameN || field(d, 'name') || field(d, 'pattern') || field(d, 'left');
     if (!nameN) {
@@ -214,7 +200,9 @@ function varParts(n: TSNode) {
     const kids = named(n);
     const last = kids[kids.length - 1];
     if (last && !/variable_declaration|modifiers|binding_pattern_kind/.test(last.type)) valueN = last;
-    if (!nameN) { const vd = kids.find((c) => c.type === 'variable_declaration'); nameN = vd ? nameNode(vd) : null; }
+    const vd = kids.find((c) => c.type === 'variable_declaration');
+    if (!nameN) nameN = vd ? nameNode(vd) : null;
+    if (!typeNode && vd) typeNode = named(vd).find((c) => /^(user_type|nullable_type)$/.test(c.type)) || null;
   }
   if (n.type === 'assignment' && !valueN && named(n).length >= 2) { // kotlin
     nameN = nameN || named(n)[0];
@@ -242,10 +230,6 @@ function paramsOf(n: TSNode, spec: LangSpec): { list: Param[]; node: TSNode | nu
     if (d) p = field(d, 'parameters') || (field(d, 'declarator') ? field(field(d, 'declarator'), 'parameters') : null);
   }
   if (!p) p = n.namedChildren.find((c) => !!c && /^(parameters|parameter_list|formal_parameters|formal_parameter_list|function_value_parameters|method_parameters|lambda_parameters)$/.test(c.type)) || null;
-  if (!p && spec.id === 'dart') {
-    const sig = n.namedChildren.find((c) => !!c && c.type === 'function_signature');
-    if (sig) return paramsOf(sig, spec);
-  }
   if (!p) {
     const direct = named(n).filter((c) => c.type === 'parameter');
     if (!direct.length) return { list: [], node: null };
@@ -256,7 +240,7 @@ function paramsOf(n: TSNode, spec: LangSpec): { list: Param[]; node: TSNode | nu
     if (/^(self_parameter|this)$/.test(c.type) || c.text === 'void') continue;
     const nm = IDENT_RE.test(c.type) ? c.text : (field(c, 'name')?.text || field(c, 'pattern')?.text || (field(c, 'declarator') ? findName(field(c, 'declarator')) : '') || findName(c) || c.text);
     if (nm === 'self' || nm === 'cls') continue;
-    const tN = field(c, 'type');
+    const tN = field(c, 'type') || (spec.id === 'kotlin' ? named(c).find((x) => /^(user_type|nullable_type|function_type)$/.test(x.type)) || null : null);
     const dv = field(c, 'value') || field(c, 'default_value');
     list.push({ name: nm.replace(/^\$/, ''), type: tN ? tN.text.replace(/^:\s*/, '') : undefined, default: dv ? dv.text : undefined });
   }
@@ -296,13 +280,12 @@ function classify(n: TSNode, ctx: Ctx, stmt: boolean, parentIR: CNode): Kind | n
   const t = n.type;
   if (spec.calls.includes(t)) {
     const callee = calleeOf(n, spec);
-    if (spec.id === 'ruby' && field(n, 'block') && RUBY_LOOP_METHODS.has(field(n, 'method')?.text || '')) return 'for';
     return ioDirection(callee) ? 'io' : 'call';
   }
   if (stmt && spec.id === 'cpp' && /^(std::)?(cout|cerr)\s*<</.test(n.text)) return 'io';
   if (stmt && spec.id === 'cpp' && /^(std::)?cin\s*>>/.test(n.text)) return 'io';
   if (spec.declVars.includes(t)) {
-    if (t === 'declaration' && n.namedChildren.some((c) => c?.type === 'function_declarator')) return 'statement';
+    if (t === 'declaration' && n.namedChildren.some((c) => c?.type === 'function_declarator')) return null; // C++ prototype
     const { valueN, nameN } = varParts(n);
     if (spec.fnValueTypes && valueN && spec.fnValueTypes.includes(valueN.type)) return 'function';
     const isConst = /^\s*(const|final|static final|val)\b/.test(n.text) || n.children.some((c) => c?.type === 'const' || c?.text === 'const' || c?.text === 'final');
@@ -325,33 +308,28 @@ function classify(n: TSNode, ctx: Ctx, stmt: boolean, parentIR: CNode): Kind | n
   }
   let k = spec.types[t];
   if (!k) return null;
+  if (spec.id === 'kotlin' && t === 'property_declaration') {
+    if (['class', 'interface', 'struct', 'enum'].includes(parentIR.kind)) return 'field';
+    const nm = varParts(n).nameN?.text || '';
+    const isVal = /^\s*(\w+\s+)*val\b/.test(n.text);
+    if (isVal && (/^[A-Z_][A-Z0-9_]*$/.test(nm) || /^\s*const\b/.test(n.text))) return 'constant';
+    return 'variable';
+  }
   if (t === 'jump_expression' || t === 'control_transfer_statement') {
     const w = n.text.trim().split(/\s|@/)[0];
     return w === 'return' ? 'return' : w === 'break' ? 'break' : w === 'continue' ? 'continue' : w === 'throw' ? 'throw' : 'statement';
   }
-  if (spec.id === 'go' && t === 'for_statement') {
-    return n.namedChildren.some((c) => c && (c.type === 'for_clause' || c.type === 'range_clause')) ? 'for' : 'while';
-  }
-  if (t === 'type_spec') {
-    const ty = field(n, 'type')?.type;
-    return ty === 'struct_type' ? 'struct' : ty === 'interface_type' ? 'interface' : 'statement';
-  }
   if (t === 'struct_specifier' || t === 'enum_specifier' || t === 'class_specifier') {
     if (!field(n, 'body')) return null; // just a type reference
   }
-  if (t === 'variable_assignment' && !stmt) return null;
   if (t === 'field_declaration' && n.namedChildren.some((c) => c?.type === 'function_declarator')) return 'method';
-  if (spec.id === 'swift' && t === 'class_declaration') {
-    const dk = field(n, 'declaration_kind')?.text;
-    if (dk === 'struct') k = 'struct'; else if (dk === 'enum') k = 'enum'; else if (dk === 'extension') k = 'class';
-  }
   if (spec.id === 'kotlin' && t === 'class_declaration' && /^\s*(\w+\s+)*interface\b/.test(n.text)) k = 'interface';
   if (k === 'function' || k === 'method') {
     const inClass = ['class', 'interface', 'struct', 'enum'].includes(parentIR.kind);
     if (inClass) k = 'method';
     const nm = findName(n);
     if (k === 'method' && /^(__init__|constructor|initialize|__construct|init)$/.test(nm)) k = 'constructor';
-    if (k === 'method' && ctx.classStack.length && nm === ctx.classStack[ctx.classStack.length - 1].name && ['java', 'cpp', 'csharp', 'dart'].includes(spec.id)) k = 'constructor';
+    if (k === 'method' && ctx.classStack.length && nm === ctx.classStack[ctx.classStack.length - 1].name && ['java', 'cpp', 'csharp'].includes(spec.id)) k = 'constructor';
   }
   return k;
 }
@@ -367,11 +345,6 @@ function visitChildren(ts: TSNode, parent: CNode, ctx: Ctx, stmt: boolean) {
         const cm = mk(ctx, parent, 'comment', undefined, c);
         cm.props.text = txt;
       }
-      continue;
-    }
-    if (ctx.spec.sigTypes?.includes(c.type) && kids[i + 1]?.type === 'function_body') {
-      visitNode(c, parent, ctx, stmt, kids[i + 1]);
-      i++;
       continue;
     }
     visitNode(c, parent, ctx, stmt);
@@ -416,6 +389,7 @@ function visitNode(n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bodyOverri
     }
   }
   const kind = classify(n, ctx, stmt, parent);
+  if (!kind && spec.id === 'cpp' && n.type === 'declaration' && n.namedChildren.some((c) => c?.type === 'function_declarator')) return; // prototype
   if (!kind) {
     if (spec.blocks.includes(n.type)) { visitChildren(n, parent, ctx, true); return; }
     const R0 = rangeNode ?? n;
@@ -500,6 +474,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
         captureDoc(b, ir, ctx);
         visitBody(b, ir, ctx);
       }
+      if (spec.id === 'kotlin') kotlinPrimaryCtor(n, ir);
       if (n.type === 'enum_specifier' || n.type === 'enum_declaration' || n.type === 'enum_item') {
         ir.props.names = (b ? named(b) : []).map((c) => findName(c) || c.text).filter(Boolean).slice(0, 50);
       }
@@ -515,15 +490,11 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
         name = nameN?.text || name;
         fnNode = valueN || n;
       }
-      if (spec.id === 'go' && n.type === 'method_declaration') {
-        const recv = field(n, 'receiver');
-        const rt = recv?.text.match(/\*?\s*(\w+)\s*\)$/)?.[1];
-        if (rt) name = name; // keep simple name; attach receiver
-        const ir0 = buildFn(kind, n, fnNode, name, parent, ctx, R, bodyOverride);
-        if (rt) ir0.props.bases = [rt];
-        return;
+      const fn = buildFn(kind, n, fnNode, name, parent, ctx, R, bodyOverride);
+      const deleg = spec.id === 'kotlin' ? named(n).find((c) => c.type === 'constructor_delegation_call') : null;
+      if (deleg && /^super\b/.test(deleg.text)) {
+        fn.children.unshift({ id: fn.id + '/super', kind: 'call', name: 'super', props: { callee: 'super', args: argsOf(deleg), text: deleg.text }, children: [], origin: 'code', file: ctx.file });
       }
-      buildFn(kind, n, fnNode, name, parent, ctx, R, bodyOverride);
       return;
     }
     case 'field': {
@@ -534,27 +505,26 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
       if (valueN) { ir.props.value = valueN.text; ir.ranges!.value = toRange(valueN); }
       ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
-      ir.props.isConst = /\b(final|const|readonly)\b/.test(n.text.split('\n')[0]);
+      ir.props.isConst = /\b(final|const|readonly|val)\b/.test(n.text.split('\n')[0]);
       attachComments(ir, ctx);
       return;
     }
     case 'variable': case 'constant': case 'assign': {
       const { nameN, valueN, typeNode, op } = varParts(n);
       let name = nameN ? nameN.text : findName(n);
-      if (spec.id === 'php') name = name.replace(/^\$/, '');
       const ir = mk(ctx, parent, kind, name, R);
       if (nameN) ir.ranges!.name = toRange(nameN);
       if (valueN) { ir.props.value = valueN.text; ir.ranges!.value = toRange(valueN); }
       ir.props.op = op;
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
-      ir.props.writes = [name.replace(/^(self|this)\.|^@/, '')];
+      ir.props.writes = [name.replace(/^(self|this)(\.|->)|^@/, '')];
       ir.props.reads = valueN ? [...identifiersIn(valueN)] : [];
       if (op !== '=' && op !== ':=' && op !== '<-') ir.props.reads.push(name);
-      if (kind === 'constant') ir.props.isConst = true;
+      if (kind === 'constant' || (spec.id === 'kotlin' && /^\s*(\w+\s+)*val\b/.test(n.text))) ir.props.isConst = true;
       if (kind !== 'assign') scope.declared.add(name);
-      if (/^(self|this)\.|^@/.test(name) && ctx.classStack.length) {
+      if (/^(self|this)(\.|->)|^@/.test(name) && ctx.classStack.length) {
         const cls = ctx.classStack[ctx.classStack.length - 1];
-        const f = name.replace(/^(self|this)\.|^@/, '');
+        const f = name.replace(/^(self|this)(\.|->)|^@/, '');
         cls.props.names = cls.props.names || [];
         if (!cls.props.names.includes(f)) cls.props.names.push(f);
       }
@@ -581,15 +551,6 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       const ir = mk(ctx, parent, 'for', undefined, R);
       attachComments(ir, ctx);
       const body = bodyOverride || bodyOf(n, spec) || field(n, 'block');
-      if (spec.id === 'ruby' && n.type === 'call') {
-        const blk = field(n, 'block');
-        const params = blk ? field(blk, 'parameters') : null;
-        ir.props.iterVar = params?.text.replace(/[|]/g, '').trim() || '_';
-        ir.props.iterable = (field(n, 'receiver')?.text || '') + '.' + (field(n, 'method')?.text || '');
-        ir.props.header = `${ir.props.iterable} |${ir.props.iterVar}|`;
-        if (blk) visitBody(field(blk, 'body') || blk, ir, ctx);
-        return;
-      }
       const hdrEnd = body ? body.startIndex : n.endIndex;
       let header = n.text.slice(0, hdrEnd - n.startIndex).replace(/^\s*(for|foreach)\s*/, '').replace(/[:{]\s*$|\bdo\s*$/, '').trim();
       if (header.startsWith('(') && header.endsWith(')')) header = header.slice(1, -1).trim();
@@ -601,8 +562,13 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       const trail = raw.match(/\s*\)?\s*[:{]?\s*(do)?\s*$/)?.[0].length || 0;
       he = hdrEnd - trail;
       ir.ranges!.header = { start: { row: n.startPosition.row, col: n.startPosition.column + kwLen, index: hs }, end: { row: n.startPosition.row, col: n.startPosition.column + (he - n.startIndex), index: he } };
-      const left = field(n, 'left') || field(n, 'pattern') || field(n, 'item') || field(n, 'variable') || (n.type === 'enhanced_for_statement' ? field(n, 'name') : null);
-      const right = field(n, 'right') || (n.type !== 'for_statement' || spec.id === 'python' ? field(n, 'value') : null) || field(n, 'collection');
+      let left = field(n, 'left') || field(n, 'pattern') || field(n, 'item') || field(n, 'variable') || (n.type === 'enhanced_for_statement' ? field(n, 'name') : null) || (n.type === 'for_range_loop' ? field(n, 'declarator') : null);
+      let right = field(n, 'right') || (n.type !== 'for_statement' || spec.id === 'python' ? field(n, 'value') : null) || field(n, 'collection');
+      if (spec.id === 'kotlin') {
+        const kids = named(n);
+        const vd = kids.find((c) => c.type === 'variable_declaration');
+        if (vd) { left = vd; right = kids[kids.indexOf(vd) + 1] && kids[kids.indexOf(vd) + 1].type !== 'control_structure_body' ? kids[kids.indexOf(vd) + 1] : null; }
+      }
       if (left) ir.props.iterVar = left.text;
       if (right) ir.props.iterable = right.text;
       const m = header.match(/^(?:let |var |int |auto |long |size_t |var\s+)?(\w+)\s*:?=\s*([^;]+);\s*\1\s*(<=?|>=?|!=)\s*([^;]+);\s*(.+)$/);
@@ -614,8 +580,16 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       }
       const rm = ir.props.iterable?.match(/^range\(([^,()]+)(?:,\s*([^,()]+))?(?:,\s*([^,()]+))?\)$/);
       if (rm) { ir.props.rangeStart = rm[2] ? rm[1] : '0'; ir.props.rangeEnd = rm[2] || rm[1]; ir.props.rangeStep = rm[3] || '1'; }
-      const km = ir.props.iterable?.match(/^(\w+)\s*(\.\.=?|\.\.\.)\s*(\w+)$/);
-      if (km) { ir.props.rangeStart = km[1]; ir.props.rangeEnd = km[2] === '..' ? km[3] : `${km[3]} + 1`; ir.props.rangeStep = '1'; }
+      // kotlin ranges: a..b (inclusive), a until b / a..<b (exclusive), optional "step k"; a downTo b
+      const km = ir.props.iterable?.match(/^(.+?)\s*(\.\.<|\.\.|\buntil\b|\bdownTo\b)\s*(.+?)(?:\s+step\s+(\S+))?$/);
+      if (km && spec.id === 'kotlin') {
+        const inc = km[2] === '..' || km[2] === 'downTo';
+        const down = km[2] === 'downTo';
+        ir.props.rangeStart = km[1].trim();
+        ir.props.rangeEnd = inc ? (down ? `${km[3].trim()} - 1` : `${km[3].trim()} + 1`) : km[3].trim();
+        ir.props.rangeStep = (down ? '-' : '') + (km[4] || '1');
+        if (/^\d+$/.test(km[3].trim()) && inc) ir.props.rangeEnd = String(Number(km[3]) + (down ? -1 : 1));
+      }
       ir.props.reads = right ? [...identifiersIn(right)] : [];
       if (ir.props.iterVar) { ir.props.writes = [ir.props.iterVar]; scope.declared.add(ir.props.iterVar); }
       visitInline(right, ir, ctx);
@@ -625,8 +599,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
     case 'while': {
       const ir = mk(ctx, parent, 'while', undefined, R);
       attachComments(ir, ctx);
-      const c = stripParens(field(n, 'condition') || (spec.id === 'go' ? n.namedChildren.find((x) => !!x && x.type !== 'block' && !COMMENT_TYPES.has(x.type)) || null : null)
-        || (spec.id === 'kotlin' || spec.id === 'swift' ? named(n).find((x) => !spec.blocks.includes(x.type)) || null : null));
+      const c = stripParens(field(n, 'condition') || (spec.id === 'kotlin' ? named(n).find((x) => !spec.blocks.includes(x.type)) || null : null));
       if (c) { ir.props.condition = c.text; ir.ranges!.cond = toRange(c); ir.props.reads = [...identifiersIn(c)]; visitInline(c, ir, ctx); }
       else ir.props.condition = n.type === 'loop_expression' ? 'true' : '';
       if (n.type === 'do_statement' || n.type === 'repeat_while_statement' || n.type === 'do_while_statement') ir.props.header = 'do-while';
@@ -635,7 +608,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
     }
     case 'switch': {
       const ir = mk(ctx, parent, 'switch', undefined, R);
-      const v = stripParens(field(n, 'value') || field(n, 'condition') || field(n, 'subject'));
+      const v = stripParens(field(n, 'value') || field(n, 'condition') || field(n, 'subject') || named(n).find((c) => c.type === 'when_subject') || null);
       if (v) { ir.props.condition = v.text; ir.ranges!.cond = toRange(v); }
       attachComments(ir, ctx);
       const b = bodyOf(n, spec);
@@ -645,8 +618,8 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
     }
     case 'case': {
       const ir = mk(ctx, parent, 'case', undefined, R);
-      const v = field(n, 'value') || field(n, 'pattern') || field(n, 'label');
-      ir.props.condition = v ? v.text : (/default/.test(n.text.slice(0, 12)) ? 'default' : firstLine(n.text, 40));
+      const v = field(n, 'value') || field(n, 'pattern') || field(n, 'label') || named(n).find((c) => c.type === 'when_condition') || null;
+      ir.props.condition = v ? v.text : (/default|^\s*else\b/.test(n.text.slice(0, 12)) ? 'default' : firstLine(n.text, 40));
       if (v) ir.ranges!.cond = toRange(v);
       for (const c of named(n)) if (!same(c, v) && !/switch_label|case_pattern/.test(c.type)) {
         if (spec.blocks.includes(c.type) || /block/.test(c.type)) visitBody(c, ir, ctx); else visitNode(c, ir, ctx, true);
@@ -722,7 +695,6 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       // receiver chains: a.b().c()
       const fn = field(n, 'function') || field(n, 'object') || field(n, 'receiver');
       if (fn) visitInline(fn, ir, ctx);
-      if (spec.id === 'ruby' && field(n, 'block')) visitBody(field(field(n, 'block'), 'body'), ir, ctx);
       return;
     }
     case 'element': {
@@ -772,8 +744,14 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
   const { list, node: pn } = paramsOf(fnNode, spec);
   ir.props.params = list;
   if (pn) ir.ranges!.params = toRange(pn);
-  const rt = field(fnNode, 'return_type') || field(fnNode, 'result') || (['java', 'c', 'cpp', 'csharp'].includes(spec.id) ? field(n, 'type') : null);
+  const rt = field(fnNode, 'return_type') || field(fnNode, 'result') || (['java', 'cpp', 'csharp'].includes(spec.id) ? field(n, 'type') : null);
   if (rt) ir.props.returnType = rt.text.replace(/^(:|->)\s*/, '');
+  if (spec.id === 'kotlin' && !rt) {
+    const kids = named(fnNode);
+    const pi = kids.findIndex((c) => c.type === 'function_value_parameters');
+    const t = pi >= 0 ? kids.slice(pi + 1).find((c) => /^(user_type|nullable_type)$/.test(c.type)) : null;
+    if (t) ir.props.returnType = t.text;
+  }
   ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
   attachComments(ir, ctx);
   const body = bodyOverride || bodyOf(fnNode, spec);
@@ -782,13 +760,45 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
   for (const p of list) ctx.scopes[ctx.scopes.length - 1].declared.add(p.name);
   if (body) {
     captureDoc(body, ir, ctx);
-    if (body.type === 'function_body' && spec.id === 'dart') visitChildren(body, ir, ctx, true);
-    else visitBody(body, ir, ctx);
+    if (spec.id === 'kotlin' && body.type === 'function_body' && /^\s*=/.test(body.text)) {
+      // expression body: fun f() = expr  →  return expr
+      const e = named(body)[0];
+      if (e) {
+        const ret = mk(ctx, ir, 'return', undefined, e);
+        ret.props.value = e.text; ret.ranges!.value = toRange(e); ret.props.reads = [...identifiersIn(e)];
+        visitInline(e, ret, ctx);
+      }
+    } else visitBody(body, ir, ctx);
     ir.ranges!.body = toRange(body);
   }
   popScope(ctx);
   ctx.fnStack.pop();
   return ir;
+}
+
+/** Kotlin `class P(val x: Int, var y: Int = 0)` → fields + a constructor that assigns them. */
+function kotlinPrimaryCtor(n: TSNode, cls: CNode) {
+  const pc = named(n).find((c) => c.type === 'primary_constructor');
+  if (!pc) return;
+  const params = named(pc).filter((c) => c.type === 'class_parameter');
+  if (!params.length) return;
+  const fields: CNode[] = [];
+  const ps: Param[] = [];
+  const assigns: CNode[] = [];
+  for (const p of params) {
+    const name = named(p).find((c) => c.type === 'simple_identifier')?.text || 'p';
+    const type = named(p).find((c) => /^(user_type|nullable_type)$/.test(c.type))?.text;
+    const kids = named(p);
+    const last = kids[kids.length - 1];
+    const def = last && !/simple_identifier|user_type|nullable_type|binding_pattern_kind|modifiers/.test(last.type) ? last.text : undefined;
+    ps.push({ name, type, default: def });
+    if (named(p).some((c) => c.type === 'binding_pattern_kind')) {
+      fields.push({ id: `${cls.id}/field:${name}`, kind: 'field', name, props: { dataType: type, isConst: /^\s*(\w+\s+)*val\b/.test(p.text) }, children: [], origin: 'code', file: cls.file, ranges: { node: toRange(p), name: toRange(named(p).find((c) => c.type === 'simple_identifier') || p) } });
+      assigns.push({ id: `${cls.id}/ctor/assign:${name}`, kind: 'assign', name: `this.${name}`, props: { value: name, op: '=' }, children: [], origin: 'code', file: cls.file });
+    }
+  }
+  const ctor: CNode = { id: `${cls.id}/constructor`, kind: 'constructor', props: { params: ps }, children: assigns, origin: 'code', file: cls.file, ranges: { node: toRange(pc), params: toRange(pc) } };
+  cls.children.unshift(...fields, ...(cls.children.some((c) => c.kind === 'constructor') ? [] : [ctor]));
 }
 
 function isIf(ctx: Ctx, n: TSNode | null) { return !!n && ctx.ifTypes.has(n.type); }
@@ -910,12 +920,7 @@ export async function analyzeCode(code: string, langId: string, file = 'main'): 
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const spec = LANG_BY_ID[langId];
   if (!spec) throw new Error(`Unknown language: ${langId}`);
-  if (spec.support === 'heuristic' || !spec.wasm) {
-    const r = analyzeHeuristic(code, langId, file);
-    finalize(r.root);
-    r.stats.ms = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
-    return r;
-  }
+  if (!spec.wasm) throw new Error(`No grammar for ${langId}`);
   const tree = await parse(langId, code, file);
   if (!tree) throw new Error('Parser unavailable for ' + langId);
   const root: CNode = {
@@ -959,12 +964,6 @@ export async function analyzeCode(code: string, langId: string, file = 'main'): 
   walk(root, (x) => {
     if (x.props.bases && ['class', 'interface', 'struct', 'enum'].includes(x.kind)) {
       for (const b of x.props.bases) { const t = classIndex.get(b.replace(/\(.*$/, '').replace(/<.*$/, '')); if (t) edges.push({ from: x.id, to: t, type: 'inherits' }); }
-    }
-    if (x.kind === 'class' && x.name?.startsWith('impl ')) {
-      const t = classIndex.get(x.name.split(' ').pop() || ''); if (t && t !== x.id) edges.push({ from: x.id, to: t, type: 'memberOf' });
-    }
-    if (x.kind === 'method' && spec.id === 'go' && x.props.bases?.[0]) {
-      const t = classIndex.get(x.props.bases[0]); if (t) edges.push({ from: x.id, to: t, type: 'memberOf' });
     }
   });
   const diagnostics = collectDiagnostics(tree);

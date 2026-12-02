@@ -19,11 +19,22 @@ describe('code → map → code', () => {
     const g = generate(a.root, { lang: 'javascript', sourceLang: 'javascript' });
     expect(runFiles('javascript', g.files).out).toBe(runFiles('javascript', [{ path: 'main.js', content: code }]).out);
   });
-  for (const [from, to] of [['python', 'javascript'], ['python', 'java'], ['javascript', 'go'], ['javascript', 'cpp'], ['java', 'python']] as const) {
+  it('kotlin sample (primary constructors, expression bodies, ranges) → python runs with the same output', async () => {
+    const code = fs.readFileSync('examples/code/sample.kt', 'utf8');
+    const a = await analyzeCode(code, 'kotlin', 'main');
+    const g = generate(a.root, { lang: 'python', sourceLang: 'kotlin' });
+    expect(runFiles('python', g.files).out).toBe('2\n2\n3\n6.0\n');
+  });
+  for (const [from, to] of [['python', 'javascript'], ['python', 'java'], ['javascript', 'cpp'], ['java', 'python'], ['cpp', 'javascript'], ['kotlin', 'python'], ['python', 'kotlin']] as const) {
     it(`cross-language: ${from} → map → ${to} keeps the program logic`, async () => {
       const src = generate(gradesMap(), { lang: from }).main;     // real source text in `from`
       const a = await analyzeCode(src, from, 'main');               // parsed back into a map
       const g = generate(a.root, { lang: to, sourceLang: from });   // emitted in another language
+      if (to === 'kotlin') { // no kotlinc here: syntax-check the result with the Kotlin grammar
+        const back = await analyzeCode(g.main, 'kotlin', 'Main.kt');
+        expect(back.diagnostics.filter((d) => d.severity === 'error'), g.main).toEqual([]);
+        return;
+      }
       expect(runFiles(to, g.files).out).toBe(GRADES_OUTPUT);
     }, 120000);
   }

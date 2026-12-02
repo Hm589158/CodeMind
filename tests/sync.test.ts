@@ -63,7 +63,7 @@ describe('map edit → code patch (python)', async () => {
 });
 
 describe('map edit → code patch (brace languages)', () => {
-  const cases: [string, string][] = [['examples/code/sample.js', 'javascript'], ['examples/code/Sample.java', 'java'], ['examples/code/sample.go', 'go'], ['examples/code/sample.cpp', 'cpp'], ['examples/code/Sample.cs', 'csharp'], ['examples/code/sample.ts', 'typescript']];
+  const cases: [string, string][] = [['examples/code/sample.js', 'javascript'], ['examples/code/Sample.java', 'java'], ['examples/code/sample.cpp', 'cpp'], ['examples/code/Sample.cs', 'csharp'], ['examples/code/sample.kt', 'kotlin']];
   for (const [file, lang] of cases) {
     it(`${lang}: rename / condition / add / delete / else keep the file syntactically valid`, async () => {
       const code = fs.readFileSync(file, 'utf8');

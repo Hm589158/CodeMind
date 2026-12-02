@@ -9,24 +9,12 @@ const kinds = (r: CNode) => { const s = new Map<Kind, number>(); walk(r, (n) => 
 const SAMPLES: [string, Kind[]][] = [
   ['sample.py', ['import', 'class', 'method', 'constructor', 'function', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'return', 'io', 'variable', 'constant']],
   ['sample.js', ['class', 'method', 'constructor', 'function', 'if', 'elif', 'for', 'while', 'try', 'catch', 'throw', 'io', 'variable', 'constant']],
-  ['sample.ts', ['interface', 'class', 'method', 'function', 'for', 'if', 'io']],
   ['Sample.java', ['import', 'class', 'method', 'constructor', 'field', 'if', 'for', 'while', 'try', 'catch', 'io']],
-  ['sample.c', ['import', 'function', 'for', 'if', 'else', 'io', 'return']],
   ['sample.cpp', ['import', 'class', 'method', 'function', 'for', 'if', 'io']],
   ['Sample.cs', ['import', 'module', 'class', 'method', 'constructor', 'if', 'for', 'throw', 'io']],
-  ['sample.go', ['import', 'struct', 'method', 'function', 'for', 'if', 'io']],
-  ['sample.rs', ['import', 'struct', 'function', 'for', 'if', 'while', 'io']],
-  ['sample.php', ['class', 'method', 'function', 'for', 'if', 'io']],
-  ['sample.rb', ['class', 'method', 'for', 'if', 'else', 'io']],
-  ['sample.kt', ['class', 'function', 'if', 'for', 'io']],
-  ['sample.swift', ['class', 'function', 'for', 'if', 'io']],
-  ['sample.dart', ['class', 'function', 'method', 'for', 'if', 'io']],
-  ['sample.sh', ['function', 'for', 'if', 'else', 'io']],
+  ['sample.kt', ['class', 'function', 'method', 'if', 'else', 'for', 'io', 'return', 'variable']],
   ['sample.html', ['element']],
   ['sample.css', ['rule']],
-  ['sample.r', ['function', 'if', 'else', 'for', 'io']],
-  ['sample.m', ['function', 'for', 'if', 'io']],
-  ['sample.sql', ['table', 'query']],
 ];
 
 describe('analysis of every supported language', () => {
@@ -76,7 +64,7 @@ describe('semantic details', () => {
 });
 
 describe('language detection', () => {
-  const cases: [string, string][] = [['sample.py', 'python'], ['sample.js', 'javascript'], ['Sample.java', 'java'], ['sample.go', 'go'], ['sample.cpp', 'cpp'], ['sample.rs', 'rust'], ['Sample.cs', 'csharp'], ['sample.php', 'php'], ['sample.sql', 'sql']];
+  const cases: [string, string][] = [['sample.py', 'python'], ['sample.js', 'javascript'], ['Sample.java', 'java'], ['sample.kt', 'kotlin'], ['sample.cpp', 'cpp'], ['Sample.cs', 'csharp'], ['sample.html', 'html'], ['sample.css', 'css']];
   for (const [f, lang] of cases) it(`detects ${lang}`, async () => {
     expect((await detectLanguage(fs.readFileSync('examples/code/' + f, 'utf8'))).id).toBe(lang);
   });
