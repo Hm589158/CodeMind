@@ -207,6 +207,10 @@ export function commitLabel(id: string, text: string, opts: { fresh?: boolean } 
   if (p.mode === 'design') {
     // naming a topic that was just created is part of the same undo step
     const h = { history: !opts.fresh };
+    // renaming the central topic of a project that still has its default (or the same) name renames the project
+    const isCentral = root.id === id || (root.kind === 'file' && root.children[0]?.id === id && root.children.length === 1);
+    const oldLabel = (n.label || n.name || '').trim();
+    if (isCentral && (p.name === oldLabel || /^(Idea map|Untitled|خريطة أفكار)( \d+)?$/.test(p.name))) S().patchProject({ name: v.slice(0, 80) });
     const parsed = nodeFromLabel(v);
     if (parsed.kind !== 'note' && n.kind !== 'program') updateNode(id, { kind: parsed.kind, name: parsed.name, props: { ...parsed.props } }, h);
     else updateNode(id, { name: v, props: n.kind === 'note' ? { description: v } : {} }, h);

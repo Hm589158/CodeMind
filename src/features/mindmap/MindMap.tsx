@@ -208,6 +208,24 @@ export function MindMap({ onInspect }: MindMapProps) {
   const coarse = useCoarse();
   const [tip, setTip] = useState(() => { try { return design && localStorage.getItem('cm-tip') !== '1'; } catch { return design; } });
   const dismissTip = () => { setTip(false); try { localStorage.setItem('cm-tip', '1'); } catch { /* storage unavailable */ } };
+  // a new idea map starts with its central topic selected and the keyboard on the map, so Tab/Enter/typing work at once
+  const autoSel = useRef(false);
+  useEffect(() => {
+    if (autoSel.current || !design || !laid || coarse) return;
+    autoSel.current = true;
+    if (laid.list.length === 1 && !useApp.getState().selected) {
+      useApp.getState().select(laid.root.ref);
+      if (!document.activeElement || document.activeElement === document.body) wrap.current?.focus({ preventScroll: true });
+    }
+  }, [laid, design, coarse]);
+  // the tip has done its job once the user adds a topic
+  const firstCount = useRef<number | null>(null);
+  const topicCount = laid?.list.length ?? 0;
+  useEffect(() => {
+    if (!tip || !topicCount) return;
+    if (firstCount.current === null) firstCount.current = topicCount;
+    else if (topicCount > firstCount.current) dismissTip();
+  }, [topicCount, tip]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = s.selected;
   const selNode = selected ? laid?.list.find((n) => n.ref === selected) || null : null;
@@ -565,12 +583,12 @@ export function MindMap({ onInspect }: MindMapProps) {
             compact={phone} onMore={() => setMenu({ ref: selNode.ref, x: 0, y: 0 })}
           />
         )}
-      {tip && !selNode && !editing && present === null && (
-        <div className="mm-ui pill slide-in absolute inset-x-3 top-[60px] z-10 flex items-start gap-2 px-3 py-2 text-[12.5px] leading-5 sm:inset-x-auto sm:left-1/2 sm:top-3 sm:w-max sm:max-w-[560px] sm:-translate-x-1/2" role="note">
+      {tip && (!selNode || selNode.depth === 0) && !editing && present === null && (
+        <div className="mm-ui pill slide-in absolute inset-x-3 top-[60px] z-10 flex items-start gap-2 px-3 py-2 text-[12.5px] leading-5 sm:inset-x-auto sm:bottom-[76px] sm:left-1/2 sm:top-auto sm:w-max sm:max-w-[560px] sm:-translate-x-1/2" role="note">
           <span className="text-brand">💡</span>
           <span className="min-w-0 flex-1 text-muted">{coarse
             ? t('انقر فكرة ثم + لإضافة فكرة فرعية. انقر مرتين للتحرير، اضغط مطولًا للمزيد، واسحب بإصبعين للتكبير.', 'Tap a topic, then + to add a subtopic. Double-tap to edit, long-press for more, pinch to zoom.')
-            : t('حدد فكرة ثم Tab لفكرة فرعية و Enter لفكرة شقيقة، أو ابدأ الكتابة. انقر بالزر الأيمن للمزيد.', 'Select a topic, then Tab for a subtopic and Enter for a sibling — or just start typing. Right-click for more.')}</span>
+            : t('Tab يضيف فكرة فرعية و Enter فكرة شقيقة، أو ابدأ الكتابة لإعادة تسمية الفكرة المحددة. انقر بالزر الأيمن للمزيد.', 'Tab adds a subtopic, Enter a sibling — or just start typing to rename the selected topic. Right-click for more.')}</span>
           <button className="icon-btn -my-1 h-7 w-7" onClick={dismissTip} aria-label={t('إخفاء', 'Dismiss')}><X size={14} /></button>
         </div>
       )}

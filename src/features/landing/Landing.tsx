@@ -73,6 +73,8 @@ export function Landing() {
   const [code, setCode] = useState(DEMO);
   const [root, setRoot] = useState<CNode | null>(null);
   const [ms, setMs] = useState(0);
+  const [dims, setDims] = useState(() => (typeof window !== "undefined" && window.innerWidth >= 1024 ? 460 : 380));
+  useEffect(() => { const f = () => setDims(window.innerWidth >= 1024 ? 460 : 380); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   useEffect(() => {
     const h = setTimeout(async () => {
       try {
@@ -143,10 +145,10 @@ export function Landing() {
             </div>
             <span className="ms-auto text-[12px] text-muted">{t('تحليل حي', 'Live analysis')} · {ms.toFixed(0)} ms</span>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)] [&>*]:min-w-0">
-            <div className="h-[400px] border-b border-line lg:border-b-0 lg:border-e"><CodeEditor value={code} lang={lang} dark={dark} onChange={setCode} /></div>
-            <div className="mm-canvas relative h-[400px]">
-              <MapPreview root={root} level={4} height={400} maxScale={0.95} />
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.5fr)] [&>*]:min-w-0">
+            <div className="h-[340px] border-b border-line lg:h-[460px] lg:border-b-0 lg:border-e"><CodeEditor value={code} lang={lang} dark={dark} onChange={setCode} /></div>
+            <div className="mm-canvas relative h-[380px] lg:h-[460px]">
+              <MapPreview root={root} level={3} height={dims} maxScale={1} />
             </div>
           </div>
         </div>
