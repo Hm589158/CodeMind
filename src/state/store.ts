@@ -56,6 +56,8 @@ interface AppState {
   pendingPatch: { result: PatchResult; op: EditOp; path: string } | null;
   log: LogEntry[];
   run: RunState;
+  /** text typed in "Program input", one line per read (shared by every Run button) */
+  stdinText: string;
   trace: { step: number; active: boolean };
   fresh: Set<string>;
   user: { email: string; token: string } | null;
@@ -99,7 +101,7 @@ export function blankProject(name: string, mode: 'code' | 'design', lang = 'pyth
 export const useApp = create<AppState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   project: null, analyses: {}, analyzing: false, selected: null, multi: [], level: 3, diagram: 'mindmap', layout: 'horizontal', scope: null,
-  past: [], future: [], pendingPatch: null, log: [], run: { running: false, stdout: '', steps: [] }, trace: { step: 0, active: false }, fresh: new Set(),
+  past: [], future: [], pendingPatch: null, log: [], run: { running: false, stdout: '', steps: [] }, stdinText: '', trace: { step: 0, active: false }, fresh: new Set(),
   user: null, dirty: false,
   view: { split: 0.46, bottom: 190, showCode: true, showMap: true, maximized: null, right: false, left: false, bottomOpen: false, liveSync: true },
 
@@ -112,7 +114,7 @@ export const useApp = create<AppState>((set, get) => ({
   log_(level, msg) { set({ log: [...get().log.slice(-300), { ts: Date.now(), level, msg }] }); },
 
   async openProject(p) {
-    set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, trace: { step: 0, active: false }, dirty: false, scope: null });
+    set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, stdinText: '', trace: { step: 0, active: false }, dirty: false, scope: null });
     await storage.set('lastProject', p.id);
     if (p.files.length) {
       const files = p.files.filter((f) => LANG_BY_ID[f.lang]);

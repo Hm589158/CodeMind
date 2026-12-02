@@ -19,9 +19,18 @@ export async function runActive(opts: { trace?: boolean; stdin?: string[] } = {}
   if (!f) return;
   if (!RUNNABLE.has(f.lang)) { s.log_('warn', `${languageName(f.lang)}: ${s.settings.lang === 'ar' ? 'التشغيل داخل المتصفح متاح لـ Python و JavaScript. استخدم «محاكاة تعليمية» لهذه اللغة.' : 'In-browser execution is available for Python and JavaScript. Use the educational simulation for this language.'}`); return; }
   let code = f.content;
+  const stdin = opts.stdin ?? (s.stdinText ? s.stdinText.split('\n') : []);
+  const reads = f.lang === 'python' ? /\binput\s*\(/.test(code) : /\b(prompt|readline)\s*\(/.test(code);
+  if (reads && !stdin.some((l) => l.trim())) {
+    // the program asks for input: ask the user for it instead of running with empty answers
+    const ar = s.settings.lang === 'ar';
+    useApp.setState({ run: { running: false, stdout: '', steps: [], error: ar ? 'هذا البرنامج يطلب مدخلات. اكتب القيم في «مدخلات البرنامج» (سطر لكل قراءة) ثم اضغط تشغيل.' : 'This program asks for input. Type the values in “Program input” (one line per read), then press Run.' } });
+    setTimeout(() => document.getElementById('program-input')?.focus(), 80);
+    return;
+  }
   if (opts.trace && f.lang === 'javascript') { const a = s.analyses[f.path]; if (a) code = instrumentJS(f.content, a); }
   useApp.setState({ run: { running: true, stdout: '', steps: [], status: undefined }, trace: { step: 0, active: false } });
-  const r = await runCode(f.lang, code, { trace: opts.trace, stdin: opts.stdin, onStatus: (st) => useApp.setState({ run: { ...useApp.getState().run, status: st } }) });
+  const r = await runCode(f.lang, code, { trace: opts.trace, stdin, onStatus: (st) => useApp.setState({ run: { ...useApp.getState().run, status: st } }) });
   useApp.setState({ run: { running: false, stdout: r.stdout, error: r.error, steps: r.steps || [], ms: r.ms }, trace: { step: 0, active: !!opts.trace && (r.steps?.length || 0) > 0 } });
   s.log_(r.error ? 'error' : 'info', `${f.path}: ${r.error ? r.error : 'OK'} (${r.ms} ms)`);
 }
@@ -39,7 +48,8 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
   const p = s.project!;
   const f = p.files.find((x) => x.path === p.activeFile);
   const a = s.analyses[p.activeFile];
-  const [stdin, setStdin] = useState('');
+  const stdin = s.stdinText;
+  const setStdin = (v: string) => useApp.setState({ stdinText: v });
   const [playing, setPlaying] = useState(false);
   const [simulated, setSimulated] = useState(false);
   const [testOut, setTestOut] = useState('');
@@ -103,7 +113,7 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
             </pre>
             <div className="w-full shrink-0 border-t border-line p-2 md:w-56 md:border-s md:border-t-0">
               <label className="label">{t('مدخلات البرنامج (سطر لكل إدخال)', 'Program input (one line per read)')}</label>
-              <textarea className="field mono ltr" rows={3} value={stdin} onChange={(e) => setStdin(e.target.value)} />
+              <textarea id="program-input" className="field mono ltr" rows={3} value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder={t('مثال:\nسارة\n20', 'e.g.\nSara\n20')} />
               <div className="mt-1.5 flex gap-1.5">
                 <button className="btn btn-primary" onClick={() => runActive({ stdin: stdin.split('\n') })} disabled={s.run.running || !f || !RUNNABLE.has(f.lang)}><Play size={13} />{t('تشغيل', 'Run')}</button>
                 {s.run.running && <button className="btn" onClick={() => { stopRunner(); useApp.setState({ run: { running: false, stdout: '', steps: [], error: t('أُوقف التنفيذ', 'Stopped') } }); }}><Square size={13} />{t('إيقاف', 'Stop')}</button>}
