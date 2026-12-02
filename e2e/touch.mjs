@@ -104,6 +104,15 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('page header fits on a phone', hdr);
   await p.locator('button[aria-label="Menu"]').tap(); await w(400);
   await p.screenshot({ path: OUT + '/touch-t5-menu.png' });
+  // smallest phones: nothing may be wider than the screen
+  const se = await b.newContext({ ...devices['iPhone SE'] });
+  const sp = await se.newPage();
+  for (const r of ['', 'dashboard', 'templates', 'learn', 'settings']) {
+    await sp.goto(BASE + '#/' + r); await sp.waitForTimeout(1200);
+    const wide = await sp.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !e.closest('.mm-world, .cm-editor, .react-flow, [class*="overflow-x-auto"], .mm-scroll, pre, table'); }).length);
+    ok(`iPhone SE: #/${r} fits the screen`, wide === 0, wide ? `${wide} elements too wide` : '');
+  }
+  await se.close();
   ok('no page errors', !errs.length, errs.join('; ').slice(0, 300));
   await b.close();
   const passed = res.filter(Boolean).length;

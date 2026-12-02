@@ -498,7 +498,10 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       return;
     }
     case 'field': {
-      const { nameN, valueN, typeNode } = varParts(n);
+      const parts = varParts(n);
+      const { nameN, typeNode } = parts;
+      // C# auto-properties: `{ get; set; }` is an accessor list, not an initial value
+      const valueN = parts.valueN && /accessor_list|arrow_expression_clause/.test(parts.valueN.type) ? null : parts.valueN;
       const name = (nameN ? nameN.text : findName(n)).replace(/^\$/, '');
       const ir = mk(ctx, parent, 'field', name, R);
       if (nameN) ir.ranges!.name = toRange(nameN);
@@ -760,9 +763,12 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
   for (const p of list) ctx.scopes[ctx.scopes.length - 1].declared.add(p.name);
   if (body) {
     captureDoc(body, ir, ctx);
-    if (spec.id === 'kotlin' && body.type === 'function_body' && /^\s*=/.test(body.text)) {
-      // expression body: fun f() = expr  →  return expr
-      const e = named(body)[0];
+    const exprBody = (spec.id === 'kotlin' && body.type === 'function_body' && /^\s*=/.test(body.text)) // fun f() = expr
+      || body.type === 'arrow_expression_clause'                                                          // C#: int F() => expr;
+      || (spec.id === 'javascript' && fnNode.type === 'arrow_function' && body.type !== 'statement_block'); // (x) => expr
+    if (exprBody) {
+      // expression body  →  return expr
+      const e = body.type === 'arrow_expression_clause' || body.type === 'function_body' ? named(body)[0] : body;
       if (e) {
         const ret = mk(ctx, ir, 'return', undefined, e);
         ret.props.value = e.text; ret.ranges!.value = toRange(e); ret.props.reads = [...identifiersIn(e)];

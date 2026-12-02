@@ -66,6 +66,9 @@ export function expr(e: string | undefined, lang: string, selfName = 'this'): st
       const nul = lang === 'cpp' ? 'nullptr' : 'null';
       y = y.replace(/\b(None|null|nil|nullptr|undefined)\b/g, nul);
       if (lang === 'javascript') y = y.replace(/([^=!<>])==([^=])/g, '$1===$2').replace(/!=([^=])/g, '!==$1');
+      else y = y.replace(/===/g, '==').replace(/!==/g, '!=');
+      // python super().method(...) / C# base.method(...) → the target's way of calling the parent class
+      y = y.replace(/\b(?:super\(\)|base)\.(\w+)\s*\(/g, (_m, f) => (lang === 'csharp' ? `base.${f}(` : lang === 'cpp' ? `${CUR_BASE || 'Base'}::${f}(` : `super.${f}(`));
       const self = lang === 'cpp' ? 'this->' : 'this.';
       y = y.replace(/\b(self|this)\s*(\.|->)/g, self);
       y = y.replace(/\blen\(([^()]+)\)/g, (_m, a) => lang === 'java' || lang === 'cpp' ? `${a}.size()` : lang === 'csharp' ? `${a}.Count` : lang === 'kotlin' ? `${a}.size` : `${a}.length`);
@@ -161,7 +164,7 @@ function defaultValue(t: AType | undefined, lang: Target): string {
 
 function listLiteral(v: string, lang: Target): string {
   const inner = v.trim().replace(/^\[|\]$/g, '');
-  const items = splitTopLevel(inner).map((x) => expr(x, lang));
+  const items = splitTopLevel(inner).map((x) => (/^\[|[(,]\s*\[/.test(x.trim()) ? value(x, lang) : expr(x, lang)));
   const el = elemTypeOfList(v);
   switch (lang) {
     case 'java': return items.length ? `new ArrayList<>(List.of(${items.join(', ')}))` : 'new ArrayList<>()';
@@ -175,6 +178,7 @@ function listLiteral(v: string, lang: Target): string {
 let CLASSES: Set<string> = new Set();
 let SRC: string | undefined;
 let MAIN_RENAME = false;
+let CUR_BASE: string | undefined;            // parent class of the class being generated (C++ base calls)
 let KT_OPEN: Set<string> = new Set();        // kotlin: classes that are extended → open
 let KT_OVERRIDES: Set<string> = new Set();   // kotlin: "Class.method" pairs that override a base method
 let KT_FIELDS: Map<string, string[]> = new Map();
@@ -198,6 +202,10 @@ function value(v: string | undefined, lang: Target, self = 'this'): string {
   let t = v.trim();
   if (SRC && SRC !== lang) t = normalizeForeign(t, SRC);
   if (/^\[.*\]$/s.test(t) && !['python', 'javascript'].includes(lang)) return ctorCalls(listLiteral(t, lang), lang);
+  if (!['python', 'javascript'].includes(lang) && /[(,]\s*\[/.test(t)) {
+    // list literals passed as arguments: Student("Sara", [90, 95]) → Student("Sara", List.of(90, 95)) …
+    t = outsideStrings(t, (x) => x.replace(/([(,]\s*)\[([^[\]]*)\]/g, (_m, pre, inner) => pre + listLiteral(`[${inner}]`, lang)));
+  }
   const py = lang === 'python';
   let out = expr(qualifyFields(t), lang, self);
   if (py || lang === 'cpp' || lang === 'kotlin') out = out.replace(/\bnew\s+([A-Z]\w*)\s*(?:<[^>]*>)?\s*\(/g, '$1(');
@@ -797,6 +805,8 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
   const prevSelf = ctx.self;
   ctx.inClass = n;
   const bases = n.props.bases || [];
+  const prevBase = CUR_BASE;
+  CUR_BASE = bases[0];
   const fields = classFields(n);
   const explicitFields = n.children.filter((c) => c.kind === 'field' || c.kind === 'variable' || c.kind === 'constant');
   const methods = n.children.filter((c) => FN_KINDS.includes(c.kind));
@@ -876,6 +886,7 @@ function genClass(n: CNode, depth: number, ctx: Ctx): string[] {
   }
   ctx.inClass = prev;
   ctx.self = prevSelf;
+  CUR_BASE = prevBase;
   return out;
 }
 
@@ -1079,7 +1090,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
     }
   }
   void fnNames;
-  const main = [...head, ...body].join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  const main = [...head, ...body].join('\n').replace(/\n{3,}/g, '\n\n').replace(/^(\s*\n)+/, '').trimEnd() + '\n';
   files.unshift({ path: mainPath, content: main });
   return { files, main, mainPath, issues: dedupeIssues(ctx.issues) };
 }

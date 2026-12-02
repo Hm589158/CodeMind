@@ -113,6 +113,15 @@ try {
   step('typed code text becomes a typed element', (await pg.locator('.mm-topic', { hasText: 'if total > 100' }).count()) === 1);
   await pg.screenshot({ path: `${OUT}/03-idea-map.png` });
 
+  // 7b. Esc on a topic that was just created cancels it (no empty placeholder left behind)
+  const beforeEsc = await topics();
+  await pg.locator('.mm-topic', { hasText: 'Keyboard idea' }).first().click();
+  await pg.keyboard.press('Tab');
+  await pg.waitForSelector('textarea.mm-edit');
+  await pg.keyboard.press('Escape');
+  await wait(500);
+  step('Esc cancels a newly created topic', (await topics()) === beforeEsc);
+
   // 8. undo
   await pg.locator('.mm-canvas').click({ position: { x: 30, y: 300 } });
   await pg.keyboard.press('Control+z');
@@ -175,6 +184,17 @@ try {
   await pg.keyboard.press('Escape');
   await wait(300);
 
+  // 12b. idea maps have no code file, so the export list offers no "Code" item
+  await pg.goto(BASE + '#/templates');
+  await pg.locator('button.card').first().click();
+  await pg.waitForSelector('.mm-topic');
+  await more();
+  await pg.getByRole('menu').getByRole('button', { name: /تصدير|Export/ }).click();
+  const items = (await pg.getByRole('dialog').getByRole('button').allInnerTexts()).map((x) => x.split('\n')[0]);
+  step('export list has no dead "Code" item for idea maps', !items.includes('Code') && items.includes('PNG'));
+  await pg.keyboard.press('Escape');
+  await wait(300);
+
   // 13. English is the default UI language; dark mode and the optional Arabic UI
   step('English is the default interface language', await pg.evaluate(() => document.documentElement.lang === 'en' && document.documentElement.dir === 'ltr'));
   await more();
@@ -189,6 +209,11 @@ try {
   await pg.getByRole('button', { name: 'English' }).click();
   await wait(500);
   step('dark mode and optional Arabic (RTL) interface', rtl && await pg.evaluate(() => document.documentElement.dir === 'ltr'));
+
+  // 13b. without the server the account pages say so before the user fills the form
+  await pg.goto(BASE + '#/signup');
+  await wait(1200);
+  step('sign-up explains that accounts need the server', (await pg.locator('[role=status]').innerText()).includes('Accounts are not available here') && await pg.getByRole('button', { name: 'Create account', exact: true }).isDisabled());
 
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');

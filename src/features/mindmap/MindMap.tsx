@@ -538,7 +538,12 @@ export function MindMap({ onInspect }: MindMapProps) {
         {dragNode && drag && (
           <div className="mm-drag pointer-events-none absolute rounded-lg px-3 py-1.5 text-[13px] font-medium text-white shadow-xl" style={{ left: drag.x + 8, top: drag.y + 8, background: dragNode.color }}>{dragNode.label}</div>
         )}
-        {editNode && editing && <EditBox n={editNode} p={pos(editNode.id)} text={editing.text} onDone={(txt) => { setEditing(null); if (txt !== null) commitLabel(editNode.ref, txt, { fresh: editing.fresh }); wrap.current?.focus({ preventScroll: true }); }} onTab={(txt) => { setEditing(null); commitLabel(editNode.ref, txt, { fresh: editing.fresh }); setTimeout(() => addChildTopic(editNode.ref), 0); }} />}
+        {editNode && editing && <EditBox n={editNode} p={pos(editNode.id)} text={editing.text} onDone={(txt) => {
+          setEditing(null);
+          if (txt !== null) commitLabel(editNode.ref, txt, { fresh: editing.fresh });
+          else if (editing.fresh) useApp.getState().undo(); // Esc on a topic that was just created cancels its creation
+          wrap.current?.focus({ preventScroll: true });
+        }} onTab={(txt) => { setEditing(null); commitLabel(editNode.ref, txt, { fresh: editing.fresh }); setTimeout(() => addChildTopic(editNode.ref), 0); }} />}
       </div>
 
       {/* ------------------------------------------------ floating chrome */}

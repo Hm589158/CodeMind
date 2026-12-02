@@ -213,7 +213,8 @@ export function dependencyGraph(files: { root: CNode; edges: Edge[] }[]): Graph 
 // ------------------------------------------------------------- mermaid based
 
 const mm = (s: string) => s.replace(/["`]/g, "'").replace(/[\n\r]+/g, ' ').slice(0, 60);
-const mid = (s: string) => s.replace(/[^\w]/g, '_') || 'x';
+// ids are prefixed so names such as Rect, End or Loop never collide with Mermaid keywords
+const mid = (s: string) => 'n_' + (s.replace(/[^\w]/g, '_') || 'x');
 
 export function sequenceDiagram(roots: CNode[], edges: Edge[]): Graph {
   const lines = ['sequenceDiagram', '  autonumber', '  actor User'];

@@ -64,7 +64,7 @@ export function Shell({ children, title, actions }: { children: ReactNode; title
 // ------------------------------------------------------------------ dashboard
 function NewTile({ icon: I, color, title, sub, onClick }: { icon: typeof Plus; color: string; title: string; sub: string; onClick: () => void }) {
   return (
-    <button className="card group flex items-center gap-3 p-4 text-start transition hover:border-brand hover:shadow-[var(--shadow-md)]" onClick={onClick}>
+    <button className="card group flex w-full min-w-0 items-center gap-3 p-4 text-start transition hover:border-brand hover:shadow-[var(--shadow-md)]" onClick={onClick}>
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition group-hover:scale-105" style={{ background: `color-mix(in srgb, ${color} 13%, transparent)`, color }}><I size={22} /></span>
       <span className="min-w-0"><span className="block font-semibold">{title}</span><span className="block truncate text-[12.5px] text-muted">{sub}</span></span>
     </button>
@@ -212,7 +212,8 @@ export function SettingsPage() {
   const [health, setHealth] = useState<string>('…');
   useEffect(() => { const h = (e: Event) => { e.preventDefault(); setInstallEvt(e as Event & { prompt?: () => void }); }; window.addEventListener('beforeinstallprompt', h); return () => window.removeEventListener('beforeinstallprompt', h); }, []);
   useEffect(() => { api.health().then((h) => setHealth(h ? `✓ ${t('متصل', 'connected')} (v${h.version}) · AI: ${h.ai.join(', ') || t('لا يوجد مزود مضبوط', 'no provider configured')}` : t('غير متصل — الميزات السحابية معطلة', 'not reachable — cloud features disabled'))); }, [st.apiBase]); // eslint-disable-line react-hooks/exhaustive-deps
-  const Row = ({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) => <div className="grid gap-1 border-b border-line py-3 sm:grid-cols-[240px_1fr]"><div><div className="font-medium">{label}</div>{hint && <div className="text-[12px] text-muted">{hint}</div>}</div><div>{children}</div></div>;
+  // a row is a <label> for its field (so screen readers name it); rows holding buttons/links stay plain
+  const Row = ({ label, children, hint, plain }: { label: string; children: ReactNode; hint?: string; plain?: boolean }) => { const Tag = plain ? 'div' : 'label'; return <Tag className="grid gap-1 border-b border-line py-3 sm:grid-cols-[240px_1fr]"><div><div className="font-medium">{label}</div>{hint && <div className="text-[12px] text-muted">{hint}</div>}</div><div>{children}</div></Tag>; };
   return (
     <Shell title={t('الإعدادات', 'Settings')}>
       <section className="rounded-xl border border-line bg-panel px-4">
@@ -229,16 +230,16 @@ export function SettingsPage() {
         <Row label={t('إرسال الكود لمزود الذكاء الاصطناعي', 'Send code to the AI provider')} hint={t('معطّل افتراضيًا. التحليل والتحويل والتوليد تعمل محليًا ولا تُرسل شيئًا.', 'Off by default. Analysis, conversion and generation run locally and send nothing.')}><label className="flex items-center gap-2"><input type="checkbox" checked={st.aiConsent} onChange={(e) => s.setSettings({ aiConsent: e.target.checked })} /><ShieldCheck size={14} />{t('أوافق', 'I agree')}</label></Row>
         <Row label={t('عنوان الخادم الخلفي', 'Backend URL')} hint={health}><input className="field ltr" placeholder={t('فارغ = نفس النطاق', 'empty = same origin')} value={st.apiBase} onChange={(e) => s.setSettings({ apiBase: e.target.value })} /></Row>
         <Row label={t('عنوان Ollama المحلي', 'Local Ollama URL')} hint={t('للتشغيل المباشر من المتصفح شغّل Ollama مع OLLAMA_ORIGINS=*', 'For direct browser use run Ollama with OLLAMA_ORIGINS=*')}><input className="field ltr" value={st.ollamaUrl} onChange={(e) => s.setSettings({ ollamaUrl: e.target.value })} /></Row>
-        <Row label={t('مفاتيح API', 'API keys')}><a className="btn" href="#/api-keys"><KeyRound size={14} />{t('إدارة المفاتيح', 'Manage keys')}</a></Row>
+        <Row plain label={t('مفاتيح API', 'API keys')}><a className="btn" href="#/api-keys"><KeyRound size={14} />{t('إدارة المفاتيح', 'Manage keys')}</a></Row>
       </section>
       <h2 className="mb-2 mt-6 font-semibold">{t('التطبيق والبيانات', 'App & data')}</h2>
       <section className="rounded-xl border border-line bg-panel px-4">
-        <Row label={t('تثبيت كتطبيق (PWA)', 'Install as app (PWA)')} hint={t('اختياري. الموقع يعمل كاملًا من المتصفح بدون تثبيت.', 'Optional. The site works fully in the browser without installing.')}>
+        <Row plain label={t('تثبيت كتطبيق (PWA)', 'Install as app (PWA)')} hint={t('اختياري. الموقع يعمل كاملًا من المتصفح بدون تثبيت.', 'Optional. The site works fully in the browser without installing.')}>
           {installEvt?.prompt ? <button className="btn" onClick={() => installEvt.prompt!()}>{t('تثبيت', 'Install')}</button> : <span className="text-[12.5px] text-muted">{t('غير متاح الآن (مثبت مسبقًا أو المتصفح لا يدعم ذلك من هذا العنوان).', 'Not available now (already installed or not supported from this address).')}</span>}
         </Row>
-        <Row label={t('العمل دون اتصال', 'Offline')} hint={t('يعمل دون اتصال: التحرير، الخرائط، التحليل، التوليد، تشغيل JS/TS، الحفظ والتصدير. يحتاج إنترنت: Python (أول مرة)، GitHub، المساعد السحابي، المشاركة.', 'Offline: editing, maps, analysis, generation, JS/TS runs, saving, export. Needs internet: Python (first use), GitHub, cloud AI, sharing.')}><span className={navigator.onLine ? 'text-ok' : 'text-saffron'}>{navigator.onLine ? t('متصل الآن', 'Online now') : t('دون اتصال الآن', 'Offline now')}</span></Row>
-        <Row label={t('حذف بيانات هذا الجهاز', 'Delete local data')}><button className="btn text-danger" onClick={async () => { if (await askConfirm(t('سيُحذف كل شيء محفوظ في هذا المتصفح. متابعة؟', 'Everything stored in this browser will be deleted. Continue?'), true)) { await storage.clearAll(); location.reload(); } }}><Trash2 size={14} />{t('حذف كل البيانات المحلية', 'Delete all local data')}</button></Row>
-        {s.user && <Row label={t('حذف الحساب', 'Delete account')} hint={t('يحذف الحساب وكل المشاريع السحابية والمفاتيح نهائيًا من الخادم.', 'Permanently deletes your account, cloud projects and keys from the server.')}><button className="btn text-danger" onClick={async () => { if (await askConfirm(t('حذف الحساب نهائيًا؟', 'Delete your account permanently?'), true)) { await api.deleteAccount(); location.hash = '#/'; } }}>{t('حذف حسابي', 'Delete my account')}</button></Row>}
+        <Row plain label={t('العمل دون اتصال', 'Offline')} hint={t('يعمل دون اتصال: التحرير، الخرائط، التحليل، التوليد، تشغيل JavaScript، الحفظ والتصدير. يحتاج إنترنت: Python (أول مرة)، GitHub، المساعد السحابي، المشاركة.', 'Offline: editing, maps, analysis, generation, JavaScript runs, saving, export. Needs internet: Python (first use), GitHub, cloud AI, sharing.')}><span className={navigator.onLine ? 'text-ok' : 'text-saffron'}>{navigator.onLine ? t('متصل الآن', 'Online now') : t('دون اتصال الآن', 'Offline now')}</span></Row>
+        <Row plain label={t('حذف بيانات هذا الجهاز', 'Delete local data')}><button className="btn text-danger" onClick={async () => { if (await askConfirm(t('سيُحذف كل شيء محفوظ في هذا المتصفح. متابعة؟', 'Everything stored in this browser will be deleted. Continue?'), true)) { await storage.clearAll(); location.reload(); } }}><Trash2 size={14} />{t('حذف كل البيانات المحلية', 'Delete all local data')}</button></Row>
+        {s.user && <Row plain label={t('حذف الحساب', 'Delete account')} hint={t('يحذف الحساب وكل المشاريع السحابية والمفاتيح نهائيًا من الخادم.', 'Permanently deletes your account, cloud projects and keys from the server.')}><button className="btn text-danger" onClick={async () => { if (await askConfirm(t('حذف الحساب نهائيًا؟', 'Delete your account permanently?'), true)) { await api.deleteAccount(); location.hash = '#/'; } }}>{t('حذف حسابي', 'Delete my account')}</button></Row>}
       </section>
     </Shell>
   );
@@ -251,6 +252,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // check up front whether the optional server is there (it is not on static hosting such as GitHub Pages)
+  const [backend, setBackend] = useState<'checking' | 'up' | 'down'>('checking');
+  useEffect(() => { api.health().then((h) => setBackend(h ? 'up' : 'down')); }, []);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
     try { mode === 'login' ? await api.login(email, pw) : await api.register(email, pw); location.hash = '#/dashboard'; }
@@ -259,11 +263,18 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   };
   return (
     <Shell title={mode === 'login' ? t('تسجيل الدخول', 'Sign in') : t('إنشاء حساب', 'Create account')}>
-      <form onSubmit={submit} className="max-w-sm space-y-3 rounded-xl border border-line bg-panel p-5">
+      {backend === 'down' && (
+        <div className="mb-4 max-w-sm rounded-xl border border-warn/40 bg-warn/10 p-4 text-[13.5px] leading-6" role="status">
+          <p className="font-semibold">{t('الحسابات غير متاحة هنا', 'Accounts are not available here')}</p>
+          <p className="text-muted">{t('هذه النسخة تعمل دون خادم، لذا لا يمكن إنشاء حساب. لا تحتاج حسابًا: مشاريعك تُحفظ في متصفحك وكل ميزات الخرائط والكود تعمل.', 'This copy runs without the CodeMind server, so accounts cannot be created. You do not need one: your projects are saved in your browser and every map and code feature works.')}</p>
+          <a className="btn btn-primary mt-3" href="#/dashboard">{t('اذهب إلى مشاريعي', 'Go to my projects')}</a>
+        </div>
+      )}
+      <form onSubmit={submit} className={`max-w-sm space-y-3 rounded-xl border border-line bg-panel p-5 ${backend === 'down' ? 'pointer-events-none opacity-50' : ''}`} aria-disabled={backend === 'down'}>
         <label className="block"><span className="label">{t('البريد الإلكتروني', 'Email')}</span><input className="field ltr" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label className="block"><span className="label">{t('كلمة المرور (8 أحرف على الأقل)', 'Password (8+ characters)')}</span><input className="field ltr" type="password" required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={pw} onChange={(e) => setPw(e.target.value)} /></label>
         {err && <p className="text-[12.5px] text-danger">{err}</p>}
-        <button className="btn btn-primary w-full justify-center" disabled={busy}>{busy && <Loader2 size={14} className="animate-spin" />}{mode === 'login' ? t('دخول', 'Sign in') : t('إنشاء الحساب', 'Create account')}</button>
+        <button className="btn btn-primary w-full justify-center" disabled={busy || backend === 'down'}>{busy && <Loader2 size={14} className="animate-spin" />}{mode === 'login' ? t('دخول', 'Sign in') : t('إنشاء الحساب', 'Create account')}</button>
         <p className="text-[12.5px] text-muted">{mode === 'login' ? <a className="underline" href="#/signup">{t('ليس لديك حساب؟ أنشئ واحدًا', 'No account? Create one')}</a> : <a className="underline" href="#/login">{t('لديك حساب؟ سجّل الدخول', 'Have an account? Sign in')}</a>}</p>
         <p className="text-[12px] text-muted">{t('الحساب مطلوب فقط للتخزين السحابي والمشاركة والمساعد السحابي.', 'An account is only needed for cloud storage, sharing and the cloud assistant.')}</p>
       </form>

@@ -48,7 +48,7 @@ export function labelOf(n: CNode): string {
     case 'element': return `<${n.name}>${p.text ? ' ' + cut(p.text, 30) : ''}`;
     case 'rule': return cut(n.name, 50);
     case 'query': return cut(p.text, 60);
-    case 'note': return cut(n.name || p.description, 240);
+    case 'note': return cut(n.name || p.description, 1200);
     default: return n.name || n.kind;
   }
 }

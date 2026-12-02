@@ -40,3 +40,12 @@ describe('completeness checks before generation', () => {
     expect(r.issues.some((i) => i.severity === 'assumption' && /assumed int/.test(i.message))).toBe(true);
   });
 });
+
+describe('generated files are tidy', () => {
+  it('never start with a blank line', () => {
+    for (const lang of CODEGEN_TARGETS) {
+      const r = generate(m('program', 'p', {}, [m('io', 'name', { direction: 'in', prompt: '"Name? "' }), m('io', undefined, { args: '"Hi", name' })]), { lang });
+      expect(r.main.startsWith('\n'), lang).toBe(false);
+    }
+  });
+});

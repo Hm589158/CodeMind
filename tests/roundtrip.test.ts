@@ -39,3 +39,18 @@ describe('code → map → code', () => {
     }, 120000);
   }
 });
+
+describe('every sample translates into every target as valid code', () => {
+  const SAMPLES = [['Sample.cs', 'csharp'], ['sample.py', 'python'], ['sample.js', 'javascript'], ['Sample.java', 'java'], ['sample.kt', 'kotlin'], ['sample.cpp', 'cpp']] as const;
+  for (const [file, from] of SAMPLES) {
+    it(`${file} → python, javascript, java, kotlin, csharp, cpp`, async () => {
+      const a = await analyzeCode(fs.readFileSync('examples/code/' + file, 'utf8'), from, 'main');
+      for (const to of ['python', 'javascript', 'java', 'kotlin', 'csharp', 'cpp'] as const) {
+        const g = generate(a.root, { lang: to, sourceLang: from });
+        const back = await analyzeCode(g.main, to, 'out');
+        const errs = back.diagnostics.filter((d) => d.severity === 'error').map((d) => `L${d.line + 1}: ${g.main.split('\n')[d.line]?.trim()}`);
+        expect(errs, `${from} → ${to}`).toEqual([]);
+      }
+    });
+  }
+});

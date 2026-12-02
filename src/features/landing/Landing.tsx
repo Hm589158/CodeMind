@@ -94,13 +94,13 @@ export function Landing() {
       <section className="mx-auto max-w-6xl px-5 pb-16">
         <div className="overflow-hidden rounded-3xl border border-line bg-surface shadow-[var(--shadow-lg)]">
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-            <div className="flex gap-1.5" aria-hidden><span className="h-3 w-3 rounded-full bg-[#FF5F57]" /><span className="h-3 w-3 rounded-full bg-[#FEBC2E]" /><span className="h-3 w-3 rounded-full bg-[#28C840]" /></div>
-            <div className="seg ms-2" role="tablist" aria-label={t('لغة العرض', 'Demo language')}>
+            <div className="hidden gap-1.5 sm:flex" aria-hidden><span className="h-3 w-3 rounded-full bg-[#FF5F57]" /><span className="h-3 w-3 rounded-full bg-[#FEBC2E]" /><span className="h-3 w-3 rounded-full bg-[#28C840]" /></div>
+            <div className="seg mm-scroll max-w-full overflow-x-auto sm:ms-2" role="tablist" aria-label={t('لغة العرض', 'Demo language')}>
               {DEMO_LANGS.map(([id, name]) => <button key={id} role="tab" aria-selected={lang === id} onClick={() => switchLang(id)}>{name}</button>)}
             </div>
             <span className="ms-auto text-[12px] text-muted">{t('تحليل حي', 'Live analysis')} · {ms.toFixed(0)} ms</span>
           </div>
-          <div className="grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)] [&>*]:min-w-0">
             <div className="h-[400px] border-b border-line lg:border-b-0 lg:border-e"><CodeEditor value={code} lang={lang} dark={dark} onChange={setCode} /></div>
             <div className="mm-canvas relative h-[400px]">
               <MapPreview root={root} level={4} height={400} maxScale={0.95} />

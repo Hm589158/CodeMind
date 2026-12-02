@@ -67,7 +67,7 @@ export function ExportMenu({ onClose, anchor }: { onClose: () => void; anchor?: 
     ['FreeMind', '.mm', () => root && download(`${name}.mm`, toFreeMind(root), 'text/xml')],
     ['XMind', t('XMind 2020+ (العقد والملاحظات فقط)', 'XMind 2020+ (nodes and notes only)'), async () => { if (!root) return; const z = new JSZip(); z.file('content.json', JSON.stringify(toXMindContent(root))); z.file('metadata.json', JSON.stringify({ creator: { name: 'CodeMind AI' } })); z.file('manifest.json', JSON.stringify({ 'file-entries': { 'content.json': {}, 'metadata.json': {} } })); download(`${name}.xmind`, await z.generateAsync({ type: 'blob' })); }],
     ['ZIP', t('المشروع مع ملفات الكود', 'Project with code files'), async () => download(`${name}.zip`, await projectZip(p))],
-    [t('الكود', 'Code'), file ? file.path : '—', () => file && download(file.path.split('/').pop()!, file.content)],
+    ...(file ? [[t('الكود', 'Code'), file.path, () => download(file.path.split('/').pop()!, file.content)] as [string, string, () => void]] : []),
   ];
   return (
     <Modal title={t('تصدير', 'Export')} onClose={onClose}>

@@ -87,7 +87,7 @@ export function Learn() {
       </select>}>
       <h2 className="mb-2 text-[17px] font-semibold">{t('دروس: شاهد البرنامج يعمل خطوة بخطوة', 'Lessons: watch the program run step by step')}</h2>
       <div className="mb-3 flex flex-wrap gap-1.5">{LESSONS.filter((x) => show(x.level)).map((x) => <button key={x.id} className={`btn ${lesson.id === x.id ? 'border-synapse text-synapse' : ''}`} onClick={() => setLesson(x)}>{t(x.ar, x.en)}</button>)}</div>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2 [&>*]:min-w-0">
         <div className="flex h-[340px] flex-col overflow-hidden rounded-xl border border-line bg-panel">
           <div className="min-h-0 flex-1"><CodeEditor value={code} lang="javascript" dark={s.settings.theme === 'dark'} onChange={setCode} traceLine={step?.[0] ?? null} /></div>
           <div className="flex flex-wrap items-center gap-1.5 border-t border-line p-1.5">
@@ -115,7 +115,7 @@ export function Learn() {
         <section className="mt-6 rounded-xl border border-line bg-panel p-4">
           <h2 className="mb-2 font-semibold">{t('اختبار قصير عن هذا الكود', 'Short quiz on this code')}</h2>
           <p className="mb-2 text-[12px] text-muted">{t('الإجابات الصحيحة محسوبة من التحليل الفعلي للكود — عدّل الكود وستتغير الأسئلة.', 'Correct answers come from the real analysis — edit the code and the quiz changes.')}</p>
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-3 [&>*]:min-w-0">
             {quiz.map((q, k) => (
               <fieldset key={k} className="rounded-lg border border-line p-2"><legend className="px-1 text-[13px]">{q.q}</legend>
                 <div className="flex flex-wrap gap-1">{q.options.map((o) => {
@@ -130,10 +130,10 @@ export function Learn() {
 
       <h2 className="mb-2 mt-8 text-[17px] font-semibold">{t('تحديات: من الخريطة إلى الكود', 'Challenges: map to code')}</h2>
       <p className="mb-3 text-muted">{t('أكمل الخريطة (سطر لكل عقدة، مسافتان لكل مستوى). تُحوَّل إلى JavaScript وتُشغَّل ويُقارن الناتج بالمطلوب.', 'Complete the map (one node per line, 2 spaces per level). It is converted to JavaScript, run, and compared to the expected output.')}</p>
-      <div className="grid gap-3 lg:grid-cols-3">{CHALLENGES.filter((c) => show(c.level)).map((c) => <Challenge key={c.id} c={c} />)}</div>
+      <div className="grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">{CHALLENGES.filter((c) => show(c.level)).map((c) => <Challenge key={c.id} c={c} />)}</div>
 
       <h2 className="mb-2 mt-8 text-[17px] font-semibold">{t('اكتشف الخطأ', 'Find the bug')}</h2>
-      <div className="grid gap-3 lg:grid-cols-2">{BUGS.filter((b) => show(b.level)).map((b) => <BugHunt key={b.id} b={b} />)}</div>
+      <div className="grid gap-3 lg:grid-cols-2 [&>*]:min-w-0">{BUGS.filter((b) => show(b.level)).map((b) => <BugHunt key={b.id} b={b} />)}</div>
 
       <h2 className="mb-2 mt-8 text-[17px] font-semibold">{t('تحدي: من الكود إلى الخريطة', 'Challenge: code to map')}</h2>
       <CodeToMap />
@@ -158,7 +158,7 @@ function Challenge({ c }: { c: (typeof CHALLENGES)[number] }) {
     <div className="rounded-xl border border-line bg-panel p-3">
       <p className="mb-2 text-[13.5px]">{t(c.ar, c.en)}</p>
       <textarea className="field mono ltr" rows={8} value={text} onChange={(e) => setText(e.target.value)} aria-label="map outline" />
-      <div className="mt-2 flex gap-1.5"><button className="btn btn-primary" onClick={check}><Play size={13} />{t('تحقق', 'Check')}</button><button className="btn" onClick={() => { setText(c.starter); setRes(null); }}><RotateCcw size={13} /></button></div>
+      <div className="mt-2 flex gap-1.5"><button className="btn btn-primary" onClick={check}><Play size={13} />{t('تحقق', 'Check')}</button><button className="btn" onClick={() => { setText(c.starter); setRes(null); }} title={t('إعادة البدء', 'Start over')} aria-label={t('إعادة البدء', 'Start over')}><RotateCcw size={13} /></button></div>
       {res && <div className="mt-2 text-[12.5px]">
         <p className={res.ok ? 'text-ok' : 'text-danger'}>{res.ok ? t('أحسنت! الناتج صحيح.', 'Correct output!') : t('الناتج غير مطابق.', 'Output does not match.')}</p>
         {!res.ok && <div className="mono mt-1 grid grid-cols-2 gap-2 ltr"><pre className="rounded border border-line p-1">{t('ناتجك', 'yours')}:{'\n'}{res.out}</pre><pre className="rounded border border-line p-1">{t('المطلوب', 'expected')}:{'\n'}{c.expected}</pre></div>}
@@ -202,7 +202,7 @@ function CodeToMap() {
     return { fn, branches: String(br), loopVar: lv };
   }, [an]);
   return (
-    <div className="grid gap-3 rounded-xl border border-line bg-panel p-3 lg:grid-cols-2">
+    <div className="grid gap-3 rounded-xl border border-line bg-panel p-3 lg:grid-cols-2 [&>*]:min-w-0">
       <pre className="mono overflow-auto rounded-lg border border-line bg-ink p-2 text-[12.5px] ltr">{code}</pre>
       <div className="space-y-2">
         <p className="text-[13px]">{t('املأ عقد الخريطة كما تتوقعها، ثم قارن بخريطة المحلل:', 'Fill in the map nodes you expect, then compare with the analyzer’s map:')}</p>
