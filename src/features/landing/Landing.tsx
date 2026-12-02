@@ -110,6 +110,7 @@ export function Landing() {
         </div>
       </header>
 
+      <main>
       {/* ------------------------------------------------ hero */}
       <section className="mx-auto max-w-6xl px-5 pb-8 pt-14 text-center">
         <span className="chip mx-auto border-brand/30 bg-brand-soft text-brand">{t('خرائط ذهنية للكود · 8 لغات', 'Mind maps for code · 8 languages')}</span>
@@ -156,7 +157,8 @@ export function Landing() {
       </section>
 
       {/* ------------------------------------------------ features */}
-      <section className="border-y border-line bg-surface">
+      <section className="border-y border-line bg-surface" aria-labelledby="features-title">
+        <h2 id="features-title" className="sr-only">{t('المزايا', 'Features')}</h2>
         <div className="mx-auto grid max-w-6xl gap-6 px-5 py-14 sm:grid-cols-2 lg:grid-cols-3">
           {([
             [Network, '#4F7DF3', t('من الكود إلى الخريطة', 'Code → map'), t('محلل نحوي حقيقي يبني خريطة بخمسة مستويات تفصيل، ويربط كل فكرة بسطرها في الكود.', 'A real parser builds a map with five levels of detail, linking each topic to its line of code.')],
@@ -183,14 +185,15 @@ export function Landing() {
               <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-full" style={{ background: LANG_COLORS[l.id] }} /><span className="font-semibold">{l.name}</span></div>
               <ul className="mt-2.5 space-y-1 text-[12.5px] text-muted">
                 <li>✓ {t('خريطة من الكود + مزامنة', 'Map from code + sync')}</li>
-                <li className={l.codegen ? '' : 'opacity-50'}>{l.codegen ? '✓' : '–'} {t('توليد من الخريطة', 'Generate from map')}</li>
-                <li className={l.run || l.id === 'html' ? '' : 'opacity-50'}>{l.run || l.id === 'html' ? '✓' : '–'} {l.id === 'html' ? t('معاينة في المتصفح', 'Preview in browser') : t('تشغيل في المتصفح', 'Run in browser')}</li>
+                <li>✓ {t('توليد من الخريطة', 'Generate from map')}</li>
+                <li>✓ {l.id === 'html' ? t('معاينة في المتصفح', 'Preview in browser') : l.id === 'css' ? t('يُطبّق في المعاينة', 'Applied in the preview') : l.id === 'python' || l.id === 'javascript' ? t('تشغيل في المتصفح', 'Run in browser') : t('تشغيل في المتصفح (مترجَم إلى JavaScript)', 'Run in browser (via JavaScript)')}</li>
               </ul>
             </div>
           ))}
         </div>
       </section>
 
+      </main>
       <footer className="border-t border-line px-5 py-7 text-center text-[12.5px] text-muted">
         CodeMind · <a className="tap-target hover:text-text" href="#/help">{t('مركز المساعدة', 'Help center')}</a> · <a className="tap-target hover:text-text" href="#/guide">{t('دليل الاستخدام', 'User guide')}</a>
       </footer>

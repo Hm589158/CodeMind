@@ -12,7 +12,7 @@ import type { GenIssue, GenResult } from './codegen';
  */
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
-const BRANCH = ['#4F7DF3', '#F0803C', '#22A06B', '#E5484D', '#8E5BE8', '#E2A400', '#0EA5B7', '#D9489E'];
+const BRANCH = ['#3F6FE6', '#F0803C', '#22A06B', '#D23A40', '#7C4BDF', '#E2A400', '#0EA5B7', '#C93A8E'];
 const PROGRAM_KINDS: Kind[] = ['function', 'method', 'constructor', 'class', 'struct', 'interface', 'enum', 'variable', 'constant', 'assign', 'if', 'for', 'while', 'switch', 'try', 'io', 'call', 'return', 'throw'];
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

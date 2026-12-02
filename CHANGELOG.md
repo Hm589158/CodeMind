@@ -1,0 +1,26 @@
+# Changelog
+
+## 2.4 — Polish
+- **Faster start:** the first download is 113 KB (gzipped) instead of 424 KB; on a slow phone the first paint comes after 1.3 s instead of 2.9 s. The code editor, its languages and the ZIP library load only when needed.
+- **Accessible:** zero issues in an automated accessibility audit (axe-core) of all 28 screens in light and dark themes — readable contrast everywhere (status colours, muted text, map topics, the code editor), named dialogs, page landmarks and headings, keyboard access to code views. Map topics choose black or white text for the best contrast on their colour.
+- **Robust:** an error screen with Reload / My projects instead of a blank page; an open tab reloads itself once if a new version of the site was published meanwhile.
+- **Maintainable:** no unused code (the compiler now rejects it), the topic editor and mini map in their own files, an accessibility test (`npm run test:a11y`), and a GitHub workflow running the type check, the tests and the build on every push.
+- See [docs/POLISH_PLAN.md](docs/POLISH_PLAN.md) and [docs/POLISH_REPORT.md](docs/POLISH_REPORT.md).
+
+## 2.3 — Editing from the topic
+- **Topic cards:** a function's card changes its name, parameters (add, remove, reorder, types, defaults), return type and every call of it, in all six programming languages; conditions, loops, values, arguments and statements have cards too.
+- **HTML + CSS + JavaScript together:** the element card has Attributes, Style and Behaviour tabs — CSS rules that apply to the element (editable, colour picker, new rules and classes), the JavaScript that uses it and new event handlers; stylesheets and scripts are created and linked automatically.
+- Phone pass on a 320 px iPhone SE: toolbars, menus and cards fit; finger-sized targets.
+
+## 2.2 — Practical editing and running
+- Adding code anywhere: under a topic that cannot hold code, the code goes right after it; Tab, Enter or just typing; a hint shows what the text becomes.
+- Mindomo-style double-click below a topic (subtopic) or beside it (sibling).
+- Run everywhere: idea maps, and Java, Kotlin, C# and C++ translated to JavaScript; programs that read input ask for it.
+- HTML attributes shown on topics and edited in a card; warnings and errors shown as messages on screen.
+
+## 2.1 — Translation and testing rounds
+- Language idioms translated between languages (string interpolation, list methods, lambdas, getters, interfaces, integer division…); lines that still need review are listed.
+- Exploratory testing as different kinds of users, with each problem fixed and covered by a test.
+
+## 2.0 — Restructure and redesign
+- Eight languages with real support (HTML, CSS, JavaScript, Java, Kotlin, Python, C#, C++), a Mindomo-style mind-map engine, a slim workspace, phone and touch support, HTML/CSS generation and live preview, English interface, GitHub Pages deployment.

@@ -64,7 +64,7 @@ export function TopicMenu({ n, x, y, sheet, design, isRoot, onClose, onAddChild,
       <div className="mm-ui absolute inset-0 z-40 flex flex-col justify-end bg-black/25" onClick={dismiss} onContextMenu={(e) => e.preventDefault()}>
         <div className="sheet slide-up max-h-[80%] overflow-auto" role="menu" aria-label={n.label} onClick={(e) => e.stopPropagation()}>
           <div className="mx-auto mb-1 mt-1 h-1.5 w-10 rounded-full bg-line" aria-hidden />
-          <div className="truncate px-3 pb-1 pt-1.5 text-[14px] font-semibold" style={{ color: n.color }} dir="auto">{n.label}</div>
+          <div className="truncate px-3 pb-1 pt-1.5 text-[14px] font-semibold" style={{ borderInlineStart: `3px solid ${n.color}` }} dir="auto">{n.label}</div>
           {body}
         </div>
       </div>

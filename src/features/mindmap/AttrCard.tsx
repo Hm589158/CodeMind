@@ -37,7 +37,8 @@ export function AttrCard({ refId }: { refId: string }) {
   const tag = node.props.tag || node.name || 'element';
   return (
     <div className="pill mt-2 w-[min(460px,calc(100vw-24px))] p-0 text-[12.5px] max-md:mb-2 max-md:mt-0" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <button className="flex w-full items-center gap-2 px-3 py-2 text-start" onClick={toggle} aria-expanded={open} aria-label={t('بطاقة العنصر', 'Element card')}>
+      <button className="flex w-full items-center gap-2 px-3 py-2 text-start" onClick={toggle} aria-expanded={open}>
+        <span className="sr-only">{t('بطاقة العنصر', 'Element card')}: </span>
         <span className="font-mono font-semibold text-brand">&lt;{tag}&gt;</span>
         <span className="truncate text-muted">{selectorsFor(elementRef(tag, node.props.attrs)).slice(0, -1).join(' ')}</span>
         <ChevronDown size={14} className={`ms-auto shrink-0 transition ${open ? 'rotate-180' : ''}`} />

@@ -12,7 +12,7 @@ import { addChild, addSibling, deleteNodes, moveNode, copyNodes, pasteNodes, dup
 import { askText, askConfirm } from '../../shared/ui/dialogs';
 import { exportTarget } from '../canvas/registry';
 import { buildTree, layoutTree, branchPath, relationPath, subtreeBounds, type MapLayout, type MapNode, type Pt } from './layout';
-import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono } from './theme';
+import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono, textOn } from './theme';
 import { NodeToolbar } from './NodeToolbar';
 import { EditBox } from './EditBox';
 import { MiniMap } from './MiniMap';
@@ -679,7 +679,7 @@ export function MindMap({ onInspect }: MindMapProps) {
             </div>
           </BarPop>
           {!design && (
-            <BarPop open={barPop === 'level'} onToggle={() => setBarPop(barPop === 'level' ? null : 'level')} label={t('مستوى التفصيل', 'Detail level')} icon={<span className="flex items-center gap-1 text-[12.5px] font-semibold"><Layers size={15} />{s.level}</span>}>
+            <BarPop open={barPop === 'level'} onToggle={() => setBarPop(barPop === 'level' ? null : 'level')} label={`${t('مستوى التفصيل', 'Detail level')} ${s.level}`} icon={<span className="flex items-center gap-1 text-[12.5px] font-semibold"><Layers size={15} />{s.level}</span>}>
               <div role="radiogroup" aria-label={t('مستوى التفصيل', 'Detail level')}>
                 {LEVELS.map(([ar, en], i) => (
                   <button key={i} role="radio" aria-checked={s.level === i + 1} className="menu-item" onClick={() => { useApp.setState({ level: i + 1 }); setBarPop(null); }}>
@@ -763,7 +763,7 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
   const shape = n.ui?.shape;
   const radius = shape === 'rect' ? 4 : shape === 'pill' || shape === 'circle' ? 999 : root ? 18 : main ? 12 : 9;
   const bg = root ? 'var(--root-bg)' : main ? n.color : n.boxed ? `color-mix(in srgb, ${n.color} 13%, var(--surface))` : 'transparent';
-  const fg = root || main ? '#fff' : 'var(--text)';
+  const fg = root ? '#fff' : main ? textOn(n.color) : 'var(--text)';
   const hasKids = n.children.length > 0 || n.hidden > 0;
   const outer = layout === 'down' ? 'bottom' : n.side === 1 ? 'right' : 'left';
   const cls = ['mm-topic', root ? 'mm-root' : '', selected ? 'is-sel' : '', multi ? 'is-multi' : '', match ? 'is-match' : '', fresh ? 'node-fresh' : '', trace ? 'node-trace' : '', appear ? 'mm-appear' : '', drop ? 'is-drop' : '', lifted ? 'is-lifted' : ''].join(' ');
@@ -781,15 +781,15 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
       title={n.ui?.note || undefined}
     >
       <div className="flex h-full items-start gap-1.5" style={{ visibility: editing ? 'hidden' : undefined }}>
-        {n.icon && Icon && <Icon size={16} className="mt-[2px] shrink-0" style={{ color: root || main ? 'rgba(255,255,255,.9)' : n.color }} aria-hidden />}
+        {n.icon && Icon && <Icon size={16} className="mt-[2px] shrink-0" style={{ color: root || main ? fg : n.color, opacity: root || main ? 0.9 : 1 }} aria-hidden />}
         <span className="min-w-0 flex-1 whitespace-pre-wrap" dir="auto" style={{ overflowWrap: 'anywhere' }}>{n.label}</span>
         {n.ui?.icon && <span className="shrink-0 text-[15px] leading-5">{n.ui.icon}</span>}
-        {n.ui?.note && <span className="mt-[7px] h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: root || main ? '#fff' : n.color }} aria-label="note" />}
+        {n.ui?.note && <span className="mt-[7px] h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: root || main ? fg : n.color }} role="img" aria-label="note" />}
       </div>
       {hasKids && !root && (
         <button
           className={`mm-fold mm-ui ${n.collapsed ? 'is-folded' : ''}`} data-side={outer}
-          style={{ background: n.collapsed ? n.color : 'var(--surface)', borderColor: n.color, color: n.collapsed ? '#fff' : n.color }}
+          style={{ background: n.collapsed ? n.color : 'var(--surface)', borderColor: n.color, color: n.collapsed ? textOn(n.color) : n.color }}
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onFold(n.ref); }}
           aria-label={n.collapsed ? 'expand' : 'collapse'}
         >{n.collapsed ? (n.hidden > 99 ? '99+' : n.hidden || '+') : '−'}</button>

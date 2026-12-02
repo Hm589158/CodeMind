@@ -87,7 +87,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
     >
       <div className="pill mm-scroll flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
-        <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ color: n.color }} dir="auto">{n.label}</span>
+        <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ borderInlineStart: `3px solid ${n.color}` }} dir="auto">{n.label}</span>
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
         {design ? <Btn icon={Plus} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
         {design && !isRoot && <Btn icon={CornerDownRight} label={`${t('فكرة شقيقة', 'Sibling topic')} (Enter)`} on={onAddSibling} />}
@@ -113,7 +113,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
         // phones: a panel under the header, outside the map (never under the on-screen keyboard or off-screen)
         <div className="pill slide-in fixed inset-x-3 top-[calc(66px+env(safe-area-inset-top))] z-[60] p-2" onPointerDown={(e) => e.stopPropagation()}>
           <div className="mb-1 flex items-center justify-between px-1 text-[12.5px] font-semibold">
-            <span>{mode === 'sibling' ? t('إضافة بعد', 'Add after') : t('إضافة إلى', 'Add to')} <span style={{ color: n.color }}>{n.label}</span></span>
+            <span>{mode === 'sibling' ? t('إضافة بعد', 'Add after') : t('إضافة إلى', 'Add to')} <span className="rounded px-1" style={{ boxShadow: `inset 0 -2px 0 ${n.color}` }}>{n.label}</span></span>
             <button className="icon-btn h-8 w-8" onClick={() => setPop(null)} aria-label={t('إغلاق', 'Close')}><X size={15} /></button>
           </div>
           {insertPanel}

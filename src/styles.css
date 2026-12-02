@@ -41,14 +41,14 @@
   --hover: #ECEEF5;
   --line: #E1E4EE;
   --text: #1B1F2E;
-  --muted: #687086;
+  --muted: #5E6579;
   --brand: #5B5BD6;
   --brand-soft: #EBEBFC;
   --brand-fill: #5B5BD6;
   --root-bg: linear-gradient(135deg, #5B5BD6 0%, #7A4FD9 100%);
-  --danger: #D93A4A;
-  --ok: #1F9D61;
-  --warn: #C98208;
+  --danger: #C92E3F;
+  --ok: #157A4B;
+  --warn: #935D00;
   --dot: #D8DCE7;
   --shadow-sm: 0 1px 2px rgb(20 24 40 / .06);
   --shadow-md: 0 6px 24px -6px rgb(20 24 40 / .16), 0 2px 6px rgb(20 24 40 / .06);
@@ -165,6 +165,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .cm-editor { height: 100%; font-size: var(--editor-font, 13.5px); }
 .cm-editor .cm-scroller { font-family: var(--font-mono); }
 .cm-node-hl { background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.dark .cm-node-hl { background: color-mix(in srgb, var(--brand) 11%, transparent); }
 .cm-node-hl-line { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .cm-trace-line { background: color-mix(in srgb, var(--ok) 25%, transparent) !important; }
 

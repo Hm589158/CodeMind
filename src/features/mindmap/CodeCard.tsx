@@ -127,7 +127,8 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
   const inp = 'field h-8 min-w-0 font-mono text-[12px] max-md:h-10 max-md:text-[16px]';
   return (
     <div className="pill mt-2 w-[min(460px,calc(100vw-24px))] p-0 text-[12.5px] max-md:mb-2 max-md:mt-0" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <button className="flex w-full items-center gap-2 px-3 py-2 text-start" onClick={toggle} aria-expanded={open} aria-label={t('بطاقة العنصر', 'Topic card')}>
+      <button className="flex w-full items-center gap-2 px-3 py-2 text-start" onClick={toggle} aria-expanded={open}>
+        <span className="sr-only">{t('بطاقة العنصر', 'Topic card')}: </span>
         <KindIcon kind={node.kind} size={15} dir={node.props.direction} />
         <span className="font-semibold">{t(...(KIND_NAME[node.kind as keyof typeof KIND_NAME] || [node.kind, node.kind]))}</span>
         {isFn && <span className="truncate font-mono text-muted">{node.name}({(node.props.params || []).map((p) => p.name).join(', ')})</span>}

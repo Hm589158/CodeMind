@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { EditorState, StateEffect, StateField, RangeSetBuilder, Compartment, type Extension } from '@codemirror/state';
+import { EditorState, StateEffect, StateField, RangeSetBuilder, Compartment, Prec, type Extension } from '@codemirror/state';
 import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
@@ -7,10 +7,30 @@ import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, c
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting, defaultHighlightStyle, StreamLanguage, indentUnit } from '@codemirror/language';
 import { lintGutter, setDiagnostics, type Diagnostic as CMDiag } from '@codemirror/lint';
 import { oneDark } from '@codemirror/theme-one-dark';
+import { HighlightStyle } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import type { Diagnostic } from '../../core/types';
 import { LANG_BY_ID } from '../../core/languages';
 
 /** Syntax highlighting for the 8 supported languages, each downloaded only when a file of that language is shown. */
+/** One Dark with colours brightened just enough for readable contrast (WCAG AA) on its background. */
+const darkTheme: Extension = [
+  oneDark,
+  Prec.highest(EditorView.theme({ '.cm-gutters, .cm-gutterElement': { color: '#A2AABA' }, '.cm-activeLineGutter': { color: '#D7DCE6' } }, { dark: true })),
+  Prec.high(syntaxHighlighting(HighlightStyle.define([
+    { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: '#F0919A' },
+    { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#B0B7C6', fontStyle: 'italic' },
+    { tag: [tags.meta, tags.processingInstruction], color: '#A2AABA' },
+    { tag: [tags.keyword, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.operatorKeyword], color: '#D49BEA' },
+  ]))),
+];
+/** Light highlighting with darker comments and strings than the default, for contrast. */
+const lightTheme: Extension = Prec.high(syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#4A5063', fontStyle: 'italic' },
+  { tag: tags.string, color: '#A11D2B' },
+  { tag: [tags.meta, tags.processingInstruction], color: '#5E6579' },
+])));
+
 const LANG_CACHE = new Map<string, Promise<Extension>>();
 function loadLang(id: string): Promise<Extension> {
   if (!LANG_CACHE.has(id)) {
@@ -96,9 +116,9 @@ export function CodeEditor({ value, lang, dark, onChange, onCursor, highlight, t
           highlightActiveLine(), highlightSelectionMatches(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           indentUnit.of(spec?.indent || '    '),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
-          langC.current.of([]), themeC.current.of(dark ? oneDark : []), roC.current.of(EditorState.readOnly.of(!!readOnly)),
+          langC.current.of([]), themeC.current.of(dark ? darkTheme : lightTheme), roC.current.of(EditorState.readOnly.of(!!readOnly)),
           hlField,
-          EditorView.contentAttributes.of({ dir: 'ltr', 'aria-label': 'code editor' }),
+          EditorView.contentAttributes.of({ dir: 'ltr', 'aria-label': 'code editor', tabindex: '0' }),
           EditorView.theme({ '&': { direction: 'ltr', textAlign: 'left', background: 'var(--panel)' }, '.cm-gutters': { background: 'var(--panel)', borderColor: 'var(--line)' } }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !external.current) cbs.current.onChange?.(u.state.doc.toString());
@@ -117,7 +137,7 @@ export function CodeEditor({ value, lang, dark, onChange, onCursor, highlight, t
     loadLang(lang).then((ext) => { if (live) view.current?.dispatch({ effects: langC.current.reconfigure(ext) }); });
     return () => { live = false; };
   }, [lang]);
-  useEffect(() => { view.current?.dispatch({ effects: themeC.current.reconfigure(dark ? oneDark : []) }); }, [dark]);
+  useEffect(() => { view.current?.dispatch({ effects: themeC.current.reconfigure(dark ? darkTheme : lightTheme) }); }, [dark]);
   useEffect(() => { view.current?.dispatch({ effects: roC.current.reconfigure(EditorState.readOnly.of(!!readOnly)) }); }, [readOnly]);
   useEffect(() => {
     const v = view.current; if (!v) return;

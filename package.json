@@ -1,7 +1,7 @@
 {
   "name": "codemind",
   "version": "2.0.0",
-  "description": "CodeMind — mind maps for code: code ⇄ map in 8 languages",
+  "description": "CodeMind \u2014 mind maps for code: code \u21c4 map in 8 languages",
   "scripts": {
     "grammars": "node scripts/copy-grammars.mjs",
     "dev": "npm run grammars && vite",
@@ -9,8 +9,9 @@
     "preview": "vite preview --port 4173",
     "test": "vitest run",
     "test:server": "cd server && npm test",
-    "test:e2e": "node e2e/acceptance.mjs http://localhost:4173/ && node e2e/touch.mjs http://localhost:4173/",
-    "typecheck": "tsc --noEmit -p ."
+    "test:e2e": "node e2e/acceptance.mjs http://localhost:4173/ && node e2e/touch.mjs http://localhost:4173/ && node e2e/a11y.mjs http://localhost:4173/",
+    "typecheck": "tsc --noEmit -p .",
+    "test:a11y": "node e2e/a11y.mjs http://localhost:4173/"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

@@ -52,12 +52,12 @@ export function Shell({ children, title, actions }: { children: ReactNode; title
           </nav>
         )}
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <main className="min-h-0 flex-1 overflow-auto">
         <div className="safe-bottom mx-auto max-w-6xl px-4 py-6 sm:px-5 sm:py-7">
           <div className="mb-6 flex flex-wrap items-center gap-2"><h1 className="text-[22px] font-bold tracking-tight sm:text-[24px]">{title}</h1><div className="ms-auto flex flex-wrap gap-2">{actions}</div></div>
           {children}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

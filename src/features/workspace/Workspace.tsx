@@ -142,6 +142,7 @@ export function Workspace({ id }: { id: string }) {
       <header className="no-print safe-top relative z-30 box-content flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 sm:px-3">
         <a href="#/dashboard" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl hover:bg-hover" aria-label={t('مشاريعي', 'My projects')} title={t('مشاريعي', 'My projects')}><img src="./icon.svg" alt="" width={26} height={26} /></a>
         <div className="flex min-w-0 flex-1 flex-col sm:flex-none">
+          <h1 className="sr-only">{p.name}</h1>
           <input className="h-6 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-1.5 text-[14.5px] font-semibold outline-none hover:border-line focus:border-brand sm:w-56" value={p.name} onChange={(e) => s.patchProject({ name: e.target.value })} aria-label={t('اسم المشروع', 'Project name')} />
           <span className="flex items-center gap-1.5 truncate whitespace-nowrap px-1.5 text-[11.5px] text-muted">
             {code ? <><FileCode2 size={12} />{t('خريطة من الكود', 'Map from code')}</> : <><MapIcon size={12} />{t('خريطة أفكار', 'Idea map')}</>}

@@ -4,7 +4,16 @@
  */
 
 /** One colour per main branch (cycled). Chosen to read well with white text and as a line colour. */
-export const BRANCH_COLORS = ['#4F7DF3', '#F0803C', '#22A06B', '#E5484D', '#8E5BE8', '#E2A400', '#0EA5B7', '#D9489E'];
+export const BRANCH_COLORS = ['#3F6FE6', '#F0803C', '#22A06B', '#D23A40', '#7C4BDF', '#E2A400', '#0EA5B7', '#C93A8E'];
+
+/** Text colour for a filled topic: white or near-black, whichever reads better on it (WCAG contrast). */
+export function textOn(color: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return '#fff';
+  const ch = (i: number) => { const c = parseInt(m[1].slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4);
+  return 1.05 / (L + 0.05) >= 4.5 ? '#fff' : '#14171F';
+}
 
 export interface DepthStyle {
   font: number;        // px

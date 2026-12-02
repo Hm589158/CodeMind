@@ -4,7 +4,7 @@ import { findNode } from '../../core/types';
 import { mindmap } from '../../core/diagrams';
 import { KIND_ICON } from '../../shared/kinds';
 import { buildTree, layoutTree, branchPath, type MapLayout } from './layout';
-import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono } from './theme';
+import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono, textOn } from './theme';
 
 /**
  * Read-only, auto-fitted mind map using the same layout and visual language as the editor.
@@ -49,12 +49,12 @@ export function MapPreview({ root, level = 3, height = 360, layout = 'balanced',
                 style={{
                   left: n.x - n.w / 2, top: n.y - n.h / 2, width: n.w, height: n.h, padding: `${st.padY}px ${st.padX}px`,
                   borderRadius: rootN ? 18 : main ? 12 : 9, background: rootN ? 'var(--root-bg)' : main ? n.color : 'transparent',
-                  color: rootN || main ? '#fff' : 'var(--text)', borderBottom: n.boxed ? undefined : `${n.depth === 2 ? 2.6 : 2}px solid ${n.color}`,
+                  color: rootN ? '#fff' : main ? textOn(n.color) : 'var(--text)', borderBottom: n.boxed ? undefined : `${n.depth === 2 ? 2.6 : 2}px solid ${n.color}`,
                   fontSize: fontSize(st, n.mono, n.depth), fontWeight: st.weight, lineHeight: `${st.lineHeight}px`, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT,
                   boxShadow: rootN ? '0 10px 30px -10px color-mix(in srgb, var(--brand) 70%, transparent)' : undefined,
                 }}>
                 <div className="flex items-start gap-1.5">
-                  {n.icon && Icon && <Icon size={16} className="mt-[2px] shrink-0" style={{ color: rootN || main ? 'rgba(255,255,255,.9)' : n.color }} />}
+                  {n.icon && Icon && <Icon size={16} className="mt-[2px] shrink-0" style={{ color: rootN ? '#fff' : main ? textOn(n.color) : n.color, opacity: rootN || main ? 0.9 : 1 }} />}
                   <span className="min-w-0 flex-1 whitespace-pre-wrap" dir="auto" style={{ overflowWrap: 'anywhere' }}>{n.label}</span>
                 </div>
               </div>
