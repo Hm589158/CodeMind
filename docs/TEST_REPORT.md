@@ -16,9 +16,12 @@ Environment: Linux, Node 22, Python 3, javac, g++, Chromium (Playwright). `kotli
 | `templates.test.ts` | Program templates generate working code |
 | `perf.test.ts` | A ~12,000-line file, incremental re-analysis, editing and regenerating 1,000 functions |
 
-## Browser acceptance test — `npm run test:e2e`
-**21 / 21 passing** (`e2e/acceptance.mjs`):
+## Browser acceptance tests — `npm run test:e2e`
+**Desktop: 21 / 21 passing** (`e2e/acceptance.mjs`):
 landing page with a live map · demo translated to Kotlin · code → map · topic ↔ line linking · live sync · running JavaScript · flowchart view · opening an idea template · Tab/Enter/typing · text becoming a code element · undo · drag and drop · org-chart layout · outline view · presentation mode · Kotlin generation · PNG export (valid PNG file) · English as the default language · dark mode and optional Arabic RTL · dashboard · no page errors.
+
+**Phone and touch: 18 / 18 passing** (`e2e/touch.mjs`, iPhone 13 emulation with real touch events):
+tip for touch users · bottom navigation · tap selects · compact toolbar · double-tap edits · 16px editor (no iOS zoom) · swipe on a topic pans · long-press opens the actions sheet · adding a subtopic from the sheet · typing a topic · long-press + drag moves a topic · pinch zoom · double-tap zoom · outline as a bottom sheet · backdrop closes it · map bar fits the screen · page header fits the screen · no page errors.
 
 ## Not run here
 - `npm run test:server` and `e2e/fullstack.py` need PostgreSQL and Playwright for Python, which are not available in this environment. The selectors in `fullstack.py` were updated for the new English interface.

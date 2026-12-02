@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes } from 'lucide-react';
+import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes } from 'lucide-react';
 import { useApp } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { addChild, deleteNodes } from '../../state/actions';
@@ -15,10 +15,12 @@ interface Props {
   n: MapNode; design: boolean; isRoot: boolean;
   onAddChild: () => void; onAddSibling: () => void; onEdit: () => void; onConnect: () => void;
   onInspect?: (tab?: 'format' | 'details' | 'explain' | 'ai') => void;
+  /** Phones: show only the essential actions; the rest live in the actions menu. */
+  compact?: boolean; onMore?: () => void;
 }
 
 /** Floating contextual toolbar shown above the selected topic. */
-export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect }: Props) {
+export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore }: Props) {
   const t = useT();
   const [pop, setPop] = useState<'color' | 'emoji' | 'note' | 'insert' | null>(null);
   const [note, setNote] = useState(n.ui?.note || '');
@@ -37,17 +39,20 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
         {design ? <Btn icon={Plus} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <Btn icon={Plus} label={t('إضافة عنصر', 'Add element')} on={() => setPop(pop === 'insert' ? null : 'insert')} active={pop === 'insert'} />}
         {design && !isRoot && <Btn icon={CornerDownRight} label={`${t('فكرة شقيقة', 'Sibling topic')} (Enter)`} on={onAddSibling} />}
-        {design && <Btn icon={Shapes} label={t('إدراج عنصر برمجي', 'Insert code element')} on={() => setPop(pop === 'insert' ? null : 'insert')} active={pop === 'insert'} />}
+        {design && !compact && <Btn icon={Shapes} label={t('إدراج عنصر برمجي', 'Insert code element')} on={() => setPop(pop === 'insert' ? null : 'insert')} active={pop === 'insert'} />}
         <Btn icon={Pencil} label={`${t('تحرير النص', 'Edit text')} (F2)`} on={onEdit} />
         <span className="mx-0.5 h-5 w-px bg-line" />
         <Btn icon={Palette} label={t('اللون', 'Colour')} on={() => setPop(pop === 'color' ? null : 'color')} active={pop === 'color'} />
         <Btn icon={Smile} label={t('أيقونة', 'Icon')} on={() => setPop(pop === 'emoji' ? null : 'emoji')} active={pop === 'emoji'} />
         <Btn icon={StickyNote} label={t('ملاحظة', 'Note')} on={() => setPop(pop === 'note' ? null : 'note')} active={pop === 'note' || !!n.ui?.note} />
-        <Btn icon={Spline} label={t('ربط بفكرة أخرى', 'Connect to another topic')} on={onConnect} />
-        <span className="mx-0.5 h-5 w-px bg-line" />
-        <Btn icon={Sparkles} label={t('اشرح', 'Explain')} on={() => onInspect?.('explain')} />
-        <Btn icon={SlidersHorizontal} label={t('التفاصيل', 'Details')} on={() => onInspect?.('details')} />
+        {!compact && <>
+          <Btn icon={Spline} label={t('ربط بفكرة أخرى', 'Connect to another topic')} on={onConnect} />
+          <span className="mx-0.5 h-5 w-px bg-line" />
+          <Btn icon={Sparkles} label={t('اشرح', 'Explain')} on={() => onInspect?.('explain')} />
+          <Btn icon={SlidersHorizontal} label={t('التفاصيل', 'Details')} on={() => onInspect?.('details')} />
+        </>}
         {!isRoot && <Btn icon={Trash2} label={`${t('حذف', 'Delete')} (Del)`} on={() => deleteNodes([n.ref])} danger />}
+        {compact && onMore && <Btn icon={MoreHorizontal} label={t('المزيد', 'More')} on={onMore} />}
       </div>
 
       {pop && (

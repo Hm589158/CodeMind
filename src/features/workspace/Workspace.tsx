@@ -24,15 +24,11 @@ import { LANGUAGES, LANG_BY_ID } from '../../core/languages';
 import { DIAGRAMS, type DiagramId } from '../../core/diagrams';
 import { nodeAtOffset, loadProjectById, codeToDesignMap } from '../../state/actions';
 import { RUNNABLE } from '../../runtime/runner';
+import { useNarrow, usePhone } from '../../shared/useDevice';
 
 type Inspect = 'details' | 'explain' | 'ai' | 'checks';
 type LeftTab = 'outline' | 'files' | 'history';
 
-function useNarrow() {
-  const [n, setN] = useState(typeof window !== 'undefined' && window.innerWidth < 900);
-  useEffect(() => { const f = () => setN(window.innerWidth < 900); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
-  return n;
-}
 
 function useClickAway(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -50,6 +46,7 @@ export function Workspace({ id }: { id: string }) {
   const s = useApp();
   const p = s.project;
   const narrow = useNarrow();
+  const phone = usePhone();
   const [left, setLeft] = useState<LeftTab | null>(null);
   const [inspect, setInspect] = useState<Inspect | null>(null);
   const [consoleTab, setConsoleTab] = useState<BottomTab>('output');
@@ -133,11 +130,11 @@ export function Workspace({ id }: { id: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       {/* ------------------------------------------------ top bar */}
-      <header className="no-print relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 sm:px-3">
+      <header className="no-print safe-top relative z-30 box-content flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 sm:px-3">
         <a href="#/dashboard" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl hover:bg-hover" aria-label={t('مشاريعي', 'My projects')} title={t('مشاريعي', 'My projects')}><img src="./icon.svg" alt="" width={26} height={26} /></a>
-        <div className="flex min-w-0 flex-col">
-          <input className="h-6 w-36 truncate rounded-md border border-transparent bg-transparent px-1.5 text-[14.5px] font-semibold outline-none hover:border-line focus:border-brand sm:w-56" value={p.name} onChange={(e) => s.patchProject({ name: e.target.value })} aria-label={t('اسم المشروع', 'Project name')} />
-          <span className="flex items-center gap-1.5 px-1.5 text-[11.5px] text-muted">
+        <div className="flex min-w-0 flex-1 flex-col sm:flex-none">
+          <input className="h-6 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-1.5 text-[14.5px] font-semibold outline-none hover:border-line focus:border-brand sm:w-56" value={p.name} onChange={(e) => s.patchProject({ name: e.target.value })} aria-label={t('اسم المشروع', 'Project name')} />
+          <span className="flex items-center gap-1.5 truncate whitespace-nowrap px-1.5 text-[11.5px] text-muted">
             {code ? <><FileCode2 size={12} />{t('خريطة من الكود', 'Map from code')}</> : <><MapIcon size={12} />{t('خريطة أفكار', 'Idea map')}</>}
             <span aria-live="polite">{s.dirty ? '· ' + t('غير محفوظ', 'unsaved') : '· ' + t('محفوظ', 'saved')}</span>
           </span>
@@ -150,10 +147,10 @@ export function Workspace({ id }: { id: string }) {
         )}
 
         {code && (
-          <div className="seg mx-auto" role="tablist" aria-label={t('العرض', 'View')}>
-            <button aria-selected={viewMode === 'map'} role="tab" onClick={() => setViewMode('map')}><MapIcon size={14} /><span className="hidden sm:inline">{t('الخريطة', 'Map')}</span></button>
-            {!narrow && <button aria-selected={viewMode === 'split'} role="tab" onClick={() => setViewMode('split')}><Columns2 size={14} /><span className="hidden sm:inline">{t('مقسوم', 'Split')}</span></button>}
-            <button aria-selected={viewMode === 'code'} role="tab" onClick={() => setViewMode('code')}><Code2 size={14} /><span className="hidden sm:inline">{t('الكود', 'Code')}</span></button>
+          <div className="seg shrink-0 sm:mx-auto" role="tablist" aria-label={t('العرض', 'View')}>
+            <button aria-selected={viewMode === 'map'} role="tab" aria-label={t('الخريطة', 'Map')} onClick={() => setViewMode('map')}><MapIcon size={14} /><span className="hidden sm:inline">{t('الخريطة', 'Map')}</span></button>
+            {!narrow && <button aria-selected={viewMode === 'split'} role="tab" aria-label={t('مقسوم', 'Split')} onClick={() => setViewMode('split')}><Columns2 size={14} /><span className="hidden sm:inline">{t('مقسوم', 'Split')}</span></button>}
+            <button aria-selected={viewMode === 'code'} role="tab" aria-label={t('الكود', 'Code')} onClick={() => setViewMode('code')}><Code2 size={14} /><span className="hidden sm:inline">{t('الكود', 'Code')}</span></button>
           </div>
         )}
         {!code && <div className="mx-auto" />}
@@ -163,9 +160,9 @@ export function Workspace({ id }: { id: string }) {
             <button className="icon-btn" onClick={() => s.undo()} disabled={!s.past.length} aria-label={t('تراجع', 'Undo')} title="Ctrl+Z"><Undo2 size={17} /></button>
             <button className="icon-btn" onClick={() => s.redo()} disabled={!s.future.length} aria-label={t('إعادة', 'Redo')} title="Ctrl+Y"><Redo2 size={17} /></button>
           </div>
-          {code && <button className="btn btn-primary" onClick={run} disabled={!runnable || s.run.running} title={runnable ? 'Ctrl+Enter' : t('التشغيل في المتصفح متاح لـ Python و JavaScript', 'In-browser run is available for Python and JavaScript')}>{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden sm:inline">{t('تشغيل', 'Run')}</span></button>}
-          <button className={`btn ${code ? '' : 'btn-primary'}`} onClick={() => setModal('gen')} disabled={!root} title="Ctrl+Shift+G"><Wand2 size={15} /><span className="hidden md:inline">{code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')}</span></button>
-          <button className="btn hidden sm:inline-flex" onClick={() => setModal('share')}><Share2 size={15} /><span className="hidden lg:inline">{t('مشاركة', 'Share')}</span></button>
+          {code && <button className="btn btn-primary" aria-label={t('تشغيل', 'Run')} onClick={run} disabled={!runnable || s.run.running} title={runnable ? 'Ctrl+Enter' : t('التشغيل في المتصفح متاح لـ Python و JavaScript', 'In-browser run is available for Python and JavaScript')}>{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden sm:inline">{t('تشغيل', 'Run')}</span></button>}
+          <button className={`btn ${code ? '' : 'btn-primary'}`} aria-label={code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')} onClick={() => setModal('gen')} disabled={!root} title="Ctrl+Shift+G"><Wand2 size={15} /><span className="hidden md:inline">{code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')}</span></button>
+          <button className="btn hidden sm:inline-flex" aria-label={t('مشاركة', 'Share')} onClick={() => setModal('share')}><Share2 size={15} /><span className="hidden lg:inline">{t('مشاركة', 'Share')}</span></button>
           <div className="relative" ref={moreRef}>
             <button className="btn btn-icon" onClick={() => setMore(!more)} aria-expanded={more} aria-label={t('المزيد', 'More')}><MoreHorizontal size={17} /></button>
             {more && (
@@ -173,6 +170,7 @@ export function Workspace({ id }: { id: string }) {
                 <button className="menu-item" onClick={() => setModal('import')}><Upload size={16} />{t('استيراد…', 'Import…')}</button>
                 <button className="menu-item" onClick={() => setModal('export')}><Download size={16} />{t('تصدير…', 'Export…')}</button>
                 <button className="menu-item sm:hidden" onClick={() => setModal('share')}><Share2 size={16} />{t('مشاركة', 'Share')}</button>
+                {phone && <button className="menu-item" onClick={() => { setInspect(null); setLeft('history'); }}><History size={16} />{t('الإصدارات', 'Versions')}</button>}
                 {code && <>
                   <div className="my-1 border-t border-line" />
                   <button className="menu-item" onClick={() => { s.setView({ liveSync: !v.liveSync }); if (!v.liveSync) s.analyzeNow(); }}><RefreshCw size={16} />{t('مزامنة حية', 'Live sync')}{v.liveSync && <Check size={15} className="ms-auto text-brand" />}</button>
@@ -182,7 +180,7 @@ export function Workspace({ id }: { id: string }) {
                 <div className="my-1 border-t border-line" />
                 <button className="menu-item" onClick={() => s.setSettings({ theme: s.settings.theme === 'dark' ? 'light' : 'dark' })}>{s.settings.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}{s.settings.theme === 'dark' ? t('الوضع النهاري', 'Light mode') : t('الوضع الليلي', 'Dark mode')}</button>
                 <button className="menu-item" onClick={() => s.setSettings({ lang: s.settings.lang === 'ar' ? 'en' : 'ar' })}><Languages size={16} />{s.settings.lang === 'ar' ? 'English' : 'العربية'}</button>
-                <button className="menu-item" onClick={() => setModal('keys')}><Keyboard size={16} />{t('اختصارات لوحة المفاتيح', 'Keyboard shortcuts')}<span className="kbd ms-auto">Ctrl /</span></button>
+                <button className="menu-item hidden [@media(pointer:fine)]:flex" onClick={() => setModal('keys')}><Keyboard size={16} />{t('اختصارات لوحة المفاتيح', 'Keyboard shortcuts')}<span className="kbd ms-auto">Ctrl /</span></button>
                 <a className="menu-item" href="#/settings"><Cog size={16} />{t('الإعدادات', 'Settings')}</a>
               </div>
             )}
@@ -192,7 +190,7 @@ export function Workspace({ id }: { id: string }) {
 
       <div className="relative flex min-h-0 flex-1">
         {/* ------------------------------------------------ left rail + panel */}
-        <nav className="no-print z-20 flex w-12 shrink-0 flex-col items-center gap-1 border-e border-line bg-surface py-2" aria-label={t('اللوحات', 'Panels')}>
+        {!phone && <nav className="no-print z-20 flex w-12 shrink-0 flex-col items-center gap-1 border-e border-line bg-surface py-2" aria-label={t('اللوحات', 'Panels')}>
           {leftTabs.map(([k, I, l]) => (
             <button key={k} title={l} aria-label={l} aria-pressed={left === k} onClick={() => setLeft(left === k ? null : k)}
               className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${left === k ? 'bg-brand-soft text-brand' : 'text-muted hover:bg-hover hover:text-text'}`}><I size={19} /></button>
@@ -205,9 +203,10 @@ export function Workspace({ id }: { id: string }) {
               </button>
             ))}
           </div>
-        </nav>
+        </nav>}
         {left && (
-          <aside className={`${narrow ? 'absolute inset-y-0 start-12 z-30 w-[min(300px,80vw)] shadow-2xl' : 'w-[280px] shrink-0'} slide-in flex min-h-0 flex-col border-e border-line bg-surface`}>
+          <aside className={`${phone ? 'sheet-panel' : narrow ? 'absolute inset-y-0 start-12 z-30 w-[min(300px,80vw)] shadow-2xl' : 'w-[280px] shrink-0'} slide-in flex min-h-0 flex-col border-e border-line bg-surface`}>
+            {phone && <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line" aria-hidden />}
             <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
               <h2 className="text-[13.5px] font-semibold">{leftTabs.find((x) => x[0] === left)?.[2]}</h2>
               <button className="icon-btn" onClick={() => setLeft(null)} aria-label={t('إغلاق', 'Close')}><X size={16} /></button>
@@ -255,7 +254,7 @@ export function Workspace({ id }: { id: string }) {
           {v.bottomOpen && code && (
             <>
               <div className="gutter-h shrink-0 bg-line" role="separator" aria-orientation="horizontal" onPointerDown={(e) => dragSplit(e, 'y')} />
-              <div style={{ height: v.bottom }} className="slide-in relative shrink-0 bg-surface">
+              <div style={{ height: phone ? 'min(50dvh, 320px)' : v.bottom }} className="slide-in relative shrink-0 bg-surface">
                 <button className="icon-btn absolute end-2 top-1.5 z-10" onClick={() => s.setView({ bottomOpen: false })} aria-label={t('إغلاق', 'Close')}><X size={15} /></button>
                 <BottomPanel tab={consoleTab} setTab={setConsoleTab} onJump={(l) => { setJumpLine(l); if (viewMode === 'map') setViewMode('split'); }} />
               </div>
@@ -263,10 +262,12 @@ export function Workspace({ id }: { id: string }) {
           )}
         </main>
 
+        {phone && (left || inspect) && <div className="absolute inset-0 z-30 bg-black/30" onClick={() => { setLeft(null); setInspect(null); }} aria-hidden />}
         {/* ------------------------------------------------ inspector */}
         {inspect && (
-          <aside className={`${narrow ? 'absolute inset-y-0 end-0 z-30 w-[min(380px,92vw)] shadow-2xl' : 'w-[360px] shrink-0'} slide-in flex min-h-0 flex-col border-s border-line bg-surface`}>
-            <div className="flex h-11 shrink-0 items-center border-b border-line ps-1 pe-2" role="tablist">
+          <aside className={`${phone ? 'sheet-panel' : narrow ? 'absolute inset-y-0 end-0 z-30 w-[min(380px,92vw)] shadow-2xl' : 'w-[360px] shrink-0'} slide-in flex min-h-0 flex-col border-s border-line bg-surface`}>
+            {phone && <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line" aria-hidden />}
+            <div className="flex h-11 shrink-0 items-center overflow-x-auto border-b border-line ps-1 pe-2" role="tablist">
               {inspectTabs.map(([k, , l]) => <button key={k} role="tab" aria-selected={inspect === k} className="tab" onClick={() => setInspect(k)}>{l}</button>)}
               <button className="icon-btn ms-auto" onClick={() => setInspect(null)} aria-label={t('إغلاق', 'Close')}><X size={16} /></button>
             </div>
@@ -279,6 +280,19 @@ export function Workspace({ id }: { id: string }) {
           </aside>
         )}
       </div>
+
+      {phone && (
+        <nav className="no-print safe-bottom z-20 flex shrink-0 items-stretch justify-around border-t border-line bg-surface" aria-label={t('اللوحات', 'Panels')}>
+          {[...leftTabs.filter(([k]) => k !== 'history').map(([k, I, l]) => ({ k, I, l, on: left === k, go: () => { setInspect(null); setLeft(left === k ? null : k); } })),
+            ...inspectTabs.map(([k, I, l]) => ({ k, I, l, on: inspect === k, go: () => { setLeft(null); setInspect(inspect === k ? null : k); } }))].map(({ k, I, l, on, go }) => (
+            <button key={k} onClick={go} aria-pressed={on} aria-label={l}
+              className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 pb-1.5 pt-2 text-[10.5px] ${on ? 'text-brand' : 'text-muted'}`}>
+              <I size={20} /><span className="max-w-full truncate px-0.5">{l}</span>
+              {k === 'checks' && errCount > 0 && <span className="absolute top-1.5 h-2 w-2 translate-x-3 rounded-full bg-danger" />}
+            </button>
+          ))}
+        </nav>
+      )}
 
       <DiffModal />
       {modal === 'gen' && <GenerateModal onClose={() => setModal(null)} />}

@@ -58,7 +58,9 @@ async function runJS(req: RunReq) {
 
 async function loadPyodide(url: string) {
   if (pyodide) return pyodide;
-  const mod = await import(/* @vite-ignore */ url + 'pyodide.mjs');
+  let mod;
+  try { mod = await import(/* @vite-ignore */ url + 'pyodide.mjs'); }
+  catch { throw new Error('Could not download the Python runtime (Pyodide). Check your internet connection — it is needed the first time only.'); }
   pyodide = await mod.loadPyodide({ indexURL: url });
   return pyodide;
 }

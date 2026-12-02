@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { askConfirm } from '../../shared/ui/dialogs';
-import { Plus, Upload, Trash2, Copy, Search, Download, FolderInput, Code2, Map as MapIcon, LogOut, KeyRound, ShieldCheck, Loader2, Lightbulb, FileCode2, Moon, Sun, Languages, Folder } from 'lucide-react';
+import { Plus, Upload, Trash2, Copy, Search, Download, FolderInput, Code2, Map as MapIcon, LogOut, KeyRound, ShieldCheck, Loader2, Lightbulb, FileCode2, Moon, Sun, Languages, Folder, Menu, X } from 'lucide-react';
 import { useApp, type Project } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { storage } from '../../state/storage';
@@ -22,26 +22,38 @@ export function Shell({ children, title, actions }: { children: ReactNode; title
   const links: [string, string][] = [['#/dashboard', t('مشاريعي', 'My projects')], ['#/templates', t('القوالب', 'Templates')], ['#/learn', t('التعلّم', 'Learn')], ['#/assistant', t('المساعد', 'Assistant')], ['#/guide', t('الدليل', 'Guide')]];
   const here = location.hash.split('?')[0];
   const dark = s.settings.theme === 'dark';
+  const [menu, setMenu] = useState(false);
   return (
     <div className="flex h-full flex-col bg-canvas">
-      <header className="shrink-0 border-b border-line bg-surface">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-4">
-          <a href="#/" className="flex items-center gap-2 pe-4 text-[16px] font-bold"><img src="./icon.svg" alt="" width={28} height={28} />CodeMind</a>
-          <nav className="flex gap-0.5 overflow-x-auto" aria-label="main">
+      <header className="safe-top shrink-0 border-b border-line bg-surface">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-3 sm:px-4">
+          <a href="#/" className="flex shrink-0 items-center gap-2 pe-3 text-[16px] font-bold"><img src="./icon.svg" alt="" width={28} height={28} />CodeMind</a>
+          <nav className="hidden gap-0.5 md:flex" aria-label="main">
             {links.map(([h, l]) => <a key={h} href={h} className={`rounded-lg px-3 py-1.5 text-[13.5px] whitespace-nowrap ${here === h ? 'bg-brand-soft font-medium text-brand' : 'text-muted hover:bg-hover hover:text-text'}`} aria-current={here === h ? 'page' : undefined}>{l}</a>)}
           </nav>
           <div className="ms-auto flex items-center gap-1">
             <button className="icon-btn" onClick={() => s.setSettings({ theme: dark ? 'light' : 'dark' })} aria-label={t('المظهر', 'Theme')}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
-            <button className="icon-btn" onClick={() => s.setSettings({ lang: s.settings.lang === 'ar' ? 'en' : 'ar' })} aria-label="language"><Languages size={17} /></button>
+            <button className="icon-btn hidden sm:inline-flex" onClick={() => s.setSettings({ lang: s.settings.lang === 'ar' ? 'en' : 'ar' })} aria-label="language"><Languages size={17} /></button>
             {s.user
-              ? <span className="hidden items-center gap-1 text-[12.5px] text-muted sm:flex">{s.user.email}<button className="icon-btn" onClick={() => api.logout()} aria-label={t('تسجيل الخروج', 'Sign out')}><LogOut size={16} /></button></span>
-              : <a className="btn btn-ghost hidden sm:inline-flex" href="#/login">{t('تسجيل الدخول', 'Sign in')}</a>}
+              ? <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex">{s.user.email}<button className="icon-btn" onClick={() => api.logout()} aria-label={t('تسجيل الخروج', 'Sign out')}><LogOut size={16} /></button></span>
+              : <a className="btn btn-ghost hidden md:inline-flex" href="#/login">{t('تسجيل الدخول', 'Sign in')}</a>}
+            <button className="icon-btn md:hidden" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label={t('القائمة', 'Menu')}>{menu ? <X size={20} /> : <Menu size={20} />}</button>
           </div>
         </div>
+        {menu && (
+          <nav className="slide-in border-t border-line px-3 pb-3 pt-2 md:hidden" aria-label="main">
+            {links.map(([h, l]) => <a key={h} href={h} onClick={() => setMenu(false)} className={`menu-item ${here === h ? 'bg-brand-soft font-medium text-brand' : ''}`} aria-current={here === h ? 'page' : undefined}>{l}</a>)}
+            <div className="my-1 border-t border-line" />
+            <button className="menu-item" onClick={() => s.setSettings({ lang: s.settings.lang === 'ar' ? 'en' : 'ar' })}><Languages size={18} />{s.settings.lang === 'ar' ? 'English' : 'العربية'}</button>
+            {s.user
+              ? <button className="menu-item" onClick={() => api.logout()}><LogOut size={18} />{t('تسجيل الخروج', 'Sign out')} · <span className="truncate text-muted">{s.user.email}</span></button>
+              : <a className="menu-item" href="#/login" onClick={() => setMenu(false)}>{t('تسجيل الدخول', 'Sign in')}</a>}
+          </nav>
+        )}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto max-w-6xl px-4 py-7 sm:px-5">
-          <div className="mb-6 flex flex-wrap items-center gap-2"><h1 className="text-[24px] font-bold tracking-tight">{title}</h1><div className="ms-auto flex flex-wrap gap-2">{actions}</div></div>
+        <div className="safe-bottom mx-auto max-w-6xl px-4 py-6 sm:px-5 sm:py-7">
+          <div className="mb-6 flex flex-wrap items-center gap-2"><h1 className="text-[22px] font-bold tracking-tight sm:text-[24px]">{title}</h1><div className="ms-auto flex flex-wrap gap-2">{actions}</div></div>
           {children}
         </div>
       </div>

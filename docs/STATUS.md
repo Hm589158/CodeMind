@@ -26,6 +26,13 @@ Removed: TypeScript, C, Go, Rust, PHP, Ruby, Swift, Dart, Bash, R, MATLAB, SQL.
 - ✅ Off-screen culling for large maps (300+ topics); 2,400 topics are laid out in milliseconds.
 - 🟡 Undo groups "create a topic + name it" into one step in idea maps; in code maps every edit is its own step.
 
+## Phones, tablets and touch
+- ✅ Gestures: tap selects, double-tap edits, swipe pans, pinch zooms, long-press opens the actions menu, long-press + drag moves a topic, double-tap on the background zooms in.
+- ✅ Right-click actions menu with a mouse; the same menu is a bottom sheet on phones.
+- ✅ Phone layout: bottom navigation, panels and dialogs as bottom sheets, compact toolbars, collapsible page menu.
+- ✅ 40px touch targets, enlarged fold buttons and split handles on touch screens, 16px fields (no iOS zoom on focus), safe-area insets, `dvh` sizing.
+- ✅ PWA install with PNG icons (iOS home screen and Android maskable icon).
+
 ## Other views
 - ✅ Flowchart, classes, calls, dependencies (React Flow + ELK), sequence (Mermaid), pseudocode.
 

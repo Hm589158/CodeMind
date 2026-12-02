@@ -87,7 +87,7 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
   const sum = root ? summarize(root) : null;
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <div className="flex items-center overflow-x-auto border-b border-line" role="tablist">
+      <div className="flex items-center overflow-x-auto border-b border-line pe-12" role="tablist">
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">

@@ -30,6 +30,11 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 - Contextual toolbar for the selected topic, outline view, mini map, and a presentation mode that walks through the main branches.
 - Type a topic as code — `if x > 3`, `for i from 1 to 10`, `def add(a, b)` — and it becomes a real code element.
 
+**Phones, tablets and touch**
+- Touch gestures: tap to select, double-tap to edit, swipe to pan, pinch to zoom, long-press for the actions menu, long-press and drag to move a topic, double-tap the background to zoom in.
+- Phone layout: bottom navigation, panels and dialogs as bottom sheets, compact map toolbars, larger touch targets, safe-area support for notched screens, no zoom-on-focus on iOS.
+- Installable as an app (PWA) with home-screen icons for iOS and Android; right-click menus with a mouse.
+
 **Code ⇄ map**
 - Tree-sitter analysis of all 8 languages with five levels of detail; every topic is linked to its line of code.
 - Two-way sync: editing the map becomes a precise text patch on the code, previewed as a diff.
@@ -75,7 +80,7 @@ Every push to `main` builds the static site and publishes it to GitHub Pages (`.
 ```bash
 npm test               # 78 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
 npm run build && npm run preview &
-npm run test:e2e       # 21-step acceptance scenario in a real browser (Playwright)
+npm run test:e2e       # browser acceptance: 21 desktop steps + 18 phone/touch steps (Playwright)
 npm run test:server    # server integration tests (requires TEST_DATABASE_URL)
 ```
 

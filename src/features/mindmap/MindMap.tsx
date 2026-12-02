@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
-  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network,
+  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, MoreHorizontal, Layers, Check,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -14,6 +14,8 @@ import { exportTarget } from '../canvas/registry';
 import { buildTree, layoutTree, branchPath, relationPath, subtreeBounds, type MapLayout, type MapNode, type Pt } from './layout';
 import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono } from './theme';
 import { NodeToolbar } from './NodeToolbar';
+import { TopicMenu } from './TopicMenu';
+import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
 
 type View = { x: number; y: number; k: number };
 const MIN_K = 0.08, MAX_K = 2.5;
@@ -114,8 +116,9 @@ export function MindMap({ onInspect }: MindMapProps) {
   const initialView = useCallback(() => {
     const el = wrap.current; if (!el || !laid) return;
     fitBox(laid.bounds, false);
-    if (view.current.k < 0.72) {
-      const k = 0.72, r = laid.root;
+    const minK = el.clientWidth < 640 ? 0.55 : 0.72;
+    if (view.current.k < minK) {
+      const k = minK, r = laid.root;
       const W = el.clientWidth, H = el.clientHeight, b = laid.bounds;
       // centre on the root, shifted so that as much of the map as possible is visible
       const cx = Math.min(Math.max(r.x, b.x + W / 2 / k - 40), b.x + b.w - W / 2 / k + 40);
@@ -133,13 +136,13 @@ export function MindMap({ onInspect }: MindMapProps) {
     apply(false);
   }, [apply]);
 
-  const centerOn = useCallback((id: string, animate = true) => {
+  const centerOn = useCallback((id: string, animate = true, maxYFrac = 1) => {
     const el = wrap.current; const n = byId.get(id); if (!el || !n) return;
     const v = view.current;
     const sx = n.x * v.k + v.x, sy = n.y * v.k + v.y;
-    const m = 80;
-    if (sx > m && sx < el.clientWidth - m && sy > m && sy < el.clientHeight - m) return; // already visible
-    view.current = { ...v, x: el.clientWidth / 2 - n.x * v.k, y: el.clientHeight / 2 - n.y * v.k };
+    const m = 80, H = el.clientHeight;
+    if (sx > m && sx < el.clientWidth - m && sy > m && sy < Math.min(H - m, H * maxYFrac)) return; // already visible
+    view.current = { ...v, x: el.clientWidth / 2 - n.x * v.k, y: (maxYFrac < 1 ? H * maxYFrac * 0.6 : H / 2) - n.y * v.k };
     apply(animate);
   }, [byId, apply]);
 
@@ -198,6 +201,13 @@ export function MindMap({ onInspect }: MindMapProps) {
   const [mini, setMini] = useState(false);
   const [present, setPresent] = useState<number | null>(null);
   const pendingEdit = useRef<string | null>(null);
+  const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
+  const [lifted, setLifted] = useState<string | null>(null);
+  const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
+  const phone = usePhone();
+  const coarse = useCoarse();
+  const [tip, setTip] = useState(() => { try { return design && localStorage.getItem('cm-tip') !== '1'; } catch { return design; } });
+  const dismissTip = () => { setTip(false); try { localStorage.setItem('cm-tip', '1'); } catch { /* storage unavailable */ } };
 
   const selected = s.selected;
   const selNode = selected ? laid?.list.find((n) => n.ref === selected) || null : null;
@@ -210,6 +220,8 @@ export function MindMap({ onInspect }: MindMapProps) {
     const n = laid.list.find((x) => x.ref === id);
     if (n) { pendingEdit.current = null; setEditing({ id: n.ref, text: '', fresh: true }); centerOn(n.id); }
   }, [laid, centerOn]);
+
+  useEffect(() => { if (editing && isCoarse()) { const n = laid?.list.find((x) => x.ref === editing.id); if (n) centerOn(n.id, true, 0.42); } }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const traceRef = useMemo(() => {
     if (!s.trace.active || !root) return null;
@@ -261,75 +273,145 @@ export function MindMap({ onInspect }: MindMapProps) {
     } else onInspect?.('details');
   }, [design, root, addChildTopic, onInspect]);
 
-  const onNodeDown = (e: React.PointerEvent, n: MapNode) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
+  // ---------------------------------------------------------------- unified gestures (mouse, pen, touch)
+  // one pointer on the background pans · tap deselects · double-tap zooms (touch)
+  // one pointer on a topic: tap selects · double-tap edits · mouse drag moves it · touch swipe pans,
+  //   touch long-press lifts it (then drag to move, or release for the actions menu)
+  // two pointers anywhere: pinch-zoom + pan
+  type G = {
+    mode: 'none' | 'pan' | 'pinch' | 'node' | 'drag';
+    pts: Map<number, { x: number; y: number }>;
+    start: { x: number; y: number; vx: number; vy: number };
+    node: MapNode | null; touch: boolean; moved: boolean; armed: boolean; additive: boolean;
+    pinch?: { d: number; k: number; wx: number; wy: number };
+    timer?: ReturnType<typeof setTimeout>;
+  };
+  const g = useRef<G>({ mode: 'none', pts: new Map(), start: { x: 0, y: 0, vx: 0, vy: 0 }, node: null, touch: false, moved: false, armed: false, additive: false });
+  const lastTap = useRef<{ key: string | null; t: number; x: number; y: number }>({ key: null, t: 0, x: 0, y: 0 });
+  const local = (cx: number, cy: number) => { const r = wrap.current!.getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
+  const toWorld = (cx: number, cy: number) => { const l = local(cx, cy); return { x: (l.x - view.current.x) / view.current.k, y: (l.y - view.current.y) / view.current.k }; };
+  const topicAt = (target: EventTarget | null) => { const el = (target as HTMLElement | null)?.closest?.('.mm-topic') as HTMLElement | null; return el ? byId.get(el.dataset.key || '') || null : null; };
+  const startPinch = () => {
+    const [a, b] = [...g.current.pts.values()];
+    const m = local((a.x + b.x) / 2, (a.y + b.y) / 2);
+    g.current.pinch = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), k: view.current.k, wx: (m.x - view.current.x) / view.current.k, wy: (m.y - view.current.y) / view.current.k };
+  };
+  const clearTimer = () => { if (g.current.timer) { clearTimeout(g.current.timer); g.current.timer = undefined; } };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('.mm-ui')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     wrap.current?.focus({ preventScroll: true });
-    if (connectFrom) {
-      if (connectFrom !== n.ref) askText(t('اسم العلاقة (اختياري)', 'Relationship label (optional)')).then((label) => { if (label !== null) addRelation(connectFrom, n.ref, label); });
-      setConnectFrom(null);
+    setBarPop(null);
+    const G = g.current;
+    try { wrap.current?.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (G.pts.size === 2) {
+      clearTimer(); setLifted(null); setDrag(null);
+      G.mode = 'pinch'; G.moved = true; startPinch();
       return;
     }
-    const sx = e.clientX, sy = e.clientY;
-    let dragging = false;
-    const rect = wrap.current!.getBoundingClientRect();
-    const toWorld = (cx: number, cy: number) => ({ x: (cx - rect.left - view.current.x) / view.current.k, y: (cy - rect.top - view.current.y) / view.current.k });
-    const banned = new Set<string>(); const rec = (x: MapNode) => { banned.add(x.id); x.children.forEach(rec); }; rec(n);
-    const move = (ev: PointerEvent) => {
-      if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
-      if (n.depth === 0) return;
-      dragging = true;
-      const w = toWorld(ev.clientX, ev.clientY);
-      const over = laid!.list.find((m) => !banned.has(m.id) && Math.abs(w.x - m.x) <= m.w / 2 + 6 && Math.abs(w.y - m.y) <= m.h / 2 + 6);
+    if (G.pts.size > 2) return;
+    const node = topicAt(e.target);
+    if (node && connectFrom) {
+      if (connectFrom !== node.ref) askText(t('اسم العلاقة (اختياري)', 'Relationship label (optional)')).then((label) => { if (label !== null) addRelation(connectFrom, node.ref, label); });
+      setConnectFrom(null); G.pts.delete(e.pointerId);
+      return;
+    }
+    Object.assign(G, { mode: node ? 'node' : 'pan', node, touch: e.pointerType !== 'mouse', moved: false, armed: false, additive: e.shiftKey || e.metaKey || e.ctrlKey, start: { x: e.clientX, y: e.clientY, vx: view.current.x, vy: view.current.y } });
+    setMenu(null);
+    if (node && G.touch) {
+      G.timer = setTimeout(() => {
+        if (G.mode !== 'node' || G.moved) return;
+        G.armed = true; haptic(); setLifted(node.id); useApp.getState().select(node.ref);
+      }, 430);
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const G = g.current;
+    if (!G.pts.has(e.pointerId)) return;
+    G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (G.mode === 'pinch' && G.pts.size >= 2 && G.pinch) {
+      const [a, b] = [...G.pts.values()];
+      const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      const m = local((a.x + b.x) / 2, (a.y + b.y) / 2);
+      const k = Math.max(MIN_K, Math.min(MAX_K, (G.pinch.k * d) / G.pinch.d));
+      view.current = { k, x: m.x - G.pinch.wx * k, y: m.y - G.pinch.wy * k };
+      apply(false);
+      return;
+    }
+    const dist = Math.hypot(e.clientX - G.start.x, e.clientY - G.start.y);
+    if (!G.moved && dist > (G.touch ? 9 : 4)) { G.moved = true; if (!G.armed) clearTimer(); }
+    if (!G.moved) return;
+    if (G.mode === 'node') {
+      if ((G.touch && !G.armed) || G.node?.depth === 0) G.mode = 'pan';
+      else G.mode = 'drag';
+    }
+    if (G.mode === 'pan') {
+      view.current = { ...view.current, x: G.start.vx + e.clientX - G.start.x, y: G.start.vy + e.clientY - G.start.y };
+      apply(false);
+      if (wrap.current) wrap.current.style.cursor = 'grabbing';
+    } else if (G.mode === 'drag' && G.node) {
+      const n = G.node;
+      const banned = new Set<string>(); const rec = (x: MapNode) => { banned.add(x.id); x.children.forEach(rec); }; rec(n);
+      const w = toWorld(e.clientX, e.clientY);
+      const over = laid!.list.find((m) => !banned.has(m.id) && Math.abs(w.x - m.x) <= m.w / 2 + 8 && Math.abs(w.y - m.y) <= m.h / 2 + 8);
       setDrag({ id: n.id, x: w.x, y: w.y, over: over?.id || null });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const G = g.current;
+    if (!G.pts.has(e.pointerId)) return;
+    G.pts.delete(e.pointerId);
+    clearTimer();
+    if (G.mode === 'pinch') {
+      if (G.pts.size === 1) { const [p0] = [...G.pts.values()]; Object.assign(G, { mode: 'pan', start: { x: p0.x, y: p0.y, vx: view.current.x, vy: view.current.y } }); }
+      else if (!G.pts.size) G.mode = 'none';
+      return;
+    }
+    if (G.pts.size) return;
+    if (wrap.current) wrap.current.style.cursor = '';
+    const mode = G.mode; const n = G.node; G.mode = 'none';
+    setLifted(null);
+    if (e.type === 'pointercancel') { setDrag(null); return; }
+    if (mode === 'drag' && n) {
       setDrag((d) => {
         if (d?.over) { const target = byId.get(d.over); if (target && target.ref !== n.parent?.ref) moveNode(n.ref, target.ref); }
         return null;
       });
-      if (!dragging) useApp.getState().select(n.ref, e.shiftKey || e.metaKey || e.ctrlKey);
-    };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-  };
-
-  // background: pan with the pointer (and pinch with two fingers)
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const onBgDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.mm-ui')) return;
-    wrap.current?.focus({ preventScroll: true });
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const start = { x: e.clientX, y: e.clientY, vx: view.current.x, vy: view.current.y };
-    let moved = false;
-    let pinch: { d: number; k: number } | null = null;
-    const el = e.currentTarget as HTMLElement;
-    const move = (ev: PointerEvent) => {
-      if (!pointers.current.has(ev.pointerId)) return;
-      pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      const pts = [...pointers.current.values()];
-      if (pts.length === 2) {
-        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        if (!pinch) pinch = { d, k: view.current.k };
-        const r = wrap.current!.getBoundingClientRect();
-        zoomAt((pinch.k * d) / pinch.d / view.current.k, (pts[0].x + pts[1].x) / 2 - r.left, (pts[0].y + pts[1].y) / 2 - r.top);
-        moved = true;
+      return;
+    }
+    const now = Date.now();
+    const lt = lastTap.current;
+    const near = Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 30;
+    if (mode === 'node' && n) {
+      if (G.armed) { const l = local(e.clientX, e.clientY); setMenu({ ref: n.ref, x: l.x, y: l.y }); return; }
+      if (lt.key === n.id && now - lt.t < 380 && near) { lastTap.current = { key: null, t: 0, x: 0, y: 0 }; startEdit(n.ref); return; }
+      lastTap.current = { key: n.id, t: now, x: e.clientX, y: e.clientY };
+      useApp.getState().select(n.ref, G.additive);
+      return;
+    }
+    if (mode === 'pan' && !G.moved) {
+      if (G.touch && lt.key === '' && now - lt.t < 320 && near) {
+        lastTap.current = { key: null, t: 0, x: 0, y: 0 };
+        const l = local(e.clientX, e.clientY);
+        zoomAt(1.6, l.x, l.y);
         return;
       }
-      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 3) moved = true;
-      view.current = { ...view.current, x: start.vx + ev.clientX - start.x, y: start.vy + ev.clientY - start.y };
-      apply(false);
-    };
-    const up = (ev: PointerEvent) => {
-      pointers.current.delete(ev.pointerId);
-      if (pointers.current.size) return;
-      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
-      el.style.cursor = '';
-      if (!moved) { useApp.getState().select(null); setConnectFrom(null); }
-    };
-    el.style.cursor = 'grabbing';
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+      lastTap.current = { key: '', t: now, x: e.clientX, y: e.clientY };
+      useApp.getState().select(null); setConnectFrom(null); setMenu(null);
+    }
+  };
+
+  const onContextMenu = (e: React.MouseEvent) => {
+    const n = topicAt(e.target);
+    if (!n) return;
+    e.preventDefault();
+    useApp.getState().select(n.ref);
+    const l = local(e.clientX, e.clientY);
+    setMenu({ ref: n.ref, x: l.x, y: l.y });
   };
 
   const navigate = (key: string) => {
@@ -414,7 +496,7 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   return (
     <div
-      ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onBgDown}
+      ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={onContextMenu}
       className={`mm-canvas relative h-full w-full overflow-hidden outline-none ${connectFrom ? 'cursor-crosshair' : 'cursor-grab'}`}
       aria-label={t('الخريطة الذهنية', 'Mind map')} role="application"
     >
@@ -449,9 +531,8 @@ export function MindMap({ onInspect }: MindMapProps) {
             key={n.id} n={n} p={pos(n.id)} layout={layout} rtl={rtl}
             selected={selected === n.ref} multi={multi.size > 1 && multi.has(n.ref)} match={matchSet.has(n.id)}
             fresh={s.fresh.has(n.ref)} trace={traceRef === n.ref} appear={appeared.current.has(n.id)}
-            dim={!!inPresent && !inPresent.has(n.id)} drop={drag?.over === n.id} ghost={drag?.id === n.id}
-            editing={editing?.id === n.ref}
-            onDown={onNodeDown} onEdit={() => startEdit(n.ref)} onFold={() => toggleCollapse(n.ref)}
+            dim={!!inPresent && !inPresent.has(n.id)} drop={drag?.over === n.id} ghost={drag?.id === n.id} lifted={lifted === n.id}
+            editing={editing?.id === n.ref} onFold={toggleCollapse}
           />
         )))}
         {dragNode && drag && (
@@ -461,13 +542,33 @@ export function MindMap({ onInspect }: MindMapProps) {
       </div>
 
       {/* ------------------------------------------------ floating chrome */}
-      {selNode && !editing && !drag && present === null && (
+      {menu && present === null && (() => {
+        const mn = laid.list.find((x) => x.ref === menu.ref);
+        return mn ? (
+          <TopicMenu
+            n={mn} x={menu.x} y={menu.y} sheet={phone} design={design} isRoot={mn.depth === 0} onClose={() => setMenu(null)}
+            onAddChild={() => addChildTopic(mn.ref)} onAddSibling={() => addSiblingTopic(mn.ref)} onEdit={() => startEdit(mn.ref)}
+            onConnect={() => setConnectFrom(mn.ref)} onInspect={onInspect}
+          />
+        ) : null;
+      })()}
+      {selNode && !editing && !drag && !menu && present === null && (
           <NodeToolbar
             n={selNode} design={design} isRoot={selNode.depth === 0}
             onAddChild={() => addChildTopic(selNode.ref)} onAddSibling={() => addSiblingTopic(selNode.ref)} onEdit={() => startEdit(selNode.ref)}
             onConnect={() => setConnectFrom(selNode.ref)} onInspect={onInspect}
+            compact={phone} onMore={() => setMenu({ ref: selNode.ref, x: 0, y: 0 })}
           />
         )}
+      {tip && !selNode && !editing && present === null && (
+        <div className="mm-ui pill slide-in absolute inset-x-3 top-[60px] z-10 flex items-start gap-2 px-3 py-2 text-[12.5px] leading-5 sm:inset-x-auto sm:left-1/2 sm:top-3 sm:w-max sm:max-w-[560px] sm:-translate-x-1/2" role="note">
+          <span className="text-brand">💡</span>
+          <span className="min-w-0 flex-1 text-muted">{coarse
+            ? t('انقر فكرة ثم + لإضافة فكرة فرعية. انقر مرتين للتحرير، اضغط مطولًا للمزيد، واسحب بإصبعين للتكبير.', 'Tap a topic, then + to add a subtopic. Double-tap to edit, long-press for more, pinch to zoom.')
+            : t('حدد فكرة ثم Tab لفكرة فرعية و Enter لفكرة شقيقة، أو ابدأ الكتابة. انقر بالزر الأيمن للمزيد.', 'Select a topic, then Tab for a subtopic and Enter for a sibling — or just start typing. Right-click for more.')}</span>
+          <button className="icon-btn -my-1 h-7 w-7" onClick={dismissTip} aria-label={t('إخفاء', 'Dismiss')}><X size={14} /></button>
+        </div>
+      )}
       {connectFrom && <div className="mm-ui pill absolute left-1/2 top-3 -translate-x-1/2 px-3 py-1.5 text-[12.5px]">{t('اختر الفكرة التي تريد ربطها…', 'Pick the topic to connect to…')} <button className="ms-2 text-muted" onClick={() => setConnectFrom(null)}><X size={13} className="inline" /></button></div>}
       {search !== null && (
         <div className="mm-ui pill absolute end-3 top-3 z-30 flex items-center gap-1.5 px-2 py-1">
@@ -481,32 +582,47 @@ export function MindMap({ onInspect }: MindMapProps) {
       )}
 
       {present === null ? (
-        <div className="mm-ui pill no-print mm-scroll absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto p-1">
-          <LayoutPicker value={layout} onChange={(v) => useApp.getState().patchProject({ mapLayout: v })} />
-          <Sep />
+        <div className="mm-ui pill no-print mm-bar absolute bottom-3 left-1/2 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 p-1">
+          <BarPop open={barPop === 'layout'} onToggle={() => setBarPop(barPop === 'layout' ? null : 'layout')} label={t('شكل الخريطة', 'Map layout')}
+            icon={(() => { const I = LAYOUTS.find((x) => x[0] === layout)![1]; return <I size={17} className={layout === 'balanced' ? 'rotate-90' : ''} />; })()}>
+            <div role="radiogroup" aria-label={t('شكل الخريطة', 'Map layout')}>
+              {LAYOUTS.map(([v, I, ar, en]) => (
+                <button key={v} role="radio" aria-checked={layout === v} title={t(ar, en)} className="menu-item" onClick={() => { useApp.getState().patchProject({ mapLayout: v }); setBarPop(null); }}>
+                  <I size={17} className={v === 'balanced' ? 'rotate-90' : ''} /><span className="flex-1">{t(ar, en)}</span>{layout === v && <Check size={15} className="text-brand" />}
+                </button>
+              ))}
+            </div>
+          </BarPop>
           {!design && (
-            <>
-              <div className="flex items-center" role="radiogroup" aria-label={t('مستوى التفصيل', 'Detail level')}>
-                {[1, 2, 3, 4, 5].map((l) => (
-                  <button key={l} role="radio" aria-checked={s.level === l} onClick={() => useApp.setState({ level: l })}
-                    title={[t('نظرة عامة', 'Overview'), t('الهيكل', 'Structure'), t('المنطق', 'Logic'), t('تفصيلي', 'Detailed'), t('شامل', 'Everything')][l - 1]}
-                    className={`h-7 w-7 rounded-full text-[12px] font-medium ${s.level === l ? 'bg-brand-fill text-white' : 'text-muted hover:bg-hover'}`}>{l}</button>
+            <BarPop open={barPop === 'level'} onToggle={() => setBarPop(barPop === 'level' ? null : 'level')} label={t('مستوى التفصيل', 'Detail level')} icon={<span className="flex items-center gap-1 text-[12.5px] font-semibold"><Layers size={15} />{s.level}</span>}>
+              <div role="radiogroup" aria-label={t('مستوى التفصيل', 'Detail level')}>
+                {LEVELS.map(([ar, en], i) => (
+                  <button key={i} role="radio" aria-checked={s.level === i + 1} className="menu-item" onClick={() => { useApp.setState({ level: i + 1 }); setBarPop(null); }}>
+                    <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${s.level === i + 1 ? 'bg-brand-fill text-white' : 'bg-surface2'}`}>{i + 1}</span><span className="flex-1">{t(ar, en)}</span>
+                  </button>
                 ))}
               </div>
-              <Sep />
-            </>
+            </BarPop>
           )}
-          <button className="icon-btn" onClick={() => collapseAll(true)} title={t('طي الفروع', 'Fold branches')}><FoldVertical size={16} /></button>
-          <button className="icon-btn" onClick={() => collapseAll(false)} title={t('فتح الفروع', 'Unfold branches')}><UnfoldVertical size={16} /></button>
           <Sep />
-          <button className="icon-btn" onClick={() => zoomAt(1 / 1.2)} aria-label={t('تصغير', 'Zoom out')}><Minus size={16} /></button>
-          <button className="h-7 min-w-12 rounded-full px-1.5 text-[12px] tabular-nums text-muted hover:bg-hover" onClick={() => fit()} title={t('ملاءمة الشاشة', 'Fit to screen')}>{Math.round(zoom * 100)}%</button>
-          <button className="icon-btn" onClick={() => zoomAt(1.2)} aria-label={t('تكبير', 'Zoom in')}><Plus size={16} /></button>
-          <button className="icon-btn" onClick={() => fit()} title={t('ملاءمة الشاشة', 'Fit to screen')}><Maximize size={15} /></button>
+          <button className="icon-btn" onClick={() => zoomAt(1 / 1.25)} aria-label={t('تصغير', 'Zoom out')}><Minus size={17} /></button>
+          <button className="h-8 min-w-12 rounded-full px-1.5 text-[12.5px] tabular-nums text-muted hover:bg-hover" onClick={() => fit()} title={t('ملاءمة الشاشة', 'Fit to screen')}>{Math.round(zoom * 100)}%</button>
+          <button className="icon-btn" onClick={() => zoomAt(1.25)} aria-label={t('تكبير', 'Zoom in')}><Plus size={17} /></button>
+          <button className="icon-btn" onClick={() => fit()} title={t('ملاءمة الشاشة', 'Fit to screen')} aria-label={t('ملاءمة الشاشة', 'Fit to screen')}><Maximize size={16} /></button>
           <Sep />
-          <button className={`icon-btn ${mini ? 'text-brand' : ''}`} onClick={() => setMini(!mini)} title={t('الخريطة المصغرة', 'Mini map')}><MapIcon size={16} /></button>
-          <button className="icon-btn" onClick={() => setSearch('')} title={`${t('بحث', 'Search')} (Ctrl+F)`}><Search size={16} /></button>
-          <button className="icon-btn" onClick={startPresent} title={t('عرض تقديمي', 'Present')}><Presentation size={16} /></button>
+          {!phone && <>
+            <button className="icon-btn" onClick={() => setSearch('')} title={`${t('بحث', 'Search')} (Ctrl+F)`} aria-label={t('بحث', 'Search')}><Search size={17} /></button>
+            <button className="icon-btn" onClick={startPresent} title={t('عرض تقديمي', 'Present')} aria-label={t('عرض تقديمي', 'Present')}><Presentation size={17} /></button>
+          </>}
+          <BarPop open={barPop === 'more'} onToggle={() => setBarPop(barPop === 'more' ? null : 'more')} label={t('المزيد', 'More')} icon={<MoreHorizontal size={17} />} end>
+            {phone && <>
+              <button className="menu-item" onClick={() => { setSearch(''); setBarPop(null); }}><Search size={17} />{t('بحث في الخريطة', 'Search the map')}</button>
+              <button className="menu-item" onClick={() => { startPresent(); setBarPop(null); }}><Presentation size={17} />{t('عرض تقديمي', 'Present')}</button>
+            </>}
+            <button className="menu-item" onClick={() => { collapseAll(true); setBarPop(null); }}><FoldVertical size={17} />{t('طي الفروع', 'Fold branches')}</button>
+            <button className="menu-item" onClick={() => { collapseAll(false); setBarPop(null); }}><UnfoldVertical size={17} />{t('فتح الفروع', 'Unfold branches')}</button>
+            <button className="menu-item" onClick={() => { setMini(!mini); setBarPop(null); }}><MapIcon size={17} />{t('الخريطة المصغرة', 'Mini map')}{mini && <Check size={15} className="ms-auto text-brand" />}</button>
+          </BarPop>
         </div>
       ) : (
         <div className="mm-ui pill absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1">
@@ -526,21 +642,20 @@ export function MindMap({ onInspect }: MindMapProps) {
 
 const Sep = () => <span className="mx-0.5 h-5 w-px bg-line" />;
 
-function LayoutPicker({ value, onChange }: { value: MapLayout; onChange: (v: MapLayout) => void }) {
-  const t = useT();
-  const opts: [MapLayout, typeof GitFork, string][] = [
-    ['balanced', GitFork, t('خريطة متوازنة', 'Balanced map')],
-    ['right', ArrowRightFromLine, t('فروع لليمين', 'Branches right')],
-    ['left', ArrowLeftFromLine, t('فروع لليسار', 'Branches left')],
-    ['down', Network, t('هيكل تنظيمي', 'Org chart')],
-  ];
+const LAYOUTS: [MapLayout, typeof GitFork, string, string][] = [
+  ['balanced', GitFork, 'خريطة متوازنة', 'Balanced map'],
+  ['right', ArrowRightFromLine, 'فروع لليمين', 'Branches right'],
+  ['left', ArrowLeftFromLine, 'فروع لليسار', 'Branches left'],
+  ['down', Network, 'هيكل تنظيمي', 'Org chart'],
+];
+const LEVELS: [string, string][] = [['نظرة عامة', 'Overview'], ['الهيكل', 'Structure'], ['المنطق', 'Logic'], ['تفصيلي', 'Detailed'], ['شامل', 'Everything']];
+
+/** A bar button that opens a small menu above the bottom bar. */
+function BarPop({ open, onToggle, label, icon, children, end }: { open: boolean; onToggle: () => void; label: string; icon: React.ReactNode; children: React.ReactNode; end?: boolean }) {
   return (
-    <div className="flex items-center" role="radiogroup" aria-label={t('شكل الخريطة', 'Map layout')}>
-      {opts.map(([v, I, label]) => (
-        <button key={v} role="radio" aria-checked={value === v} title={label} onClick={() => onChange(v)} className={`icon-btn ${value === v ? 'bg-brand-soft text-brand' : ''}`}>
-          <I size={16} className={v === 'balanced' ? 'rotate-90' : ''} />
-        </button>
-      ))}
+    <div className="relative">
+      <button className={`icon-btn w-auto min-w-[34px] px-2 ${open ? 'bg-brand-soft text-brand' : ''}`} onClick={onToggle} aria-expanded={open} aria-haspopup="menu" title={label} aria-label={label}>{icon}</button>
+      {open && <div className={`menu bottom-full mb-2 slide-in ${end ? 'end-0' : 'start-0'}`} role="menu">{children}</div>}
     </div>
   );
 }
@@ -549,11 +664,11 @@ function LayoutPicker({ value, onChange }: { value: MapLayout; onChange: (v: Map
 
 interface TopicProps {
   n: MapNode; p: Pt; layout: MapLayout; rtl: boolean;
-  selected: boolean; multi: boolean; match: boolean; fresh: boolean; trace: boolean; appear: boolean; dim: boolean; drop: boolean; ghost: boolean; editing: boolean;
-  onDown: (e: React.PointerEvent, n: MapNode) => void; onEdit: () => void; onFold: () => void;
+  selected: boolean; multi: boolean; match: boolean; fresh: boolean; trace: boolean; appear: boolean; dim: boolean; drop: boolean; ghost: boolean; lifted: boolean; editing: boolean;
+  onFold: (ref: string) => void;
 }
 
-const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh, trace, appear, dim, drop, ghost, editing, onDown, onEdit, onFold }: TopicProps) {
+const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh, trace, appear, dim, drop, ghost, lifted, editing, onFold }: TopicProps) {
   const st = nodeStyle(n.depth, n.boxed);
   const root = n.depth === 0;
   const main = n.depth === 1;
@@ -566,10 +681,10 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
   const fg = root || main ? '#fff' : 'var(--text)';
   const hasKids = n.children.length > 0 || n.hidden > 0;
   const outer = layout === 'down' ? 'bottom' : n.side === 1 ? 'right' : 'left';
-  const cls = ['mm-topic', root ? 'mm-root' : '', selected ? 'is-sel' : '', multi ? 'is-multi' : '', match ? 'is-match' : '', fresh ? 'node-fresh' : '', trace ? 'node-trace' : '', appear ? 'mm-appear' : '', drop ? 'is-drop' : ''].join(' ');
+  const cls = ['mm-topic', root ? 'mm-root' : '', selected ? 'is-sel' : '', multi ? 'is-multi' : '', match ? 'is-match' : '', fresh ? 'node-fresh' : '', trace ? 'node-trace' : '', appear ? 'mm-appear' : '', drop ? 'is-drop' : '', lifted ? 'is-lifted' : ''].join(' ');
   return (
     <div
-      className={cls} data-id={n.ref}
+      className={cls} data-id={n.ref} data-key={n.id}
       style={{
         left: p.x - p.w / 2, top: p.y - p.h / 2, width: p.w, height: p.h,
         padding: `${st.padY}px ${st.padX}px`, borderRadius: radius, background: bg, color: fg,
@@ -578,7 +693,6 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
         fontSize: fs, fontWeight: st.weight, lineHeight: `${st.lineHeight}px`, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT,
         opacity: ghost ? 0.35 : dim ? 0.18 : 1, '--branch': n.color,
       } as React.CSSProperties}
-      onPointerDown={(e) => onDown(e, n)} onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
       title={n.ui?.note || undefined}
     >
       <div className="flex h-full items-start gap-1.5" style={{ visibility: editing ? 'hidden' : undefined }}>
@@ -591,7 +705,7 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
         <button
           className={`mm-fold mm-ui ${n.collapsed ? 'is-folded' : ''}`} data-side={outer}
           style={{ background: n.collapsed ? n.color : 'var(--surface)', borderColor: n.color, color: n.collapsed ? '#fff' : n.color }}
-          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onFold(); }}
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onFold(n.ref); }}
           aria-label={n.collapsed ? 'expand' : 'collapse'}
         >{n.collapsed ? (n.hidden > 99 ? '99+' : n.hidden || '+') : '−'}</button>
       )}
@@ -612,9 +726,9 @@ function EditBox({ n, p, text, onDone, onTab }: { n: MapNode; p: Pt; text: strin
     <textarea
       ref={ref} value={v} dir="auto" spellCheck={false}
       className="mm-edit mm-ui absolute z-20 resize-none rounded-lg border-2 border-brand bg-surface shadow-lg outline-none"
-      style={{ left: p.x - w / 2, top: p.y - p.h / 2 - 2, width: w, height: Math.max(p.h + 4, lines * st.lineHeight + st.padY * 2 + 6), padding: `${st.padY}px ${st.padX}px`, fontSize: fontSize(st, n.mono, n.depth), lineHeight: `${st.lineHeight}px`, fontWeight: st.weight, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT, color: 'var(--text)' }}
+      style={{ left: p.x - w / 2, top: p.y - p.h / 2 - 2, width: w, height: Math.max(p.h + 4, lines * st.lineHeight + st.padY * 2 + 6), padding: `${st.padY}px ${st.padX}px`, fontSize: isCoarse() ? Math.max(16, fontSize(st, n.mono, n.depth)) : fontSize(st, n.mono, n.depth), lineHeight: `${st.lineHeight}px`, fontWeight: st.weight, fontFamily: isMono(n.mono, n.depth) ? MONO_FONT : SANS_FONT, color: 'var(--text)' }}
       onChange={(e) => setV(e.target.value)}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()} enterKeyHint="done"
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(v); }

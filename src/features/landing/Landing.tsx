@@ -51,7 +51,7 @@ export function Landing() {
 
   return (
     <div className="h-full overflow-auto bg-canvas">
-      <header className="sticky top-0 z-20 border-b border-line/70 bg-surface/80 backdrop-blur">
+      <header className="safe-top sticky top-0 z-20 border-b border-line/70 bg-surface/80 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-5">
           <a href="#/" className="flex items-center gap-2.5 text-[17px] font-bold"><img src="./icon.svg" alt="" width={30} height={30} />CodeMind</a>
           <nav className="ms-auto flex items-center gap-1 text-[13.5px]">
@@ -84,7 +84,7 @@ export function Landing() {
           </button>
           <button className="card group flex items-start gap-3 p-4 text-start transition hover:border-brand hover:shadow-[var(--shadow-md)]" onClick={() => createProject({ name: t('خريطة أفكار', 'Idea map'), mode: 'design' })}>
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#22A06B]/12 text-[#22A06B]"><Lightbulb size={22} /></span>
-            <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold">{t('ابدأ من فكرة', 'Start from an idea')}</span><span className="mt-0.5 block text-[13px] text-muted">{t('خريطة فارغة: Tab للفروع و Enter للأفكار', 'Blank map: Tab for branches, Enter for ideas')}</span></span>
+            <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold">{t('ابدأ من فكرة', 'Start from an idea')}</span><span className="mt-0.5 block text-[13px] text-muted">{t('خريطة فارغة تفرّع منها أفكارك', 'A blank map to branch out your ideas')}</span></span>
             <Arrow size={18} className="mt-3 text-muted transition group-hover:text-brand" />
           </button>
         </div>

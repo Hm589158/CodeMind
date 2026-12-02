@@ -79,6 +79,9 @@
 }
 
 html, body, #root { height: 100%; }
+@supports (height: 100dvh) { #root { height: 100dvh; } }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--canvas); color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 code, pre, .mono { font-family: var(--font-mono); }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
@@ -116,6 +119,12 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .menu { position: absolute; z-index: 50; min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); }
   .menu-item { display: flex; width: 100%; align-items: center; gap: .6rem; padding: .45rem .6rem; border-radius: 8px; font-size: 13.5px; text-align: start; }
   .menu-item:hover { background: var(--hover); }
+  /* bottom sheet (phones) */
+  .sheet { background: var(--surface); border-top-left-radius: 18px; border-top-right-radius: 18px; box-shadow: var(--shadow-lg); padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); }
+  .sheet .menu-item { padding: .7rem .7rem; font-size: 15px; }
+  .sheet-panel { position: absolute; inset-inline: 0; bottom: 0; z-index: 35; height: 78%; border: 0; border-top-left-radius: 18px; border-top-right-radius: 18px; box-shadow: var(--shadow-lg); animation: slide-up .26s cubic-bezier(.2,.8,.2,1) !important; }
+  .safe-top { padding-top: env(safe-area-inset-top); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 }
 
 /* ---------------------------------------------------------------- mind map */
@@ -137,6 +146,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .mm-topic:hover .mm-fold, .mm-topic.is-sel .mm-fold, .mm-fold.is-folded { opacity: 1; }
 .mm-rel { padding: 1px 8px; border-radius: 999px; font-size: 11.5px; background: var(--surface); border: 1px dashed var(--muted); color: var(--muted); white-space: nowrap; }
 .mm-toolbar { animation: mm-appear .18s ease-out; }
+.mm-topic.is-lifted { transform: scale(1.06); box-shadow: 0 0 0 2.5px var(--canvas), 0 0 0 4.5px var(--brand), 0 14px 30px -8px rgb(0 0 0 / .35); z-index: 5; transition: transform .15s, box-shadow .15s; }
 [data-pane="map"]:fullscreen .mm-picker { display: none; }
 .mm-edit { box-sizing: border-box; }
 
@@ -169,9 +179,34 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 @keyframes pulse-in { from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 55%, transparent); } to { box-shadow: 0 0 0 0 transparent; } }
 .node-fresh { animation: pulse-in .9s ease-out; }
 .node-trace { box-shadow: 0 0 0 3px var(--ok), 0 0 22px color-mix(in srgb, var(--ok) 50%, transparent) !important; }
+.mm-bar { bottom: calc(12px + env(safe-area-inset-bottom)); }
 @keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes slide-up { from { transform: translateY(100%); } to { transform: none; } }
+.slide-up { animation: slide-up .24s cubic-bezier(.2,.8,.2,1); }
+.modal-card { animation: slide-in .2s ease-out; }
+@media (max-width: 639px) { .modal-card { animation: slide-up .26s cubic-bezier(.2,.8,.2,1); } }
 .slide-in { animation: slide-in .2s ease-out; }
-@media (prefers-reduced-motion: reduce) { .node-fresh, .mm-appear, .mm-toolbar, .slide-in { animation: none; } * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .node-fresh, .mm-appear, .mm-toolbar, .slide-in, .slide-up, .modal-card { animation: none; } * { transition: none !important; } }
+
+/* ---------------------------------------------------------------- touch devices */
+@media (pointer: coarse) {
+  .icon-btn { width: 40px; height: 40px; }
+  .btn { height: 40px; }
+  .btn-icon { width: 40px; }
+  .seg > button { height: 34px; }
+  .menu-item { padding: .6rem .7rem; }
+  /* iOS zooms the page when a focused field is smaller than 16px */
+  input, textarea, select, .field { font-size: 16px; }
+  .cm-editor { font-size: 16px; }
+  .mm-fold { min-width: 26px; height: 26px; line-height: 22px; font-size: 12px; opacity: .85; }
+  .mm-fold::after { content: ""; position: absolute; inset: -9px; }
+  .gutter-v { width: 16px; margin: 0 -8px; }
+  .gutter-h { height: 16px; margin: -8px 0; }
+}
+@media (hover: none) {
+  .mm-topic:hover { box-shadow: none; }
+  .mm-topic.is-sel { box-shadow: 0 0 0 2.5px var(--canvas), 0 0 0 4.5px var(--brand); }
+}
 
 .prose-cm p { margin: .4rem 0; }
 .prose-cm pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: .6rem; overflow: auto; direction: ltr; text-align: left; font-size: 12.5px; }

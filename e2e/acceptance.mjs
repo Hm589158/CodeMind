@@ -36,7 +36,7 @@ const errors = [];
 pg.on('pageerror', (e) => errors.push(String(e)));
 pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const topics = () => pg.locator('.mm-topic').count();
-const more = () => pg.locator('button[aria-label="المزيد"], button[aria-label="More"]').click();
+const more = () => pg.locator('header button[aria-label="المزيد"], header button[aria-label="More"]').click();
 
 try {
   // 1. landing + live demo
@@ -132,12 +132,11 @@ try {
   step('drag and drop moves a topic to a new parent', Math.abs(nb.y - sb.y) > 5 || Math.abs(nb.x - sb.x) > 5);
 
   // 10. layouts, outline, presentation
-  const layouts = pg.locator('[role=radiogroup] button[role=radio][title]');
-  await layouts.nth(3).click();
-  await wait(700);
+  const layout = async (name) => { await pg.locator('button[aria-label="Map layout"], button[aria-label="شكل الخريطة"]').click(); await pg.getByRole('radio', { name }).click(); await wait(700); };
+  await layout(/Org chart|هيكل تنظيمي/);
   await pg.screenshot({ path: `${OUT}/04-org-chart.png` });
   step('org-chart layout', (await topics()) > 10);
-  await layouts.nth(0).click();
+  await layout(/Balanced map|خريطة متوازنة/);
   await pg.locator('nav[aria-label] button').first().click();
   await wait(400);
   step('outline panel lists the topics', (await pg.locator('[data-outline]').count()) >= before);

@@ -38,6 +38,18 @@ From **My projects**:
 | Fit to screen / zoom | `Ctrl+0` / `Ctrl +` and `Ctrl −`, or the wheel with `Ctrl` |
 | Pan the canvas | Drag the background or scroll with the wheel |
 
+**On a phone or tablet:**
+| Action | Gesture |
+|---|---|
+| Select a topic | Tap |
+| Edit the text | Double-tap |
+| More actions (add, colour, fold, connect, delete…) | Long-press, or ⋯ in the topic toolbar |
+| Move a topic | Long-press, then drag onto the new parent |
+| Pan / zoom | Swipe / pinch with two fingers |
+| Zoom in on a spot | Double-tap the background |
+
+On phones the panels (outline, details, explain, assistant, checks) open from the bottom navigation as sheets; tap outside a sheet to close it. CodeMind can be installed on the home screen from the browser's share/install menu.
+
 **Layouts:** balanced (branches around the centre), branches right, branches left, org chart.
 
 **Presentation:** the presentation button goes full screen and steps through the central topic and then each main branch (arrow keys or space; `Esc` to exit).

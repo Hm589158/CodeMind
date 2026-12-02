@@ -239,6 +239,7 @@ function scheduleSave() {
 
 export function applyChrome(s: Settings) {
   document.documentElement.classList.toggle('dark', s.theme === 'dark');
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.setAttribute('content', s.theme === 'dark' ? '#0F121B' : '#F5F6FA'); m.removeAttribute('media'); });
   document.documentElement.lang = s.lang;
   document.documentElement.dir = s.lang === 'ar' ? 'rtl' : 'ltr';
   document.documentElement.style.setProperty('--editor-font', s.fontSize + 'px');
