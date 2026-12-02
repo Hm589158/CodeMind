@@ -1,0 +1,201 @@
+// End-to-end acceptance scenario for the redesigned CodeMind, executed in a real browser via Playwright.
+// Usage:  npm run build && npm run preview &   then   node e2e/acceptance.mjs [base_url]
+// Screenshots are written to $SHOTS (default: /tmp/codemind-shots).
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const BASE = process.argv[2] || 'http://localhost:4173/';
+const OUT = process.env.SHOTS || '/tmp/codemind-shots';
+fs.mkdirSync(OUT, { recursive: true });
+const results = [];
+const step = (name, ok, detail = '') => { results.push({ step: name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const JS = `function grade(score) {
+  if (score >= 90) {
+    return "A";
+  } else if (score >= 60) {
+    return "pass";
+  } else {
+    return "fail";
+  }
+}
+
+const scores = [95, 72, 40];
+for (const s of scores) {
+  console.log(s, grade(s));
+}
+`;
+
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+const pg = await ctx.newPage();
+const errors = [];
+pg.on('pageerror', (e) => errors.push(String(e)));
+pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+const topics = () => pg.locator('.mm-topic').count();
+const more = () => pg.locator('button[aria-label="المزيد"], button[aria-label="More"]').click();
+
+try {
+  // 1. landing + live demo
+  await pg.goto(BASE + '#/');
+  await pg.waitForSelector('[aria-label="mind map preview"] div div', { timeout: 20000 });
+  step('landing shows a live mind map of the demo code', (await pg.locator('[aria-label="mind map preview"] div div').count()) > 5);
+  await pg.getByRole('tab', { name: 'Kotlin' }).click();
+  await wait(900);
+  step('demo translates the same map to Kotlin', (await pg.locator('.cm-content').first().innerText()).includes('fun classify'));
+  await pg.screenshot({ path: `${OUT}/01-landing.png` });
+
+  // 2. start from code → split view with a map
+  await pg.getByRole('tab', { name: 'Python' }).click();
+  await wait(600);
+  await pg.getByRole('button', { name: /ابدأ من الكود|Start from code/ }).click();
+  await pg.waitForURL('**/#/workspace/**');
+  await pg.waitForSelector('.mm-topic', { timeout: 20000 });
+  const n0 = await topics();
+  step('code becomes a mind map', n0 >= 5, `${n0} topics`);
+  await pg.screenshot({ path: `${OUT}/02-code-map.png` });
+
+  // 3. topic ↔ code linking
+  await pg.locator('.mm-topic', { hasText: /classify\(score/ }).first().click();
+  await wait(400);
+  step('selecting a topic highlights its code', (await pg.locator('.cm-node-hl').count()) > 0);
+
+  // 4. live sync: editing code updates the map
+  await pg.locator('.cm-content').first().click();
+  await pg.keyboard.press('Control+End');
+  await pg.keyboard.type('\ndef extra(x):\n    return x * 2\n');
+  await wait(1500);
+  step('editing the code updates the map', (await pg.locator('.mm-topic', { hasText: 'extra(x)' }).count()) === 1);
+
+  // 5. switch the file to JavaScript and run it in the sandbox
+  await pg.getByRole('combobox', { name: /لغة البرمجة|Programming language/ }).selectOption('javascript');
+  await pg.locator('.cm-content').first().click();
+  await pg.keyboard.press('Control+A');
+  await pg.keyboard.press('Delete');
+  await pg.keyboard.insertText(JS);
+  await wait(1200);
+  await pg.getByRole('button', { name: /^(تشغيل|Run)$/ }).first().click();
+  const out = pg.locator('pre[aria-live=polite]');
+  try { await out.filter({ hasText: '95 A' }).waitFor({ timeout: 15000 }); step('JavaScript runs in the sandbox', true); }
+  catch { step('JavaScript runs in the sandbox', false, (await out.count()) ? (await out.innerText()).slice(0, 200) : 'no output panel'); }
+
+  // 6. other views of the same code
+  await pg.locator('.mm-picker button').first().click();
+  await pg.getByRole('menuitemradio', { name: /مخطط انسيابي|Flowchart/ }).click();
+  await pg.waitForSelector('.react-flow__node', { timeout: 15000 });
+  step('flowchart view renders', (await pg.locator('.react-flow__node').count()) > 3);
+  await pg.locator('.mm-picker button').first().click();
+  await pg.getByRole('menuitemradio', { name: /خريطة ذهنية|Mind map/ }).click();
+  await pg.waitForSelector('.mm-topic');
+
+  // 7. idea map from a template, keyboard-first editing
+  await pg.goto(BASE + '#/templates');
+  await pg.locator('button.card').first().click();
+  await pg.waitForURL('**/#/workspace/**');
+  await pg.waitForSelector('.mm-topic', { timeout: 15000 });
+  const before = await topics();
+  step('idea template opens as a mind map', before >= 10, `${before} topics`);
+  await pg.locator('.mm-topic').nth(1).click();
+  await pg.keyboard.press('Tab');
+  await pg.waitForSelector('textarea.mm-edit');
+  await pg.keyboard.type('Keyboard idea');
+  await pg.keyboard.press('Enter');
+  await wait(300);
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector('textarea.mm-edit');
+  await pg.keyboard.type('if total > 100');
+  await pg.keyboard.press('Enter');
+  await wait(700);
+  step('Tab / Enter / typing add topics', (await topics()) === before + 2 && (await pg.locator('.mm-topic', { hasText: 'Keyboard idea' }).count()) === 1);
+  step('typed code text becomes a typed element', (await pg.locator('.mm-topic', { hasText: 'if total > 100' }).count()) === 1);
+  await pg.screenshot({ path: `${OUT}/03-idea-map.png` });
+
+  // 8. undo
+  await pg.locator('.mm-canvas').click({ position: { x: 30, y: 300 } });
+  await pg.keyboard.press('Control+z');
+  await wait(600);
+  step('undo removes the last change', (await topics()) === before + 1);
+
+  // 9. drag a topic onto another to move it
+  const src = pg.locator('.mm-topic', { hasText: 'Keyboard idea' }).first();
+  const sb = await src.boundingBox();
+  const db = await pg.locator('.mm-topic').nth(3).boundingBox();
+  await pg.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await pg.mouse.down();
+  await pg.mouse.move(db.x + db.width / 2, db.y + db.height / 2, { steps: 12 });
+  await pg.mouse.up();
+  await wait(800);
+  const nb = await pg.locator('.mm-topic', { hasText: 'Keyboard idea' }).first().boundingBox();
+  step('drag and drop moves a topic to a new parent', Math.abs(nb.y - sb.y) > 5 || Math.abs(nb.x - sb.x) > 5);
+
+  // 10. layouts, outline, presentation
+  const layouts = pg.locator('[role=radiogroup] button[role=radio][title]');
+  await layouts.nth(3).click();
+  await wait(700);
+  await pg.screenshot({ path: `${OUT}/04-org-chart.png` });
+  step('org-chart layout', (await topics()) > 10);
+  await layouts.nth(0).click();
+  await pg.locator('nav[aria-label] button').first().click();
+  await wait(400);
+  step('outline panel lists the topics', (await pg.locator('[data-outline]').count()) >= before);
+  await pg.locator('nav[aria-label] button').first().click();
+  await pg.locator('button[title="عرض تقديمي"], button[title="Present"]').click();
+  await wait(700);
+  await pg.keyboard.press('ArrowRight');
+  await wait(600);
+  step('presentation mode steps through branches', (await pg.locator('.mm-canvas').innerText()).includes('2/'));
+  await pg.keyboard.press('Escape');
+  await wait(600);
+
+  // 11. generate Kotlin from a program template
+  await pg.goto(BASE + '#/templates');
+  await pg.getByRole('tab', { name: /هياكل برامج|Program maps/ }).click();
+  await pg.locator('button.card').nth(3).click();
+  await pg.waitForSelector('.mm-topic', { timeout: 15000 });
+  await pg.getByRole('button', { name: /توليد الكود|Generate code/ }).click();
+  const dlg = pg.getByRole('dialog');
+  await dlg.locator('select').first().selectOption('kotlin');
+  await wait(1000);
+  step('map → Kotlin code generation', (await dlg.locator('.cm-content').first().innerText()).includes('fun main()'));
+  await pg.screenshot({ path: `${OUT}/05-generate.png` });
+  await pg.keyboard.press('Escape');
+  await wait(300);
+
+  // 12. export PNG
+  await more();
+  await pg.getByRole('menu').getByRole('button', { name: /تصدير|Export/ }).click();
+  try {
+    const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 25000 }), pg.getByRole('dialog').getByRole('button', { name: /PNG/ }).first().click()]);
+    const file = await dl.path();
+    const sig = fs.readFileSync(file).subarray(0, 8).toString('hex');
+    step('export map as PNG', sig === '89504e470d0a1a0a', `${fs.statSync(file).size} bytes`);
+  } catch (e) { step('export map as PNG', false, String(e).slice(0, 120)); }
+  await pg.keyboard.press('Escape');
+  await wait(300);
+
+  // 13. dark mode + English
+  await more();
+  await pg.getByRole('button', { name: /الوضع الليلي|Dark mode/ }).click();
+  await more();
+  await pg.getByRole('button', { name: 'English' }).click();
+  await wait(600);
+  step('dark mode and English UI', await pg.evaluate(() => document.documentElement.classList.contains('dark') && document.documentElement.dir === 'ltr'));
+  await pg.screenshot({ path: `${OUT}/06-dark-en.png` });
+
+  // 14. dashboard lists the projects
+  await pg.goto(BASE + '#/dashboard');
+  await wait(900);
+  step('dashboard lists the projects', (await pg.locator('article').count()) >= 3);
+} catch (e) {
+  step('scenario completed without exceptions', false, String(e).slice(0, 300));
+}
+step('no page errors', !errors.length, errors.join('; ').slice(0, 300));
+await b.close();
+
+const passed = results.filter((r) => r.ok).length;
+fs.writeFileSync('e2e/acceptance-result.json', JSON.stringify({ results, passed, total: results.length }, null, 1));
+console.log(`${passed}/${results.length} passed`);
+process.exit(passed === results.length ? 0 : 1);

@@ -24,10 +24,10 @@
   <outline text="try" _kind="try">
     <outline text="acc.withdraw(500)" _kind="call"/>
     <outline text="catch Exception e" _kind="catch">
-      <outline text="🖨 print(&quot;Error:&quot;, e)" _kind="io"/>
+      <outline text="print(&quot;Error:&quot;, e)" _kind="io"/>
     </outline>
   </outline>
-  <outline text="🖨 print(&quot;Balance:&quot;, acc.balance)" _kind="io"/>
+  <outline text="print(&quot;Balance:&quot;, acc.balance)" _kind="io"/>
 </outline>
 </body>
 </opml>

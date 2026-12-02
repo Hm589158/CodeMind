@@ -15,7 +15,7 @@
    },
    "children": [],
    "origin": "import",
-   "label": "⌨ name(\"What is your name? \")"
+   "label": "name(\"What is your name? \")"
   },
   {
    "id": "n_mx50xupl_3_58gs",
@@ -27,7 +27,7 @@
    },
    "children": [],
    "origin": "import",
-   "label": "🖨 print(\"Hello\", name)"
+   "label": "print(\"Hello\", name)"
   }
  ],
  "origin": "import",

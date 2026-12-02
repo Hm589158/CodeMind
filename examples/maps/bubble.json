@@ -127,7 +127,7 @@
    },
    "children": [],
    "origin": "import",
-   "label": "🖨 print(bubble_sort([5, 2, 9, 1, 7]))"
+   "label": "print(bubble_sort([5, 2, 9, 1, 7]))"
   }
  ],
  "origin": "import",

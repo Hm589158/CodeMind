@@ -50,7 +50,7 @@
      },
      "children": [],
      "origin": "import",
-     "label": "🖨 print(c, to_fahrenheit(c))"
+     "label": "print(c, to_fahrenheit(c))"
     }
    ],
    "origin": "import",

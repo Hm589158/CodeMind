@@ -27,8 +27,7 @@ async function runJS(req: RunReq) {
     info: (...a: unknown[]) => out.push(a.map(fmt).join(' ')),
   };
   let src = req.code;
-  if (req.lang === 'typescript') src = transform(src, { transforms: ['typescript', 'imports'] }).code;
-  else if (/\b(import|export)\s/.test(src)) src = transform(src, { transforms: ['imports'] }).code;
+  if (/\b(import|export)\s/.test(src)) src = transform(src, { transforms: ['imports'] }).code;
   const __g = (f: () => unknown) => { try { const v = f(); return typeof v === 'function' ? undefined : fmt(v).slice(0, 80); } catch { return undefined; } };
   const __t = (line: number, vars: () => Record<string, string | undefined>) => {
     if (steps.length >= req.maxSteps) throw new Error(`Step limit reached (${req.maxSteps})`);

@@ -1,7 +1,7 @@
 {
-  "name": "codemind-ai",
-  "version": "1.0.0",
-  "description": "CodeMind AI — code ⇄ mind maps platform",
+  "name": "codemind",
+  "version": "2.0.0",
+  "description": "CodeMind — mind maps for code: code ⇄ map in 8 languages",
   "scripts": {
     "grammars": "node scripts/copy-grammars.mjs",
     "dev": "npm run grammars && vite",
@@ -9,7 +9,7 @@
     "preview": "vite preview --port 4173",
     "test": "vitest run",
     "test:server": "cd server && npm test",
-    "test:e2e": "python3 e2e/acceptance.py http://localhost:4173/",
+    "test:e2e": "node e2e/acceptance.mjs http://localhost:4173/",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -17,14 +17,10 @@
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-cpp": "^6.0.3",
     "@codemirror/lang-css": "^6.3.1",
-    "@codemirror/lang-go": "^6.0.1",
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/lang-java": "^6.0.2",
     "@codemirror/lang-javascript": "^6.2.5",
-    "@codemirror/lang-php": "^6.0.2",
     "@codemirror/lang-python": "^6.2.1",
-    "@codemirror/lang-rust": "^6.0.2",
-    "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/lint": "^6.9.8",

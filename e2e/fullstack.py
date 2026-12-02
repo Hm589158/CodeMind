@@ -7,7 +7,7 @@ def step(n, ok, d=''):
     res.append({'step': n, 'ok': bool(ok), 'detail': d}); print(('PASS ' if ok else 'FAIL ') + n + (f' — {d}' if d else ''))
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        b = await p.chromium.launch()
         ctx = await b.new_context(viewport={'width': 1500, 'height': 940})
         pg = await ctx.new_page()
         errs = []
@@ -20,7 +20,7 @@ async def main():
         await pg.get_by_role('button', name='إنشاء الحساب').click()
         await pg.wait_for_url('**/#/dashboard')
         step('sign up and session', email in await pg.locator('header').inner_text())
-        await pg.get_by_role('button', name='من كود').click()
+        await pg.get_by_role('button', name=re.compile('خريطة من كود')).click()
         await pg.wait_for_url('**/#/workspace/**')
         await pg.locator('.cm-content').first.click()
         await pg.keyboard.type('let x = 2;\nconsole.log("x is", x * 21);\n')
@@ -41,7 +41,7 @@ async def main():
         step('cloud save + view-only share link', '#/shared/' in url, url[-30:])
         await pg.keyboard.press('Escape')
         # AI assistant through the server proxy (consent required for code)
-        await pg.get_by_role('tab', name='المساعد الذكي').click()
+        await pg.get_by_role('button', name='المساعد', exact=True).click()
         await pg.get_by_label('أوافق على إرسال الكود').check() if await pg.get_by_label('أوافق على إرسال الكود').count() else None
         await pg.locator('aside').last.locator('input[type=checkbox]').check()
         await pg.get_by_role('button', name='إرسال').click()

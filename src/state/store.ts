@@ -1,0 +1,266 @@
+import { create } from 'zustand';
+import type { CNode, FileAnalysis, UIProps } from '../core/types';
+import { newId } from '../core/types';
+import type { PatchResult, EditOp } from '../core/sync';
+import type { DiagramId } from '../core/diagrams';
+import { storage } from './storage';
+import { engine } from '../engine/client';
+import { langFromFilename, LANG_BY_ID } from '../core/languages';
+import type { MapLayout } from '../features/mindmap/layout';
+
+export interface ProjectFile { path: string; content: string; lang: string }
+export interface Relation { id: string; from: string; to: string; label?: string }
+export interface Project {
+  id: string; name: string; folder?: string; createdAt: number; updatedAt: number;
+  mode: 'code' | 'design';
+  files: ProjectFile[]; activeFile: string; openFiles: string[];
+  map: CNode | null;
+  styles: Record<string, UIProps>;
+  collapsed: string[];
+  positions: Record<string, { x: number; y: number }>;
+  mapLayout?: MapLayout;
+  relations: Relation[];
+  targetLang: string;
+  cloudId?: string;
+  cloudVersion?: number;
+}
+export interface Version { id: string; projectId: string; ts: number; label: string; auto?: boolean; files: ProjectFile[]; map: CNode | null }
+export interface Settings {
+  lang: 'ar' | 'en'; theme: 'dark' | 'light'; editorTheme: 'auto' | 'one-dark' | 'light'; fontSize: number;
+  autoApply: boolean; explainDepth: 0 | 1 | 2 | 3 | 4; apiBase: string; aiConsent: boolean; aiProvider: string; aiModel: string;
+  ollamaUrl: string; defaultTarget: string; autosave: boolean;
+}
+export interface LogEntry { ts: number; level: 'info' | 'warn' | 'error'; msg: string }
+export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string }
+export type Layout = 'horizontal' | 'vertical' | 'tree' | 'radial' | 'network' | 'grid';
+
+const DEFAULT_SETTINGS: Settings = {
+  lang: 'ar', theme: 'dark', editorTheme: 'auto', fontSize: 13.5, autoApply: false, explainDepth: 2,
+  apiBase: '', aiConsent: false, aiProvider: 'anthropic', aiModel: '', ollamaUrl: 'http://localhost:11434', defaultTarget: 'python', autosave: true,
+};
+
+interface Snap { files: ProjectFile[]; map: CNode | null }
+
+interface AppState {
+  settings: Settings;
+  project: Project | null;
+  analyses: Record<string, FileAnalysis>;
+  analyzing: boolean;
+  selected: string | null;
+  multi: string[];
+  level: number;
+  diagram: DiagramId;
+  layout: Layout;
+  scope: string | null;          // node id used by flowchart/cfg/dfd (function scope)
+  past: Snap[]; future: Snap[];
+  pendingPatch: { result: PatchResult; op: EditOp; path: string } | null;
+  log: LogEntry[];
+  run: RunState;
+  trace: { step: number; active: boolean };
+  fresh: Set<string>;
+  user: { email: string; token: string } | null;
+  dirty: boolean;
+  view: { split: number; bottom: number; showCode: boolean; showMap: boolean; maximized: 'code' | 'map' | null; right: boolean; left: boolean; bottomOpen: boolean; liveSync: boolean };
+
+  setSettings(p: Partial<Settings>): void;
+  log_(level: LogEntry['level'], msg: string): void;
+  openProject(p: Project): Promise<void>;
+  closeProject(): void;
+  patchProject(p: Partial<Project>, history?: boolean): void;
+  setCode(path: string, content: string, opts?: { history?: boolean }): void;
+  analyzeNow(path?: string): Promise<void>;
+  addFile(f: ProjectFile): void;
+  removeFile(path: string): void;
+  setActiveFile(path: string): void;
+  setMap(root: CNode, history?: boolean): void;
+  select(id: string | null, multi?: boolean): void;
+  pushHistory(): void;
+  undo(): void; redo(): void;
+  save(label?: string, auto?: boolean): Promise<void>;
+  setPending(p: AppState['pendingPatch']): void;
+  setView(p: Partial<AppState['view']>): void;
+  setStyle(id: string, ui: UIProps): void;
+}
+
+let analyzeTimer: ReturnType<typeof setTimeout> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function blankProject(name: string, mode: 'code' | 'design', lang = 'python', content = ''): Project {
+  const ext = LANG_BY_ID[lang]?.exts[0] || 'txt';
+  const path = `main.${ext}`;
+  return {
+    id: newId('p'), name, createdAt: Date.now(), updatedAt: Date.now(), mode,
+    files: mode === 'code' ? [{ path, content, lang }] : [], activeFile: mode === 'code' ? path : '', openFiles: mode === 'code' ? [path] : [],
+    map: mode === 'design' ? { id: newId(), kind: 'program', name, props: { description: '' }, children: [], origin: 'map' } : null,
+    styles: {}, collapsed: [], positions: {}, relations: [], targetLang: lang,
+  };
+}
+
+export const useApp = create<AppState>((set, get) => ({
+  settings: DEFAULT_SETTINGS,
+  project: null, analyses: {}, analyzing: false, selected: null, multi: [], level: 3, diagram: 'mindmap', layout: 'horizontal', scope: null,
+  past: [], future: [], pendingPatch: null, log: [], run: { running: false, stdout: '', steps: [] }, trace: { step: 0, active: false }, fresh: new Set(),
+  user: null, dirty: false,
+  view: { split: 0.46, bottom: 190, showCode: true, showMap: true, maximized: null, right: false, left: false, bottomOpen: false, liveSync: true },
+
+  setSettings(p) {
+    const s = { ...get().settings, ...p };
+    set({ settings: s });
+    storage.set('settings', s);
+    applyChrome(s);
+  },
+  log_(level, msg) { set({ log: [...get().log.slice(-300), { ts: Date.now(), level, msg }] }); },
+
+  async openProject(p) {
+    set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, trace: { step: 0, active: false }, dirty: false, scope: null });
+    await storage.set('lastProject', p.id);
+    if (p.files.length) {
+      const files = p.files.filter((f) => LANG_BY_ID[f.lang]);
+      set({ analyzing: true });
+      try {
+        const res = await engine.analyzeProject(files.map((f) => ({ path: f.path, content: f.content, lang: f.lang })));
+        const map: Record<string, FileAnalysis> = {};
+        for (const r of res) map[r.file] = r;
+        set({ analyses: map });
+        get().log_('info', `Analyzed ${res.length} file(s) in ${res.reduce((a, r) => a + r.stats.ms, 0).toFixed(0)} ms`);
+      } catch (e) { get().log_('error', String(e)); }
+      set({ analyzing: false });
+    }
+  },
+  closeProject() { set({ project: null, analyses: {}, selected: null }); },
+
+  patchProject(p, history = false) {
+    const cur = get().project; if (!cur) return;
+    if (history) get().pushHistory();
+    set({ project: { ...cur, ...p, updatedAt: Date.now() }, dirty: true });
+    scheduleSave();
+  },
+
+  setCode(path, content, opts = {}) {
+    const cur = get().project; if (!cur) return;
+    if (opts.history) get().pushHistory();
+    const files = cur.files.map((f) => (f.path === path ? { ...f, content } : f));
+    set({ project: { ...cur, files, updatedAt: Date.now() }, dirty: true });
+    if (analyzeTimer) clearTimeout(analyzeTimer);
+    if (get().view.liveSync || opts.history) analyzeTimer = setTimeout(() => get().analyzeNow(path), 300);
+    scheduleSave();
+  },
+
+  async analyzeNow(path) {
+    const cur = get().project; if (!cur) return;
+    const f = cur.files.find((x) => x.path === (path || cur.activeFile));
+    if (!f || !LANG_BY_ID[f.lang]) return;
+    set({ analyzing: true });
+    try {
+      const prev = get().analyses[f.path];
+      const r = await engine.analyze(f.content, f.lang, f.path);
+      const fresh = new Set<string>();
+      if (prev) { const old = new Set<string>(); collectIds(prev.root, old); collectFresh(r.root, old, fresh); }
+      set({ analyses: { ...get().analyses, [f.path]: r }, fresh });
+    } catch (e) { get().log_('error', String(e)); }
+    set({ analyzing: false });
+  },
+
+  addFile(f) {
+    const cur = get().project; if (!cur) return;
+    if (cur.files.some((x) => x.path === f.path)) { get().setCode(f.path, f.content); return; }
+    set({ project: { ...cur, files: [...cur.files, f], activeFile: f.path, openFiles: [...new Set([...cur.openFiles, f.path])], mode: 'code' } });
+    setTimeout(() => get().analyzeNow(f.path), 0);
+    scheduleSave();
+  },
+  removeFile(path) {
+    const cur = get().project; if (!cur) return;
+    const files = cur.files.filter((f) => f.path !== path);
+    const an = { ...get().analyses }; delete an[path];
+    set({ analyses: an, project: { ...cur, files, openFiles: cur.openFiles.filter((p) => p !== path), activeFile: cur.activeFile === path ? files[0]?.path || '' : cur.activeFile } });
+    scheduleSave();
+  },
+  setActiveFile(path) {
+    const cur = get().project; if (!cur) return;
+    set({ project: { ...cur, activeFile: path, openFiles: [...new Set([...cur.openFiles, path])] }, selected: null });
+    if (!get().analyses[path]) get().analyzeNow(path);
+  },
+  setMap(root, history = true) {
+    if (history) get().pushHistory();
+    const cur = get().project; if (!cur) return;
+    set({ project: { ...cur, map: root, updatedAt: Date.now() }, dirty: true });
+    scheduleSave();
+  },
+  select(id, multi = false) {
+    if (multi && id) { const m = new Set(get().multi); m.has(id) ? m.delete(id) : m.add(id); set({ multi: [...m], selected: id }); }
+    else set({ selected: id, multi: id ? [id] : [] });
+  },
+  pushHistory() {
+    const cur = get().project; if (!cur) return;
+    set({ past: [...get().past.slice(-99), { files: cur.files, map: cur.map }], future: [] });
+  },
+  undo() {
+    const { past, project } = get(); if (!past.length || !project) return;
+    const prev = past[past.length - 1];
+    set({ past: past.slice(0, -1), future: [{ files: project.files, map: project.map }, ...get().future], project: { ...project, files: prev.files, map: prev.map } });
+    for (const f of prev.files) get().analyzeNow(f.path);
+    scheduleSave();
+  },
+  redo() {
+    const { future, project } = get(); if (!future.length || !project) return;
+    const nxt = future[0];
+    set({ future: future.slice(1), past: [...get().past, { files: project.files, map: project.map }], project: { ...project, files: nxt.files, map: nxt.map } });
+    for (const f of nxt.files) get().analyzeNow(f.path);
+    scheduleSave();
+  },
+  async save(label, auto = false) {
+    const p = get().project; if (!p) return;
+    await storage.saveProject(p);
+    if (label !== undefined || auto) await storage.saveVersion({ id: newId('v'), projectId: p.id, ts: Date.now(), label: label || 'auto', auto, files: p.files, map: p.map });
+    set({ dirty: false });
+  },
+  setPending(p) { set({ pendingPatch: p }); },
+  setView(p) { set({ view: { ...get().view, ...p } }); },
+  setStyle(id, ui) {
+    const p = get().project; if (!p) return;
+    if (p.mode === 'design' && p.map) {
+      const root = structuredClone(p.map);
+      const n = findIn(root, id);
+      if (n) { n.ui = { ...(n.ui || {}), ...ui }; get().setMap(root); }
+      return;
+    }
+    get().patchProject({ styles: { ...p.styles, [id]: { ...(p.styles[id] || {}), ...ui } } });
+  },
+}));
+
+function findIn(r: CNode, id: string): CNode | null { if (r.id === id) return r; for (const c of r.children) { const x = findIn(c, id); if (x) return x; } return null; }
+function collectIds(n: CNode, s: Set<string>) { s.add(n.id); n.children.forEach((c) => collectIds(c, s)); }
+function collectFresh(n: CNode, old: Set<string>, out: Set<string>) { if (!old.has(n.id)) out.add(n.id); n.children.forEach((c) => collectFresh(c, old, out)); }
+
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { if (useApp.getState().settings.autosave) useApp.getState().save(); }, 900);
+}
+
+export function applyChrome(s: Settings) {
+  document.documentElement.classList.toggle('dark', s.theme === 'dark');
+  document.documentElement.lang = s.lang;
+  document.documentElement.dir = s.lang === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.style.setProperty('--editor-font', s.fontSize + 'px');
+}
+
+export async function loadSettings() {
+  const s = await storage.get<Settings>('settings');
+  const merged = { ...DEFAULT_SETTINGS, ...(s || {}) };
+  if (!s && typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: light)').matches) merged.theme = 'light';
+  useApp.setState({ settings: merged });
+  applyChrome(merged);
+  const u = await storage.get<{ email: string; token: string }>('user');
+  if (u) useApp.setState({ user: u });
+}
+
+/** Root shown on the canvas: active file IR (code mode) or the designed map. */
+export function currentRoot(s: AppState): CNode | null {
+  const p = s.project; if (!p) return null;
+  if (p.mode === 'design') return p.map;
+  const a = s.analyses[p.activeFile];
+  if (!a) return null;
+  return a.root;
+}
+
+export function langOfPath(path: string) { return langFromFilename(path)?.id || 'text'; }

@@ -21,9 +21,9 @@
   <node TEXT="try">
     <node TEXT="acc.withdraw(500)"/>
     <node TEXT="catch Exception e">
-      <node TEXT="🖨 print(&quot;Error:&quot;, e)"/>
+      <node TEXT="print(&quot;Error:&quot;, e)"/>
     </node>
   </node>
-  <node TEXT="🖨 print(&quot;Balance:&quot;, acc.balance)"/>
+  <node TEXT="print(&quot;Balance:&quot;, acc.balance)"/>
 </node>
 </map>

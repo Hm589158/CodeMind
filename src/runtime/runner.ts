@@ -2,7 +2,7 @@ import RunnerWorker from './runner.worker.ts?worker';
 
 export interface RunResult { stdout: string; error?: string; steps: [number, string, Record<string, string>][]; ms: number; timedOut?: boolean }
 export const PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
-export const RUNNABLE = new Set(['python', 'javascript', 'typescript']);
+export const RUNNABLE = new Set(['python', 'javascript']);
 
 let worker: Worker | null = null;
 let seq = 0;

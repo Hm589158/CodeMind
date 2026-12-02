@@ -197,7 +197,7 @@
        },
        "children": [],
        "origin": "import",
-       "label": "🖨 print(\"Error:\", e)"
+       "label": "print(\"Error:\", e)"
       }
      ],
      "origin": "import",
@@ -217,7 +217,7 @@
    },
    "children": [],
    "origin": "import",
-   "label": "🖨 print(\"Balance:\", acc.balance)"
+   "label": "print(\"Balance:\", acc.balance)"
   }
  ],
  "origin": "import",

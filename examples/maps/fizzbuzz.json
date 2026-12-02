@@ -31,7 +31,7 @@
        },
        "children": [],
        "origin": "import",
-       "label": "🖨 print(\"FizzBuzz\")"
+       "label": "print(\"FizzBuzz\")"
       },
       {
        "id": "n_mx50xupm_j_f1jx",
@@ -50,7 +50,7 @@
          },
          "children": [],
          "origin": "import",
-         "label": "🖨 print(\"Fizz\")"
+         "label": "print(\"Fizz\")"
         }
        ],
        "origin": "import",
@@ -73,7 +73,7 @@
          },
          "children": [],
          "origin": "import",
-         "label": "🖨 print(\"Buzz\")"
+         "label": "print(\"Buzz\")"
         }
        ],
        "origin": "import",
@@ -94,7 +94,7 @@
          },
          "children": [],
          "origin": "import",
-         "label": "🖨 print(i)"
+         "label": "print(i)"
         }
        ],
        "origin": "import",

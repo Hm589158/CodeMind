@@ -3,7 +3,6 @@ import type { FileAnalysis } from '../core/types';
 import type { EditOp, PatchResult } from '../core/sync';
 import type { GenOptions, GenResult } from '../core/codegen';
 import type { CNode } from '../core/types';
-import type { Graph } from '../core/graph';
 
 /** RPC client for the analysis engine worker. Long jobs can be cancelled (the worker is restarted). */
 let worker: Worker | null = null;
@@ -38,7 +37,6 @@ export const engine = {
   edit: (code: string, analysis: FileAnalysis, op: EditOp) => call<PatchResult>('edit', { code, analysis, op }),
   detect: (code: string, filename?: string) => call<string>('detect', { code, filename }),
   generate: (root: CNode, opts: GenOptions) => call<GenResult>('generate', { root, opts }),
-  ast: (code: string, lang: string, max = 600) => call<Graph>('ast', { code, lang, max }),
   /** Abort everything in flight (e.g. a huge project analysis). */
   cancel() {
     worker?.terminate(); worker = null;

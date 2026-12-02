@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { analyzeCode } from '../src/core/analyze';
-import { mindmap } from '../src/core/graph';
+import { mindmap } from '../src/core/diagrams';
 import { generate } from '../src/core/codegen';
 import { applyEdit } from '../src/core/sync';
 import { countNodes, walk, type CNode } from '../src/core/types';

@@ -42,13 +42,13 @@ export function labelOf(n: CNode): string {
     case 'break': return 'break';
     case 'continue': return 'continue';
     case 'call': return `${cut(p.callee || n.name, 36)}(${cut(p.args, 30)})`;
-    case 'io': return `${p.direction === 'in' ? '⌨ ' : '🖨 '}${cut(p.callee || n.name, 28)}(${cut(p.args || p.prompt, 34)})`;
+    case 'io': return `${cut(p.callee || n.name, 28)}(${cut(p.args || p.prompt, 34)})`;
     case 'statement': return cut(p.text, 60);
     case 'comment': return `# ${cut(p.text, 50)}`;
     case 'element': return `<${n.name}>${p.text ? ' ' + cut(p.text, 30) : ''}`;
     case 'rule': return cut(n.name, 50);
     case 'query': return cut(p.text, 60);
-    case 'note': return cut(n.name || p.description, 60);
+    case 'note': return cut(n.name || p.description, 240);
     default: return n.name || n.kind;
   }
 }

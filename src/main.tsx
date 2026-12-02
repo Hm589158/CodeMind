@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import './styles.css';
-import { App } from './App';
-import { loadSettings } from './store';
+import { App } from './app/App';
+import { loadSettings } from './state/store';
 
 (window as unknown as { __pwaPrompt?: Event }).__pwaPrompt = undefined;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); (window as unknown as { __pwaPrompt?: Event }).__pwaPrompt = e; });

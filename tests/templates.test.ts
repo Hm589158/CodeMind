@@ -6,7 +6,7 @@ import { checkMap } from '../src/core/codegen';
 
 // templates.ts uses import.meta.glob (vite) — re-declare the outlines here through the same parser
 import fs from 'node:fs';
-const src = fs.readFileSync('src/templates.ts', 'utf8');
+const src = fs.readFileSync('src/features/projects/templates.ts', 'utf8').split('IDEA_TEMPLATES')[0];
 const outlines = [...src.matchAll(/id: '(\w+)'[^`]*`([^`]*)`/g)].map((m) => ({ id: m[1], outline: m[2] }));
 const EXPECT: Record<string, string> = {
   calc: '9 18', fizzbuzz: 'FizzBuzz', grades: '95 A', bank: 'Balance: 100.0', bubble: '[1, 2, 5, 7, 9]', binsearch: '3', temp: '100 212.0',

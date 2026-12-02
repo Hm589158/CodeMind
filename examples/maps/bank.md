@@ -16,5 +16,5 @@
 - try
   - acc.withdraw(500)
   - catch Exception e
-    - 🖨 print("Error:", e)
-- 🖨 print("Balance:", acc.balance)
+    - print("Error:", e)
+- print("Balance:", acc.balance)

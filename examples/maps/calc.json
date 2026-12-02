@@ -122,7 +122,7 @@
    },
    "children": [],
    "origin": "import",
-   "label": "🖨 print(calculate(6, 3, \"+\"), calculate(6…)"
+   "label": "print(calculate(6, 3, \"+\"), calculate(6…)"
   }
  ],
  "origin": "import",

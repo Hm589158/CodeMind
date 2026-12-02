@@ -123,7 +123,7 @@
      },
      "children": [],
      "origin": "import",
-     "label": "🖨 print(s, classify(s))"
+     "label": "print(s, classify(s))"
     }
    ],
    "origin": "import",

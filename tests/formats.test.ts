@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import { toOPML, toFreeMind, toMarkdown, toXMindContent, fromXmlOutline, fromMarkdown, fromXMindContent, fromMermaidMindmap, importText, nodeFromLabel } from '../src/core/formats';
-import { toMermaidMindmap } from '../src/core/graph';
+import { toMermaidMindmap } from '../src/core/diagrams';
 import { generate } from '../src/core/codegen';
 import { runFiles } from './run-lang';
 import type { CNode } from '../src/core/types';
