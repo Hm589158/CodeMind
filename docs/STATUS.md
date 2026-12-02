@@ -11,10 +11,15 @@
 | Kotlin | ✅ full (primary and secondary constructors, expression bodies, ranges, `when`) | ✅ new (🟡 syntax-checked; compiled when kotlinc is available) | ❌ |
 | C# | ✅ full | ✅ (🟡 syntax-checked; compiled when dotnet is available) | ❌ |
 | C++ | ✅ full | ✅ (compiled with g++ and run) | ❌ |
-| HTML | ✅ element structure | — | — |
-| CSS | ✅ rules and selectors | — | — |
+| HTML | ✅ elements, attributes, scripts | ✅ markup; pages from idea maps and programs | ✅ live preview |
+| CSS | ✅ rules, at-rules, declarations | ✅ stylesheets | ✅ applied in the page preview |
 
 Removed: TypeScript, C, Go, Rust, PHP, Ruby, Swift, Dart, Bash, R, MATLAB, SQL.
+
+## Choosing the language
+- ✅ Language picker in the top bar: the language of the open file (its extension follows, e.g. `main.py` → `main.kt`) or, in idea maps, the language to generate.
+- ✅ "Map from code" asks for the language first, with an empty file or an example.
+- ✅ The generation dialog shows all 8 languages as buttons (programming and web); HTML/CSS files only convert into each other.
 
 ## Mind map
 - ✅ New custom engine (HTML + SVG) instead of React Flow: central topic, coloured tapered branches, hierarchical sizes.

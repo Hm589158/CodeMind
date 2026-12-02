@@ -40,4 +40,17 @@ Checked and **not** a problem: mapping a 2,400-line pasted file takes about 0.5 
 - `e2e/acceptance.mjs`: Esc cancels a new topic; idea maps have no dead "Code" export; sign-up explains the missing server.
 - `e2e/touch.mjs`: every main page fits an iPhone SE screen.
 
-Results after the fixes: **85 unit tests, 24 desktop browser steps and 23 phone/touch steps — all passing.**
+Results after the first round of fixes: 85 unit tests, 24 desktop browser steps and 23 phone/touch steps — all passing.
+
+## Follow-up: choosing the language, HTML and CSS
+
+| # | Problem | Fix |
+|---|---|---|
+| 14 | It was not clear **where to choose the language**: a bare dropdown in the top bar (hidden on phones), a dropdown inside the generation dialog, and new code projects silently started in Python | One **language picker** everywhere (top bar, code header, generation dialog) with programming and web groups; "Map from code" asks for the language first; idea maps show the target language next to **Generate code** |
+| 15 | **No HTML or CSS** as targets; HTML/CSS maps could not be turned back into code | New HTML and CSS generators (markup, pages from idea maps and programs, stylesheets), typed web topics, HTML element and CSS rule in the insert list, live sandboxed preview |
+| 16 | Changing a file's language kept the old extension (`main.py` holding Kotlin) | The extension follows the language |
+| 17 | "Start from code" on the home page always created a **Python** file, whatever language the demo showed | Uses the language shown in the demo |
+| 18 | Python built-ins (`sum`, `max`, `round(x, 1)`, `math.sqrt`) were copied as-is into other languages, so translated programs **crashed at run time** (the syntax check passed) | Translated for every target; covered by a test that runs the translated program |
+| 19 | The analysis dropped HTML attributes, `<script>`/`<style>` content and the `@media` keyword | Kept, so HTML/CSS round-trip exactly |
+
+Results: **93 unit tests, 27 desktop browser steps and 23 phone/touch steps — all passing.**

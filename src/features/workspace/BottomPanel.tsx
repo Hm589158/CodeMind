@@ -8,6 +8,7 @@ import { walk, type CNode } from '../../core/types';
 import { summarize } from '../../core/explain';
 import { ProblemsPanel } from './panels';
 import { languageName } from '../../state/actions';
+import { PreviewFrame } from '../preview/PreviewFrame';
 
 export type BottomTab = 'output' | 'trace' | 'problems' | 'tests' | 'log' | 'info';
 
@@ -83,7 +84,8 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
   };
 
   const changed = useMemo(() => new Set(step ? Object.keys(step[2]).filter((k) => !prev || prev[2][k] !== step[2][k]) : []), [step, prev]);
-  const tabs: [BottomTab, string][] = [['output', t('المخرجات', 'Output')], ['trace', t('تتبع التنفيذ', 'Execution trace')], ['problems', t('الأخطاء', 'Problems') + (a?.diagnostics.filter((d) => d.severity === 'error').length ? ` (${a.diagnostics.filter((d) => d.severity === 'error').length})` : '')], ['tests', t('الاختبارات', 'Tests')], ['log', t('سجل العمليات', 'Activity log')], ['info', t('معلومات التحليل', 'Analysis info')]];
+  const web = !!f && (f.lang === 'html' || f.lang === 'css');
+  const tabs: [BottomTab, string][] = [['output', web ? t('المعاينة', 'Preview') : t('المخرجات', 'Output')], ['trace', t('تتبع التنفيذ', 'Execution trace')], ['problems', t('الأخطاء', 'Problems') + (a?.diagnostics.filter((d) => d.severity === 'error').length ? ` (${a.diagnostics.filter((d) => d.severity === 'error').length})` : '')], ['tests', t('الاختبارات', 'Tests')], ['log', t('سجل العمليات', 'Activity log')], ['info', t('معلومات التحليل', 'Analysis info')]];
   const sum = root ? summarize(root) : null;
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -91,7 +93,8 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {tab === 'output' && (
+        {tab === 'output' && f && (f.lang === 'html' || f.lang === 'css') && <div className="flex h-full min-h-0 flex-col"><PreviewFrame /></div>}
+        {tab === 'output' && !(f && (f.lang === 'html' || f.lang === 'css')) && (
           <div className="flex h-full min-h-0 flex-col md:flex-row">
             <pre className="mono min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-2.5 text-[12.5px] ltr" aria-live="polite">
               {s.run.running ? (s.run.status === 'loading-python' ? t('جارٍ تحميل بيئة Python (Pyodide) لأول مرة — يتطلب الإنترنت…', 'Loading Python (Pyodide) for the first time — needs internet…') : t('جارٍ التشغيل في بيئة معزولة…', 'Running in an isolated sandbox…')) : s.run.stdout}

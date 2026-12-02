@@ -71,7 +71,11 @@ try {
   step('editing the code updates the map', (await pg.locator('.mm-topic', { hasText: 'extra(x)' }).count()) === 1);
 
   // 5. switch the file to JavaScript and run it in the sandbox
-  await pg.getByRole('combobox', { name: /لغة البرمجة|Programming language/ }).selectOption('javascript');
+  // the language button in the top bar changes the file's language; the extension follows
+  await pg.locator('header').getByRole('button', { name: /Language of|لغة / }).click();
+  await pg.getByRole('menuitemradio', { name: /JavaScript/ }).click();
+  await wait(600);
+  step('the language picker switches the file to JavaScript (main.py → main.js)', (await pg.locator('[data-pane=code]').innerText()).includes('main.js'));
   await pg.locator('.cm-content').first().click();
   await pg.keyboard.press('Control+A');
   await pg.keyboard.press('Delete');
@@ -163,16 +167,42 @@ try {
   await pg.getByRole('tab', { name: /هياكل برامج|Program maps/ }).click();
   await pg.locator('button.card').nth(3).click();
   await pg.waitForSelector('.mm-topic', { timeout: 15000 });
-  await pg.getByRole('button', { name: /توليد الكود|Generate code/ }).click();
+  await pg.getByRole('button', { name: /^(Generate code|توليد الكود) \(/ }).click();
   const dlg = pg.getByRole('dialog');
-  await dlg.locator('select').first().selectOption('kotlin');
+  await dlg.getByRole('radio', { name: /Kotlin/ }).click();
   await wait(1000);
   step('map → Kotlin code generation', (await dlg.locator('.cm-content').first().innerText()).includes('fun main()'));
   await pg.screenshot({ path: `${OUT}/05-generate.png` });
   await pg.keyboard.press('Escape');
   await wait(300);
 
+  // 11b. the same map as a web page with its stylesheet, previewed live
+  await pg.getByRole('button', { name: /^(Generate code|توليد الكود) \(/ }).click();
+  await pg.getByRole('dialog').getByRole('radio', { name: /HTML/ }).click();
+  await wait(1000);
+  const tabs = await pg.getByRole('dialog').getByRole('tab').allInnerTexts();
+  await pg.getByRole('dialog').getByRole('button', { name: /^Preview$|^معاينة$/ }).click();
+  await wait(800);
+  const frame = pg.frameLocator('[role=dialog] iframe');
+  step('map → HTML page + CSS, with a live preview', tabs.includes('index.html') && tabs.includes('style.css') && (await frame.locator('h1').innerText()).length > 0);
+  await pg.keyboard.press('Escape');
+  await wait(300);
+
+  // 11c. "Map from code" asks for the language first, e.g. an HTML page with its preview
+  await pg.goto(BASE + '#/dashboard');
+  await pg.getByRole('button', { name: /خريطة من كود|Map from code/ }).click();
+  await pg.getByRole('radio', { name: 'HTML' }).click();
+  await pg.getByRole('button', { name: /ابدأ بمثال|Start with an example/ }).click();
+  await pg.waitForURL('**/#/workspace/**');
+  await pg.waitForSelector('.mm-topic', { timeout: 15000 });
+  await pg.getByRole('button', { name: /^(Preview|معاينة)$/ }).first().click();
+  await wait(1000);
+  step('HTML project: language chosen up front, map of elements and live preview', (await pg.locator('header').innerText()).includes('HTML') && (await pg.frameLocator('main iframe').locator('h1').innerText()) === 'Hello');
+
   // 12. export PNG
+  await pg.goto(BASE + '#/templates');
+  await pg.locator('button.card').first().click();
+  await pg.waitForSelector('.mm-topic');
   await more();
   await pg.getByRole('menu').getByRole('button', { name: /تصدير|Export/ }).click();
   try {

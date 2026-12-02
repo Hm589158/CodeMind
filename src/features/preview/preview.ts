@@ -1,6 +1,8 @@
 import type { ProjectFile } from '../../state/store';
 
 const base = (p: string) => p.split('/').pop() || p;
+/** A file next to the page (not a web address): it can only come from the project. */
+const isLocal = (u: string) => !/^([a-z][\w+.-]*:|\/\/)/i.test(u);
 
 /**
  * Builds a self-contained page for the sandboxed preview: local stylesheets and scripts referenced by the HTML
@@ -15,11 +17,13 @@ export function buildPreview(files: ProjectFile[], active: ProjectFile | undefin
     .replace(/<link\b[^>]*\brel=["']?stylesheet["']?[^>]*>/gi, (tag) => {
       const href = tag.match(/\bhref=["']?([^"'\s>]+)/i)?.[1];
       const css = href && find(href, 'css');
-      return css ? `<style>\n${css.content}\n</style>` : tag;
+      if (css) return `<style>\n${css.content}\n</style>`;
+      return href && isLocal(href) ? `<!-- ${href} is not in the project -->` : tag;
     })
     .replace(/<script\b([^>]*)\bsrc=["']?([^"'\s>]+)["']?([^>]*)>\s*<\/script>/gi, (tag, _a, src) => {
       const js = find(src, 'javascript');
-      return js ? `<script>\n${js.content.replace(/<\/script/gi, '<\\/script')}\n</script>` : tag;
+      if (js) return `<script>\n${js.content.replace(/<\/script/gi, '<\\/script')}\n</script>`;
+      return isLocal(src) ? `<!-- ${src} is not in the project -->` : tag;
     });
   // a stylesheet being edited without being linked from the page is still applied
   if (active.lang === 'css' && !page.content.includes(base(active.path))) {

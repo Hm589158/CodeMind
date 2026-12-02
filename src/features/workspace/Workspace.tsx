@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Play, Share2, Download, Upload, Settings as Cog, Undo2, Redo2, Moon, Sun, Languages, Loader2, X, Code2, Wand2, MoreHorizontal,
   ListTree, Files, History, Map as MapIcon, Columns2, FileCode2, ChevronDown, RefreshCw, Copy as CopyIcon, Keyboard, SlidersHorizontal,
-  Sparkles, Bot, ShieldCheck, Terminal, Check,
+  Sparkles, Bot, ShieldCheck, Terminal, Check, Eye,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -22,8 +22,11 @@ import { Modal } from '../../shared/ui/Modal';
 import { findNode, type CNode } from '../../core/types';
 import { LANGUAGES, LANG_BY_ID } from '../../core/languages';
 import { DIAGRAMS, type DiagramId } from '../../core/diagrams';
-import { nodeAtOffset, loadProjectById, codeToDesignMap } from '../../state/actions';
+import { nodeAtOffset, loadProjectById, codeToDesignMap, setFileLanguage } from '../../state/actions';
 import { RUNNABLE } from '../../runtime/runner';
+import { GEN_TARGETS } from '../../core/codegen';
+import { LanguagePicker } from '../../shared/ui/LanguagePicker';
+import { langName } from '../../shared/langMeta';
 import { useNarrow, usePhone } from '../../shared/useDevice';
 
 type Inspect = 'details' | 'explain' | 'ai' | 'checks';
@@ -78,7 +81,11 @@ export function Workspace({ id }: { id: string }) {
   }, []);
 
   const save = useCallback(async () => { await useApp.getState().save(new Date().toLocaleString()); useApp.getState().log_('info', t('تم الحفظ', 'Saved')); }, [t]);
-  const run = useCallback(() => { runActive(); setConsoleTab('output'); useApp.getState().setView({ bottomOpen: true }); }, []);
+  const run = useCallback(() => {
+    const st = useApp.getState(); const f = st.project?.files.find((x) => x.path === st.project?.activeFile);
+    if (f && f.lang !== 'html' && f.lang !== 'css') runActive(); // web files are previewed instead of run
+    setConsoleTab('output'); st.setView({ bottomOpen: true });
+  }, []);
   const openInspector = useCallback((tab: Inspect | 'format' = 'details') => setInspect(tab === 'format' ? 'details' : tab), []);
 
   useEffect(() => {
@@ -123,6 +130,9 @@ export function Workspace({ id }: { id: string }) {
   const showMap = viewMode !== 'code';
   const errCount = s.analyses[p.activeFile]?.diagnostics.filter((d) => d.severity === 'error').length || 0;
   const runnable = !!file && RUNNABLE.has(file.lang);
+  const web = !!file && (file.lang === 'html' || file.lang === 'css');
+  const target = (GEN_TARGETS as readonly string[]).includes(p.targetLang) ? p.targetLang : 'python';
+  const preview = () => { setConsoleTab('output'); s.setView({ bottomOpen: true }); };
   const askAI = (n: CNode) => { setInspect('ai'); setSeed({ task: 'explain-node', text: undefined, nonce: Date.now() }); s.select(n.id); };
   const leftTabs: [LeftTab, typeof ListTree, string][] = [['outline', ListTree, t('المخطط التفصيلي', 'Outline')], ...(code ? [['files', Files, t('الملفات', 'Files')] as [LeftTab, typeof ListTree, string]] : []), ['history', History, t('الإصدارات', 'Versions')]];
   const inspectTabs: [Inspect, typeof ListTree, string][] = [['details', SlidersHorizontal, t('التفاصيل', 'Details')], ['explain', Sparkles, t('الشرح', 'Explain')], ['ai', Bot, t('المساعد', 'Assistant')], ['checks', ShieldCheck, t('الفحص', 'Checks')]];
@@ -139,12 +149,7 @@ export function Workspace({ id }: { id: string }) {
             <span aria-live="polite">{s.dirty ? '· ' + t('غير محفوظ', 'unsaved') : '· ' + t('محفوظ', 'saved')}</span>
           </span>
         </div>
-        {code && file && (
-          <select className="field hidden h-8 w-auto md:block" value={file.lang} aria-label={t('لغة البرمجة', 'Programming language')}
-            onChange={(e) => { const files = p.files.map((f) => (f.path === file.path ? { ...f, lang: e.target.value } : f)); s.patchProject({ files }); setTimeout(() => s.analyzeNow(file.path), 0); }}>
-            {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-        )}
+        {code && file && !phone && <LanguagePicker mode="file" value={file.lang} fileName={file.path.split('/').pop()} onChange={(l) => setFileLanguage(file.path, l)} className="shrink-0" />}
 
         {code && (
           <div className="seg shrink-0 sm:mx-auto" role="tablist" aria-label={t('العرض', 'View')}>
@@ -160,8 +165,11 @@ export function Workspace({ id }: { id: string }) {
             <button className="icon-btn" onClick={() => s.undo()} disabled={!s.past.length} aria-label={t('تراجع', 'Undo')} title="Ctrl+Z"><Undo2 size={17} /></button>
             <button className="icon-btn" onClick={() => s.redo()} disabled={!s.future.length} aria-label={t('إعادة', 'Redo')} title="Ctrl+Y"><Redo2 size={17} /></button>
           </div>
-          {code && <button className="btn btn-primary" aria-label={t('تشغيل', 'Run')} onClick={run} disabled={!runnable || s.run.running} title={runnable ? 'Ctrl+Enter' : t('التشغيل في المتصفح متاح لـ Python و JavaScript', 'In-browser run is available for Python and JavaScript')}>{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden sm:inline">{t('تشغيل', 'Run')}</span></button>}
-          <button className={`btn ${code ? '' : 'btn-primary'}`} aria-label={code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')} onClick={() => setModal('gen')} disabled={!root} title="Ctrl+Shift+G"><Wand2 size={15} /><span className="hidden md:inline">{code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')}</span></button>
+          {code && (web
+            ? <button className="btn btn-primary" aria-label={t('معاينة', 'Preview')} onClick={preview} title={t('معاينة الصفحة', 'Preview the page')}><Eye size={15} /><span className="hidden sm:inline">{t('معاينة', 'Preview')}</span></button>
+            : <button className="btn btn-primary" aria-label={t('تشغيل', 'Run')} onClick={run} disabled={!runnable || s.run.running} title={runnable ? 'Ctrl+Enter' : t('التشغيل في المتصفح متاح لـ Python و JavaScript، ومعاينة HTML', 'In-browser run is available for Python and JavaScript, and preview for HTML')}>{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden sm:inline">{t('تشغيل', 'Run')}</span></button>)}
+          {!code && <LanguagePicker mode="target" value={target} onChange={(l) => s.patchProject({ targetLang: l })} compact={phone} align="end" />}
+          {(!code || !phone) && <button className={`btn ${code ? '' : 'btn-primary'}`} aria-label={code ? t('ترجمة إلى لغة أخرى', 'Translate to another language') : `${t('توليد الكود', 'Generate code')} (${langName(target)})`} onClick={() => setModal('gen')} disabled={!root} title="Ctrl+Shift+G"><Wand2 size={15} /><span className="hidden md:inline">{code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')}</span></button>}
           <button className="btn hidden sm:inline-flex" aria-label={t('مشاركة', 'Share')} onClick={() => setModal('share')}><Share2 size={15} /><span className="hidden lg:inline">{t('مشاركة', 'Share')}</span></button>
           <div className="relative" ref={moreRef}>
             <button className="btn btn-icon" onClick={() => setMore(!more)} aria-expanded={more} aria-label={t('المزيد', 'More')}><MoreHorizontal size={17} /></button>
@@ -170,6 +178,7 @@ export function Workspace({ id }: { id: string }) {
                 <button className="menu-item" onClick={() => setModal('import')}><Upload size={16} />{t('استيراد…', 'Import…')}</button>
                 <button className="menu-item" onClick={() => setModal('export')}><Download size={16} />{t('تصدير…', 'Export…')}</button>
                 <button className="menu-item sm:hidden" onClick={() => setModal('share')}><Share2 size={16} />{t('مشاركة', 'Share')}</button>
+                {code && phone && <button className="menu-item" onClick={() => setModal('gen')} disabled={!root}><Wand2 size={16} />{t('ترجمة إلى لغة أخرى', 'Translate to another language')}</button>}
                 {phone && <button className="menu-item" onClick={() => { setInspect(null); setLeft('history'); }}><History size={16} />{t('الإصدارات', 'Versions')}</button>}
                 {code && <>
                   <div className="my-1 border-t border-line" />
@@ -233,7 +242,7 @@ export function Workspace({ id }: { id: string }) {
                   ))}
                   <div className="ms-auto flex shrink-0 items-center gap-2 px-3 text-[12px] text-muted">
                     {errCount > 0 ? <button className="text-danger" onClick={() => setInspect('checks')}>● {errCount} {t('خطأ', 'errors')}</button> : <span className="text-ok">● {t('سليم', 'Valid')}</span>}
-                    <span>{LANG_BY_ID[file.lang]?.name}</span>
+                    <LanguagePicker mode="file" value={file.lang} fileName={file.path.split('/').pop()} onChange={(l) => setFileLanguage(file.path, l)} compact align="end" className="[&>button]:h-7 [&>button]:text-[12px]" />
                     {s.analyzing && <Loader2 size={13} className="animate-spin text-brand" />}
                   </div>
                 </div>

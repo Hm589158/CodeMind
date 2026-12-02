@@ -368,3 +368,22 @@ export function nodeAtOffset(root: CNode, offset: number): CNode | null {
 }
 
 export function languageName(id: string) { return LANG_BY_ID[id]?.name || id; }
+
+/** Change the language of a code file; its extension follows (main.py → main.kt) and it is re-analysed. */
+export function setFileLanguage(path: string, lang: string) {
+  const st = S(); const p = st.project; if (!p) return;
+  const f = p.files.find((x) => x.path === path); if (!f || f.lang === lang) return;
+  const spec = LANG_BY_ID[lang]; if (!spec) return;
+  const ext = path.includes('.') ? path.split('.').pop()! : '';
+  let next = path;
+  if (!ext || LANG_BY_ID[f.lang]?.exts.includes(ext)) {
+    next = (ext ? path.slice(0, -ext.length - 1) : path) + '.' + spec.exts[0];
+    if (next !== path && p.files.some((x) => x.path === next)) next = path; // never overwrite another file
+  }
+  const files = p.files.map((x) => (x.path === path ? { ...x, path: next, lang } : x));
+  const ren = (x: string) => (x === path ? next : x);
+  const analyses = { ...st.analyses }; delete analyses[path];
+  useApp.setState({ analyses });
+  st.patchProject({ files, openFiles: p.openFiles.map(ren), activeFile: ren(p.activeFile), targetLang: lang }, true);
+  setTimeout(() => S().analyzeNow(next), 0);
+}

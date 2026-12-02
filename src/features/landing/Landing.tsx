@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Moon, Sun, Languages, FileCode2, Lightbulb, Network, Wand2, Play, GraduationCap, ArrowLeft, ArrowRight, Keyboard, Presentation } from 'lucide-react';
 import { useApp } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -9,6 +9,7 @@ import type { CNode } from '../../core/types';
 import { LANGUAGES } from '../../core/languages';
 import { createProject } from '../../state/actions';
 import { generate, type Target } from '../../core/codegen';
+import { LANG_COLORS } from '../../shared/langMeta';
 
 const DEMO = `def classify(score):
     # letter grade for one score
@@ -24,25 +25,67 @@ for s in scores:
     print(s, classify(s))
 `;
 
-const DEMO_LANGS: [Target, string][] = [['python', 'Python'], ['javascript', 'JavaScript'], ['java', 'Java'], ['kotlin', 'Kotlin'], ['csharp', 'C#'], ['cpp', 'C++']];
-export const LANG_COLORS: Record<string, string> = { python: '#3572A5', javascript: '#E2B400', java: '#B07219', kotlin: '#A97BFF', csharp: '#178600', cpp: '#F34B7D', html: '#E34C26', css: '#563D7C' };
+const DEMO_LANGS: [Target | 'html' | 'css', string][] = [['python', 'Python'], ['javascript', 'JavaScript'], ['java', 'Java'], ['kotlin', 'Kotlin'], ['csharp', 'C#'], ['cpp', 'C++'], ['html', 'HTML'], ['css', 'CSS']];
+
+const WEB_DEMO: Record<'html' | 'css', string> = {
+  html: `<!DOCTYPE html>
+<html>
+  <head>
+    <title>Shop</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header>
+      <h1>Shop</h1>
+      <nav><a href="#">Home</a><a href="#">Cart</a></nav>
+    </header>
+    <main>
+      <section class="product">
+        <h2>Coffee</h2>
+        <p>Fresh beans</p>
+        <button class="buy">Buy</button>
+      </section>
+    </main>
+  </body>
+</html>
+`,
+  css: `:root { --brand: #5b5bd6; }
+
+body { margin: 0; font-family: system-ui, sans-serif; }
+
+header { display: flex; justify-content: space-between; }
+
+.product { padding: 16px; border-radius: 12px; }
+
+.buy { background: var(--brand); color: white; }
+
+@media (max-width: 600px) {
+  header { flex-direction: column; }
+}
+`,
+};
 
 export function Landing() {
   const t = useT();
   const s = useApp();
-  const [lang, setLang] = useState<Target>('python');
+  const [lang, setLang] = useState<Target | 'html' | 'css'>('python');
+  const program = useRef<{ root: CNode; lang: Target } | null>(null);
   const [code, setCode] = useState(DEMO);
   const [root, setRoot] = useState<CNode | null>(null);
   const [ms, setMs] = useState(0);
   useEffect(() => {
     const h = setTimeout(async () => {
-      try { const a = await engine.analyze(code, lang, 'demo'); setRoot(a.root); setMs(a.stats.ms); } catch { /* keep last map */ }
+      try {
+        const a = await engine.analyze(code, lang, 'demo'); setRoot(a.root); setMs(a.stats.ms);
+        if (lang !== 'html' && lang !== 'css') program.current = { root: a.root, lang };
+      } catch { /* keep last map */ }
     }, 220);
     return () => clearTimeout(h);
   }, [code, lang]);
-  const switchLang = (to: Target) => {
+  const switchLang = (to: Target | 'html' | 'css') => {
     if (to === lang || !root) return;
-    setCode(generate(root, { lang: to, sourceLang: lang, comments: true }).main);
+    if (to === 'html' || to === 'css') setCode(WEB_DEMO[to]);   // web languages show their own example
+    else if (program.current) setCode(generate(program.current.root, { lang: to, sourceLang: program.current.lang, comments: true }).main);
     setLang(to);
   };
   const rtl = s.settings.lang === 'ar';
@@ -73,11 +116,11 @@ export function Landing() {
           <span className="bg-gradient-to-l from-[#7A4FD9] to-[#4F7DF3] bg-clip-text text-transparent">{t('وصمّم برامجك كخريطة ذهنية.', 'Design programs as mind maps.')}</span>
         </h1>
         <p className="mx-auto mt-5 max-w-2xl text-[16.5px] leading-8 text-muted">
-          {t('الصق الكود فيتحوّل إلى خريطة ذهنية ملوّنة تتفرّع فيها الأصناف والدوال والشروط والحلقات. عدّل الخريطة فيتعدّل الكود، أو ابدأ بفكرة وولّد منها كودًا بست لغات.',
-            'Paste code and watch it become a colourful mind map of classes, functions, conditions and loops. Edit the map and the code follows — or start from an idea and generate code in six languages.')}
+          {t('الصق الكود فيتحوّل إلى خريطة ذهنية ملوّنة تتفرّع فيها الأصناف والدوال والشروط والحلقات. عدّل الخريطة فيتعدّل الكود، أو ابدأ بفكرة وولّد منها كودًا بأي من اللغات الثماني.',
+            'Paste code and watch it become a colourful mind map of classes, functions, conditions and loops. Edit the map and the code follows — or start from an idea and generate code in any of the eight languages.')}
         </p>
         <div className="mx-auto mt-8 grid max-w-3xl gap-3 sm:grid-cols-2">
-          <button className="card group flex items-start gap-3 p-4 text-start transition hover:border-brand hover:shadow-[var(--shadow-md)]" onClick={() => createProject({ name: t('مشروع من كود', 'Project from code'), mode: 'code', lang: 'python', content: code })}>
+          <button className="card group flex items-start gap-3 p-4 text-start transition hover:border-brand hover:shadow-[var(--shadow-md)]" onClick={() => createProject({ name: t('مشروع من كود', 'Project from code'), mode: 'code', lang, content: code })}>
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#4F7DF3]/12 text-[#4F7DF3]"><FileCode2 size={22} /></span>
             <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold">{t('ابدأ من الكود', 'Start from code')}</span><span className="mt-0.5 block text-[13px] text-muted">{t('الصق كودًا أو افتح ملفات أو مستودع GitHub', 'Paste code, open files or a GitHub repo')}</span></span>
             <Arrow size={18} className="mt-3 text-muted transition group-hover:text-brand" />
@@ -115,7 +158,7 @@ export function Landing() {
         <div className="mx-auto grid max-w-6xl gap-6 px-5 py-14 sm:grid-cols-2 lg:grid-cols-3">
           {([
             [Network, '#4F7DF3', t('من الكود إلى الخريطة', 'Code → map'), t('محلل نحوي حقيقي يبني خريطة بخمسة مستويات تفصيل، ويربط كل فكرة بسطرها في الكود.', 'A real parser builds a map with five levels of detail, linking each topic to its line of code.')],
-            [Wand2, '#8E5BE8', t('من الخريطة إلى الكود', 'Map → code'), t('صمّم البرنامج بالأفكار ثم ولّده بلغة Python أو JavaScript أو Java أو Kotlin أو C# أو C++ مع اختبارات.', 'Design with ideas, then generate Python, JavaScript, Java, Kotlin, C# or C++ — with tests.')],
+            [Wand2, '#8E5BE8', t('من الخريطة إلى الكود', 'Map → code'), t('صمّم البرنامج بالأفكار ثم ولّده بلغة Python أو JavaScript أو Java أو Kotlin أو C# أو C++ مع اختبارات، أو صفحة ويب بـ HTML و CSS.', 'Design with ideas, then generate Python, JavaScript, Java, Kotlin, C# or C++ with tests — or a web page with HTML and CSS.')],
             [Keyboard, '#F0803C', t('تحرير سلس', 'Fluid editing'), t('Tab للفروع، Enter للأفكار، اسحب لإعادة الترتيب، ألوان وأيقونات وملاحظات وعلاقات.', 'Tab for branches, Enter for ideas, drag to reorganise, colours, icons, notes and relationships.')],
             [Play, '#22A06B', t('شغّل وتتبّع', 'Run & trace'), t('شغّل Python و JavaScript داخل المتصفح وشاهد الفكرة الحالية تضيء خطوة بخطوة.', 'Run Python and JavaScript in the browser and watch the current topic light up step by step.')],
             [Presentation, '#E5484D', t('اعرض أفكارك', 'Present'), t('وضع عرض تقديمي يتنقل بين الفروع الرئيسية، ومخطط تفصيلي، وتصدير PNG و PDF و XMind.', 'Presentation mode across main branches, an outline view, and PNG, PDF and XMind export.')],
@@ -139,7 +182,7 @@ export function Landing() {
               <ul className="mt-2.5 space-y-1 text-[12.5px] text-muted">
                 <li>✓ {t('خريطة من الكود + مزامنة', 'Map from code + sync')}</li>
                 <li className={l.codegen ? '' : 'opacity-50'}>{l.codegen ? '✓' : '–'} {t('توليد من الخريطة', 'Generate from map')}</li>
-                <li className={l.run ? '' : 'opacity-50'}>{l.run ? '✓' : '–'} {t('تشغيل في المتصفح', 'Run in browser')}</li>
+                <li className={l.run || l.id === 'html' ? '' : 'opacity-50'}>{l.run || l.id === 'html' ? '✓' : '–'} {l.id === 'html' ? t('معاينة في المتصفح', 'Preview in browser') : t('تشغيل في المتصفح', 'Run in browser')}</li>
               </ul>
             </div>
           ))}

@@ -40,7 +40,9 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 **Code ⇄ map**
 - Tree-sitter analysis of all 8 languages with five levels of detail; every topic is linked to its line of code.
 - Two-way sync: editing the map becomes a precise text patch on the code, previewed as a diff.
-- Deterministic generation in six languages (Python, JavaScript, Java, Kotlin, C#, C++) with a test file, plus translation between languages.
+- Deterministic generation in all eight languages: Python, JavaScript, Java, Kotlin, C# and C++ (with a test file), plus **HTML and CSS** — an idea map becomes a web page with its stylesheet, a program becomes a page that runs it, and element/rule maps become markup and styles. Translation between languages.
+- One clear **language picker**: in the top bar (language of the open file, or the language to generate an idea map in), in the code header, in the generation dialog and when creating a code project.
+- Live, sandboxed **preview** of HTML pages (with the project's CSS and JavaScript inlined).
 - Run Python and JavaScript in the browser with step-by-step tracing.
 
 **Projects and templates**
@@ -80,9 +82,9 @@ Every push to `main` builds the static site and publishes it to GitHub Pages (`.
 ## Tests
 
 ```bash
-npm test               # 85 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
+npm test               # 93 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
 npm run build && npm run preview &
-npm run test:e2e       # browser acceptance: 24 desktop steps + 23 phone/touch steps (Playwright)
+npm run test:e2e       # browser acceptance: 27 desktop steps + 23 phone/touch steps (Playwright)
 npm run test:server    # server integration tests (requires TEST_DATABASE_URL)
 ```
 

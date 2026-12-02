@@ -6,14 +6,15 @@ import { useT } from '../../shared/i18n';
 import { storage } from '../../state/storage';
 import { createProject, download } from '../../state/actions';
 import { ImportModal } from '../io/ImportModal';
+import { NewCodeModal } from '../projects/NewCodeModal';
 import { MAP_TEMPLATES, templateMap, CODE_SAMPLES, IDEA_TEMPLATES, ideaMap } from '../projects/templates';
 import { MapPreview } from '../mindmap/MapPreview';
 import { LANGUAGES, LANG_BY_ID, langFromFilename } from '../../core/languages';
-import { CODEGEN_TARGETS } from '../../core/codegen';
+import { CODEGEN_TARGETS, GEN_TARGETS } from '../../core/codegen';
 import { api, ApiError } from '../../shared/api';
 import { newId } from '../../core/types';
 import { Assistant } from '../assistant/Assistant';
-import { LANG_COLORS } from '../landing/Landing';
+import { LANG_COLORS } from '../../shared/langMeta';
 
 /** Page frame shared by the dashboard, templates, settings and account pages. */
 export function Shell({ children, title, actions }: { children: ReactNode; title: string; actions?: ReactNode }) {
@@ -91,6 +92,7 @@ export function Dashboard() {
   const [q, setQ] = useState('');
   const [folder, setFolder] = useState<string>('*');
   const [importing, setImporting] = useState(false);
+  const [newCode, setNewCode] = useState(false);
   const reload = () => storage.listProjects().then((l) => setList(l.sort((a, b) => b.updatedAt - a.updatedAt)));
   useEffect(() => { reload(); }, []);
   const folders = [...new Set(list.map((p) => p.folder).filter(Boolean))] as string[];
@@ -110,7 +112,7 @@ export function Dashboard() {
     </>}>
       <div className="grid gap-3 sm:grid-cols-3">
         <NewTile icon={Lightbulb} color="#22A06B" title={t('خريطة أفكار جديدة', 'New idea map')} sub={t('ابدأ بفكرة مركزية وفرّعها', 'Start with a central idea and branch out')} onClick={() => createProject({ name: t('خريطة أفكار', 'Idea map'), mode: 'design' })} />
-        <NewTile icon={Code2} color="#4F7DF3" title={t('خريطة من كود', 'Map from code')} sub={t('اكتب أو الصق كودًا', 'Write or paste code')} onClick={() => createProject({ name: t('مشروع كود', 'Code project'), mode: 'code' })} />
+        <NewTile icon={Code2} color="#4F7DF3" title={t('خريطة من كود', 'Map from code')} sub={t('اختر اللغة ثم اكتب أو الصق كودًا', 'Pick a language, then write or paste code')} onClick={() => setNewCode(true)} />
         <NewTile icon={Upload} color="#8E5BE8" title={t('استيراد', 'Import')} sub={t('ملفات، ZIP، GitHub، XMind، OPML', 'Files, ZIP, GitHub, XMind, OPML')} onClick={() => setImporting(true)} />
       </div>
 
@@ -156,6 +158,7 @@ export function Dashboard() {
         ))}
       </div>
       {importing && <ImportModal intoProject={false} onClose={() => { setImporting(false); reload(); }} />}
+      {newCode && <NewCodeModal onClose={() => setNewCode(false)} />}
     </Shell>
   );
 }
@@ -223,7 +226,7 @@ export function SettingsPage() {
         <Row label={t('حجم خط المحرر', 'Editor font size')}><input type="range" min={10} max={24} value={st.fontSize} onChange={(e) => s.setSettings({ fontSize: Number(e.target.value) })} /> <span className="mono">{st.fontSize}px</span></Row>
         <Row label={t('الحفظ التلقائي', 'Autosave')} hint={t('يحفظ في المتصفح (IndexedDB) بعد كل تعديل', 'Saves to the browser (IndexedDB) after each edit')}><input type="checkbox" checked={st.autosave} onChange={(e) => s.setSettings({ autosave: e.target.checked })} /></Row>
         <Row label={t('تطبيق تعديلات الخريطة على الكود تلقائيًا', 'Apply map edits to code automatically')} hint={t('عند الإيقاف تظهر معاينة الفرق قبل كل تعديل', 'When off, a diff preview appears before every edit')}><input type="checkbox" checked={st.autoApply} onChange={(e) => s.setSettings({ autoApply: e.target.checked })} /></Row>
-        <Row label={t('لغة التوليد الافتراضية', 'Default target language')}><select className="field w-auto" value={st.defaultTarget} onChange={(e) => s.setSettings({ defaultTarget: e.target.value })}>{LANGUAGES.filter((l) => l.codegen).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Row>
+        <Row label={t('اللغة الافتراضية للمشاريع الجديدة', 'Default language for new projects')}><select className="field w-auto" value={st.defaultTarget} onChange={(e) => s.setSettings({ defaultTarget: e.target.value })}>{GEN_TARGETS.map((id) => <option key={id} value={id}>{LANG_BY_ID[id]?.name || id}</option>)}</select></Row>
       </section>
       <h2 className="mb-2 mt-6 font-semibold">{t('الخصوصية والذكاء الاصطناعي', 'Privacy & AI')}</h2>
       <section className="rounded-xl border border-line bg-panel px-4">

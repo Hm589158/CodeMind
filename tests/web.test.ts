@@ -73,3 +73,17 @@ describe('HTML and CSS generation', () => {
     expect(genSnippet({ ...nodeFromLabel('.x'), children: [nodeFromLabel('margin: 0')] }, 'css', 0, '  ')).toBe('.x {\n  margin: 0;\n}');
   });
 });
+
+describe('live page preview', () => {
+  it('inlines the project stylesheet and script, and never requests missing local files', async () => {
+    const { buildPreview } = await import('../src/features/preview/preview');
+    const page = { path: 'index.html', lang: 'html', content: '<html><head><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="https://cdn.example/x.css"></head><body><h1>Hi</h1><script src="app.js"></script><script src="missing.js"></script></body></html>' };
+    const files = [page, { path: 'style.css', lang: 'css', content: 'h1 { color: red; }' }, { path: 'app.js', lang: 'javascript', content: 'console.log(1)' }];
+    const { html } = buildPreview(files, page);
+    expect(html).toContain('<style>\nh1 { color: red; }\n</style>');
+    expect(html).toContain('<script>\nconsole.log(1)\n</script>');
+    expect(html).toContain('<!-- missing.js is not in the project -->');
+    expect(html).toContain('https://cdn.example/x.css');
+    expect(buildPreview([{ path: 'a.css', lang: 'css', content: 'p{}' }], { path: 'a.css', lang: 'css', content: 'p{}' }).note).toBe('no-html');
+  });
+});
