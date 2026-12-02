@@ -1,39 +1,39 @@
-# حالة الوظائف (الإصدار 2)
+# Feature status (version 2)
 
-✅ مكتمل ومُختبر · 🟡 يعمل مع قيود · ❌ غير مكتمل
+✅ complete and tested · 🟡 works with limitations · ❌ not available
 
-## اللغات
-| اللغة | التحليل (Tree-sitter) | التوليد الحتمي | التشغيل في المتصفح |
+## Languages
+| Language | Analysis (Tree-sitter) | Deterministic generation | Run in the browser |
 |---|---|---|---|
-| Python | ✅ كامل | ✅ (يُترجم ويُشغَّل في الاختبارات) | ✅ Pyodide (يحتاج الإنترنت أول مرة) |
-| JavaScript | ✅ كامل | ✅ (يُشغَّل في الاختبارات) | ✅ |
-| Java | ✅ كامل | ✅ (يُترجم بـ javac ويُشغَّل) | ❌ |
-| Kotlin | ✅ كامل (مُنشئ أساسي وثانوي، دوال تعبيرية، المدى، when) | ✅ جديد (🟡 يُتحقق منه نحويًا؛ يُترجم إذا توفر kotlinc) | ❌ |
-| C# | ✅ كامل | ✅ (🟡 يُتحقق منه نحويًا؛ يُترجم إذا توفر dotnet) | ❌ |
-| C++ | ✅ كامل | ✅ (يُترجم بـ g++ ويُشغَّل) | ❌ |
-| HTML | ✅ بنية العناصر | — | — |
-| CSS | ✅ القواعد والمحددات | — | — |
+| Python | ✅ full | ✅ (compiled and run in tests) | ✅ Pyodide (needs internet the first time) |
+| JavaScript | ✅ full | ✅ (run in tests) | ✅ |
+| Java | ✅ full | ✅ (compiled with javac and run) | ❌ |
+| Kotlin | ✅ full (primary and secondary constructors, expression bodies, ranges, `when`) | ✅ new (🟡 syntax-checked; compiled when kotlinc is available) | ❌ |
+| C# | ✅ full | ✅ (🟡 syntax-checked; compiled when dotnet is available) | ❌ |
+| C++ | ✅ full | ✅ (compiled with g++ and run) | ❌ |
+| HTML | ✅ element structure | — | — |
+| CSS | ✅ rules and selectors | — | — |
 
-حُذفت: TypeScript، C، Go، Rust، PHP، Ruby، Swift، Dart، Bash، R، MATLAB، SQL.
+Removed: TypeScript, C, Go, Rust, PHP, Ruby, Swift, Dart, Bash, R, MATLAB, SQL.
 
-## الخريطة الذهنية
-- ✅ محرك جديد مخصص (HTML + SVG) بدل React Flow: موضوع مركزي، فروع ملونة مستدقة، أحجام هرمية.
-- ✅ أشكال: متوازنة، يمين، يسار، هيكل تنظيمي — بلا تداخل بين الأفكار (مُختبر).
-- ✅ لوحة المفاتيح: Tab، Enter، F2/الكتابة المباشرة، Space، Delete، الأسهم، Ctrl+C/V/D، Ctrl+F، Ctrl+0، Ctrl ±.
-- ✅ سحب وإفلات لإعادة الأب، علاقات بأسهم، ألوان وأشكال وأيقونات وملاحظات، طي مع عداد.
-- ✅ شريط سياقي، مخطط تفصيلي، خريطة مصغرة، بحث، عرض تقديمي بملء الشاشة.
-- ✅ تكبير/تحريك بالعجلة واللمس (قرص بإصبعين)، حركة ناعمة عند التغيير.
-- ✅ إخفاء ما خارج الشاشة للخرائط الكبيرة (أكثر من 300 فكرة)، تخطيط 2,400 فكرة في أجزاء من الثانية.
-- 🟡 التراجع يجمع إنشاء الفكرة وتسميتها في خطوة واحدة في خرائط الأفكار؛ في خرائط الكود كل تعديل خطوة.
+## Mind map
+- ✅ New custom engine (HTML + SVG) instead of React Flow: central topic, coloured tapered branches, hierarchical sizes.
+- ✅ Layouts: balanced, right, left, org chart — with no overlapping topics (tested).
+- ✅ Keyboard: Tab, Enter, F2/type-to-edit, Space, Delete, arrows, Ctrl+C/V/D, Ctrl+F, Ctrl+0, Ctrl ±.
+- ✅ Drag to reparent, relationship arrows, colours, shapes, icons, notes, folding with counters.
+- ✅ Contextual toolbar, outline view, mini map, search, full-screen presentation.
+- ✅ Wheel and touch zoom/pan (two-finger pinch), smooth animation on changes.
+- ✅ Off-screen culling for large maps (300+ topics); 2,400 topics are laid out in milliseconds.
+- 🟡 Undo groups "create a topic + name it" into one step in idea maps; in code maps every edit is its own step.
 
-## العروض الأخرى
-- ✅ انسيابي، أصناف، استدعاءات، تبعيات (React Flow + ELK)، تسلسلي (Mermaid)، شبه كود.
+## Other views
+- ✅ Flowchart, classes, calls, dependencies (React Flow + ELK), sequence (Mermaid), pseudocode.
 
-## مساحة العمل
-- ✅ شريط علوي رفيع، مبدّل خريطة/مقسوم/كود، لوحات جانبية عند الطلب، لوحة مخرجات تظهر عند التشغيل.
-- ✅ عربي RTL وإنجليزي، فاتح وداكن، متجاوب.
+## Workspace
+- ✅ Slim top bar, Map/Split/Code switcher, side panels on demand, output console shown when running.
+- ✅ English interface by default, optional Arabic (RTL); light and dark themes; responsive.
 
-## الخادم والتعاون
-- 🟡 الحسابات والسحابة والمشاركة والمساعد الذكي تتطلب الخادم (PostgreSQL) — لم تتغير في هذا الإصدار.
-- ❌ التعاون اللحظي غير مكتمل.
-- ❌ تشغيل Java و Kotlin و C# و C++ يتطلب حاوية تنفيذ على الخادم.
+## Server and collaboration
+- 🟡 Accounts, cloud projects, sharing and the AI assistant need the server (PostgreSQL) — unchanged in this version.
+- ❌ Real-time collaboration is not implemented.
+- ❌ Running Java, Kotlin, C# and C++ needs a server-side runner container.

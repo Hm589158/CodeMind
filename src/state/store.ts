@@ -35,7 +35,7 @@ export interface RunState { running: boolean; stdout: string; error?: string; ms
 export type Layout = 'horizontal' | 'vertical' | 'tree' | 'radial' | 'network' | 'grid';
 
 const DEFAULT_SETTINGS: Settings = {
-  lang: 'ar', theme: 'dark', editorTheme: 'auto', fontSize: 13.5, autoApply: false, explainDepth: 2,
+  lang: 'en', theme: 'light', editorTheme: 'auto', fontSize: 13.5, autoApply: false, explainDepth: 2,
   apiBase: '', aiConsent: false, aiProvider: 'anthropic', aiModel: '', ollamaUrl: 'http://localhost:11434', defaultTarget: 'python', autosave: true,
 };
 
@@ -247,7 +247,7 @@ export function applyChrome(s: Settings) {
 export async function loadSettings() {
   const s = await storage.get<Settings>('settings');
   const merged = { ...DEFAULT_SETTINGS, ...(s || {}) };
-  if (!s && typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: light)').matches) merged.theme = 'light';
+  if (!s && typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches) merged.theme = 'dark';
   useApp.setState({ settings: merged });
   applyChrome(merged);
   const u = await storage.get<{ email: string; token: string }>('user');

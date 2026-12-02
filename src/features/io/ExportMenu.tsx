@@ -38,7 +38,7 @@ export async function exportImage(kind: 'png' | 'jpg' | 'svg' | 'pdf', name: str
 function standaloneHTML(title: string, root: ReturnType<typeof currentRoot>, svg: string): string {
   const esc = (x: string) => x.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
   const rec = (n: NonNullable<typeof root>): string => `<li><span>${esc(n.label || n.name || n.kind)}</span>${n.children.filter((c) => !c.props.inline && c.kind !== 'comment').length ? `<ul>${n.children.filter((c) => !c.props.inline && c.kind !== 'comment').map(rec).join('')}</ul>` : ''}</li>`;
-  return `<!doctype html><html lang="ar" dir="auto"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+  return `<!doctype html><html lang="en" dir="auto"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <style>body{font-family:system-ui,sans-serif;margin:2rem;background:#F5F7FB;color:#1A2240}ul{list-style:none;padding-inline-start:1.2rem;border-inline-start:1px solid #D6DCEB}li{margin:.25rem 0}span{cursor:pointer;font-family:ui-monospace,monospace;font-size:13px}li.c>ul{display:none}li.c>span::after{content:" …"}figure{margin:0 0 2rem;overflow:auto;border:1px solid #D6DCEB;border-radius:8px;background:#fff}</style>
 <h1>${esc(title)}</h1>${svg ? `<figure>${svg}</figure>` : ''}<ul>${root ? rec(root) : ''}</ul>
 <script>document.querySelectorAll('li>span').forEach(s=>s.onclick=()=>s.parentElement.classList.toggle('c'))</script></html>`;

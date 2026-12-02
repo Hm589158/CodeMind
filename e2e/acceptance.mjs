@@ -176,14 +176,20 @@ try {
   await pg.keyboard.press('Escape');
   await wait(300);
 
-  // 13. dark mode + English
+  // 13. English is the default UI language; dark mode and the optional Arabic UI
+  step('English is the default interface language', await pg.evaluate(() => document.documentElement.lang === 'en' && document.documentElement.dir === 'ltr'));
   await more();
   await pg.getByRole('button', { name: /الوضع الليلي|Dark mode/ }).click();
+  await wait(300);
+  await pg.screenshot({ path: `${OUT}/06-dark.png` });
+  await more();
+  await pg.getByRole('button', { name: 'العربية' }).click();
+  await wait(500);
+  const rtl = await pg.evaluate(() => document.documentElement.classList.contains('dark') && document.documentElement.dir === 'rtl');
   await more();
   await pg.getByRole('button', { name: 'English' }).click();
-  await wait(600);
-  step('dark mode and English UI', await pg.evaluate(() => document.documentElement.classList.contains('dark') && document.documentElement.dir === 'ltr'));
-  await pg.screenshot({ path: `${OUT}/06-dark-en.png` });
+  await wait(500);
+  step('dark mode and optional Arabic (RTL) interface', rtl && await pg.evaluate(() => document.documentElement.dir === 'ltr'));
 
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');

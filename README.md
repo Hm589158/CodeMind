@@ -1,119 +1,113 @@
-# CodeMind — خرائط ذهنية للكود
+# CodeMind — Mind maps for code
 
-منصة ويب تحوّل الكود إلى **خريطة ذهنية تفاعلية** بأسلوب Mindomo، وتتيح تصميم البرامج كخرائط ثم توليد الكود منها. التحليل حقيقي (Tree-sitter)، والتحويل حتمي دون ذكاء اصطناعي، وكل شيء يعمل داخل المتصفح.
+CodeMind turns source code into an interactive, **Mindomo-style mind map**, and lets you design programs as mind maps and generate the code from them. Parsing is real (Tree-sitter), conversion is deterministic (no AI required), and everything runs in the browser.
 
-> English summary at the end of this file.
+![Idea map](docs/screenshots/idea-map.png)
 
-![خريطة أفكار](docs/screenshots/idea-map.png)
+## What's new in version 2
 
-## ما الجديد في الإصدار 2
-
-| قبل | بعد |
+| Before | After |
 |---|---|
-| 20 لغة بجودة متفاوتة | **8 لغات** بدعم حقيقي: HTML · CSS · JavaScript · Java · Kotlin · Python · C# · C++ |
-| «خريطة ذهنية» مرسومة كمخطط انسيابي بعُقد صغيرة | **محرك خرائط ذهنية جديد**: موضوع مركزي، فروع ملوّنة منحنية تستدق، أفكار بأحجام هرمية، حركة ناعمة |
-| 15 نوع مخطط متداخلة | 7 عروض واضحة: الخريطة الذهنية + انسيابي، أصناف، استدعاءات، تبعيات، تسلسلي، شبه كود |
-| 14 زرًا في الشريط العلوي و 13 تبويبًا مفتوحة | شريط رفيع، مبدّل «خريطة · مقسوم · كود»، لوحات تُفتح عند الطلب فقط |
-| تحرير العقد عبر نموذج جانبي | **لوحة المفاتيح أولًا**: Tab فرع، Enter فكرة، اكتب مباشرة، اسحب لإعادة الترتيب |
-| هيكل مجلدات مسطح | هيكل حسب الميزات (`features/`) ومحرك مستقل (`core/`) |
-| لا يوجد مولد Kotlin | **مولد Kotlin جديد** + تحليل Kotlin محسّن |
+| 20 languages of uneven quality | **8 languages** with real support: HTML · CSS · JavaScript · Java · Kotlin · Python · C# · C++ |
+| A "mind map" drawn as a flowchart with tiny nodes | **A new mind-map engine**: central topic, coloured tapered branches, hierarchical topic styles, smooth animation |
+| 15 overlapping diagram types | 7 clear views: the mind map + flowchart, classes, calls, dependencies, sequence, pseudocode |
+| 14 toolbar buttons and 13 always-open tabs | A slim top bar, a Map · Split · Code switcher, panels only when you need them |
+| Node editing through a side form | **Keyboard first**: Tab for a branch, Enter for an idea, just type, drag to reorganise |
+| A flat folder structure | Feature-based structure (`src/features`) on top of a framework-free engine (`src/core`) |
+| No Kotlin generator | **New Kotlin code generator** and improved Kotlin analysis |
 
-خطة إعادة الهيكلة الكاملة: [`docs/PLAN.md`](docs/PLAN.md).
+The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 
-## الميزات
+## Features
 
-**الخريطة الذهنية (بأسلوب Mindomo)**
-- أربعة أشكال: متوازنة (يمين ويسار)، فروع لليمين، فروع لليسار، هيكل تنظيمي.
-- لون لكل فرع رئيسي يرثه أبناؤه، فروع منحنية مستدقة، أفكار رئيسية مملوءة وفرعية مسطّرة.
-- اختصارات: `Tab` فكرة فرعية · `Enter` فكرة شقيقة · `F2` أو الكتابة مباشرة للتحرير · `Space` طي · `Delete` حذف · الأسهم للتنقل · `Ctrl+F` بحث · `Ctrl+0` ملاءمة.
-- سحب وإفلات لنقل فكرة إلى أب جديد، أسهم علاقات بين الأفكار، ألوان وأشكال وأيقونات وملاحظات.
-- شريط سياقي للفكرة المحددة، مخطط تفصيلي (Outline)، خريطة مصغرة، وضع عرض تقديمي يتنقل بين الفروع.
-- اكتب الفكرة كعنصر برمجي: «if x > 3» أو «for i from 1 to 10» أو «def add(a, b)» تصبح عناصر حقيقية.
+**Mind map (Mindomo-style)**
+- Four layouts: balanced (both sides), branches right, branches left, org chart.
+- One colour per main branch, inherited by its sub-topics; organic tapered branches; filled main topics and underlined sub-topics.
+- Shortcuts: `Tab` subtopic · `Enter` sibling · `F2` or just start typing to edit · `Space` fold · `Delete` remove · arrows to move around · `Ctrl+F` search · `Ctrl+0` fit.
+- Drag a topic onto another to move it, relationship arrows, colours, shapes, icons and notes.
+- Contextual toolbar for the selected topic, outline view, mini map, and a presentation mode that walks through the main branches.
+- Type a topic as code — `if x > 3`, `for i from 1 to 10`, `def add(a, b)` — and it becomes a real code element.
 
-**الكود ⇄ الخريطة**
-- تحليل Tree-sitter لثماني لغات مع خمسة مستويات تفصيل، وربط كل فكرة بسطرها.
-- مزامنة ثنائية الاتجاه: تعديل الخريطة يصبح تعديلًا نصيًا دقيقًا مع معاينة الفرق.
-- توليد حتمي بست لغات (Python, JavaScript, Java, Kotlin, C#, C++) مع ملف اختبارات، وترجمة بين اللغات.
-- تشغيل Python و JavaScript داخل المتصفح مع تتبع خطوة بخطوة.
+**Code ⇄ map**
+- Tree-sitter analysis of all 8 languages with five levels of detail; every topic is linked to its line of code.
+- Two-way sync: editing the map becomes a precise text patch on the code, previewed as a diff.
+- Deterministic generation in six languages (Python, JavaScript, Java, Kotlin, C#, C++) with a test file, plus translation between languages.
+- Run Python and JavaScript in the browser with step-by-step tracing.
 
-**المشاريع والقوالب**
-- خرائط أفكار جاهزة (عصف ذهني، خطة مشروع، ملخص دراسة، SWOT، هندسة تطبيق) وهياكل برامج قابلة للتوليد.
-- استيراد/تصدير: XMind، FreeMind، OPML، Markdown، Mermaid، JSON، ZIP، GitHub، PNG/JPG/SVG/PDF.
-- عربي RTL وإنجليزي، فاتح وداكن، متجاوب مع الجوال، يعمل دون اتصال (PWA).
+**Projects and templates**
+- Ready-made idea maps (brainstorm, project plan, study notes, SWOT, app architecture) and program maps that generate code.
+- Import/export: XMind, FreeMind, OPML, Markdown, Mermaid, JSON, ZIP, GitHub, PNG/JPG/SVG/PDF.
+- English interface by default (Arabic RTL available as an option), light and dark themes, responsive, works offline (PWA).
 
 | | |
 |---|---|
-| ![الكود والخريطة](docs/screenshots/code-map.png) | ![هيكل تنظيمي داكن](docs/screenshots/org-chart-dark.png) |
-| ![القوالب](docs/screenshots/templates.png) | ![الصفحة الرئيسية](docs/screenshots/landing.png) |
+| ![Code and map side by side](docs/screenshots/code-map.png) | ![Org chart in dark mode](docs/screenshots/org-chart-dark.png) |
+| ![Templates](docs/screenshots/templates.png) | ![Landing page](docs/screenshots/landing.png) |
 
-## التشغيل
+## Getting started
 
-المتطلبات: Node.js 20+ (و PostgreSQL 13+ فقط للخادم الاختياري).
+Requirements: Node.js 20+ (and PostgreSQL 13+ only for the optional server).
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173 — يعمل كاملًا دون خادم
+npm run dev        # http://localhost:5173 — fully functional without a server
 ```
 
-الخادم الاختياري (حسابات، سحابة، مشاركة، مساعد ذكي):
+Optional server (accounts, cloud projects, sharing, AI assistant):
 
 ```bash
 cd server && npm install
-cp ../.env.example ../.env     # املأ JWT_SECRET و KEY_ENCRYPTION_KEY
+cp ../.env.example ../.env     # set JWT_SECRET and KEY_ENCRYPTION_KEY
 export $(grep -v '^#' ../.env | xargs)
 npm run migrate && npm start   # http://localhost:8787
 ```
 
-أو بالـ Docker: `docker compose up --build` ثم افتح `http://localhost:8787`.
+Or with Docker: `docker compose up --build`, then open `http://localhost:8787`.
 
-## الاختبارات
+## Tests
 
 ```bash
-npm test               # 78 اختبار: تحليل اللغات الثماني، التوليد مع ترجمة وتشغيل فعلي، الذهاب والعودة، المزامنة، تخطيط الخريطة، الصيغ، الأداء
+npm test               # 78 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
 npm run build && npm run preview &
-npm run test:e2e       # 20 خطوة قبول في متصفح حقيقي (Playwright)
-npm run test:server    # تكامل الخادم (يتطلب TEST_DATABASE_URL)
+npm run test:e2e       # 21-step acceptance scenario in a real browser (Playwright)
+npm run test:server    # server integration tests (requires TEST_DATABASE_URL)
 ```
 
-تُستخدم مترجمات حقيقية عند توفرها: `python3`, `node`, `javac`, `g++`, `kotlinc`, `dotnet`. عند غيابها يُتحقق من الكود المولَّد نحويًا بـ Tree-sitter.
+Real compilers are used when available: `python3`, `node`, `javac`, `g++`, `kotlinc`, `dotnet`. When one is missing, the generated code is syntax-checked with Tree-sitter instead.
 
-## هيكل المشروع
+## Project structure
 
 ```
 src/
   main.tsx
-  app/App.tsx              التوجيه
-  core/                    محرك التحويل (TypeScript نقي، يعمل في Node وفي Web Worker)
-    languages/             ملف لكل لغة (python, javascript, java, kotlin, csharp, cpp, html, css) + السجل
-    analyze.ts parser.ts   الكود ← تمثيل وسيط (IR) عبر Tree-sitter
-    codegen.ts             IR ← كود بست لغات + فحص الاكتمال + الاختبارات
-    sync.ts                تعديلات الخريطة ← تعديلات نصية دقيقة
-    diagrams.ts            IR ← الخريطة الذهنية والمخططات الأخرى
+  app/App.tsx              routing
+  core/                    conversion engine (plain TypeScript, runs in Node and in a Web Worker)
+    languages/             one file per language (python, javascript, java, kotlin, csharp, cpp, html, css) + registry
+    analyze.ts parser.ts   code → intermediate representation (IR) via Tree-sitter
+    codegen.ts             IR → code in six languages + completeness checks + tests
+    sync.ts                map edits → precise text patches
+    diagrams.ts            IR → mind map and the other diagrams
     formats.ts explain.ts lint.ts labels.ts types.ts
-  engine/                  Web Worker للتحليل + عميل RPC
-  runtime/                 تشغيل معزول + تتبع
+  engine/                  analysis Web Worker + RPC client
+  runtime/                 sandboxed runner + tracing
   state/                   store (Zustand) · actions · storage (IndexedDB)
   features/
-    mindmap/               ★ محرك الخريطة الذهنية: layout · theme · MindMap · NodeToolbar · Outline · MapPreview
-    diagrams/              المخططات الأخرى (React Flow + ELK + Mermaid)
-    workspace/             مساحة العمل: الشريط العلوي، اللوحات، المخرجات
-    editor/                محرر CodeMirror 6
-    io/                    الاستيراد، التصدير، التوليد، معاينة الفرق
-    projects/ pages/       المشاريع والقوالب والصفحات
+    mindmap/               ★ mind-map engine: layout · theme · MindMap · NodeToolbar · Outline · MapPreview
+    diagrams/              other diagrams (React Flow + ELK + Mermaid)
+    workspace/             workspace: top bar, panels, output console
+    editor/                CodeMirror 6 editor
+    io/                    import, export, code generation, diff preview
+    projects/ pages/       projects, templates and pages
     landing/ learn/ assistant/ canvas/
-  shared/                  i18n · api · kinds (أيقونات وألوان الأنواع) · ui
+  shared/                  i18n · api · kinds (topic icons and colours) · ui
 server/                    Express + PostgreSQL
 tests/ e2e/                Vitest + Playwright
+docs/                      plan, status, user guide, test report, screenshots
 ```
 
----
+## Documentation
 
-## English summary
-
-**CodeMind** turns code into an interactive, Mindomo-style **mind map** and lets you design programs as maps and generate the code. Version 2 is a full restructure and redesign:
-
-- **8 languages**: HTML, CSS, JavaScript, Java, Kotlin, Python, C#, C++ (all others removed). Deterministic code generation in six of them — including a **new Kotlin generator** — with tests and cross-language translation.
-- **New mind-map engine**: central topic, coloured tapered branches, balanced / right / left / org-chart layouts, smooth animations, keyboard-first editing (Tab, Enter, type-to-edit, Space, arrows), drag-to-reparent, relationships, notes, icons, outline view, mini map, presentation mode.
-- **Calm workspace**: slim top bar, Map · Split · Code switcher, panels on demand, output console that appears when you run.
-- **Feature-based structure** (`src/features/*`) on top of a framework-free engine (`src/core`).
-- 78 unit/integration tests and a 20-step browser acceptance test (`npm test`, `npm run test:e2e`).
+- [Restructure plan](docs/PLAN.md)
+- [Feature status](docs/STATUS.md)
+- [User guide](docs/USER_GUIDE.md)
+- [Test report](docs/TEST_REPORT.md)

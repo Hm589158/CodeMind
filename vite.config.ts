@@ -13,7 +13,7 @@ export default defineConfig({
       injectRegister: null, // registered manually, optional for the user
       manifest: {
         name: 'CodeMind', short_name: 'CodeMind', description: 'Mind maps for code: code ⇄ map in 8 languages',
-        lang: 'ar', dir: 'rtl', start_url: './', scope: './', display: 'standalone', background_color: '#F5F6FA', theme_color: '#5B5BD6',
+        lang: 'en', dir: 'ltr', start_url: './', scope: './', display: 'standalone', background_color: '#F5F6FA', theme_color: '#5B5BD6',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
       workbox: {

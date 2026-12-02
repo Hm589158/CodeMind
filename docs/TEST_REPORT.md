@@ -1,24 +1,24 @@
-# تقرير الاختبارات (الإصدار 2)
+# Test report (version 2)
 
-بيئة التشغيل: Linux، Node 22، Python 3، javac، g++، Chromium (Playwright). لا يتوفر kotlinc ولا dotnet، لذلك يُتحقق من كود Kotlin و C# المولَّد نحويًا بقواعد Tree-sitter بدل ترجمته.
+Environment: Linux, Node 22, Python 3, javac, g++, Chromium (Playwright). `kotlinc` and `dotnet` are not available, so generated Kotlin and C# code is syntax-checked with the Tree-sitter grammars instead of being compiled.
 
-## اختبارات الوحدة والتكامل — `npm test`
-**78 / 78 ناجح** في 8 ملفات:
+## Unit and integration tests — `npm test`
+**78 / 78 passing** across 8 files:
 
-| الملف | ماذا يختبر |
+| File | What it covers |
 |---|---|
-| `analyze.test.ts` | تحليل عينات اللغات الثماني دون أخطاء، الدلالات (المعاملات، الأنواع، العلاقات)، كشف الأخطاء، التحليل التزايدي، كشف اللغة |
-| `codegen.test.ts` | توليد برنامج كامل بست لغات، تشغيله ومطابقة مخرجاته واختباراته (Python, JS, Java, C++)، فحص الاكتمال |
-| `roundtrip.test.ts` | كود ← خريطة ← كود بنفس اللغة، وترجمة بين اللغات: Python→JS/Java/Kotlin، JS→C++، Java→Python، C++→JS، Kotlin→Python، وعينة Kotlin تُشغَّل بعد ترجمتها إلى Python |
-| `sync.test.ts` | تعديل الخريطة يصبح تعديلًا صحيحًا نحويًا على الكود في Python, JS, Java, C++, C#, Kotlin |
-| `mindmap.test.ts` | عدم تداخل الأفكار في الأشكال الأربعة، توزيع الفروع على الجانبين، وراثة الألوان، سلامة مسارات الفروع، أداء 2,461 فكرة |
-| `formats.test.ts` | OPML، FreeMind، Markdown، XMind، Mermaid ذهابًا وإيابًا مع بقاء الخريطة قابلة للتحويل إلى كود |
-| `templates.test.ts` | قوالب البرامج تولّد كودًا يعمل |
-| `perf.test.ts` | ملف ~12,000 سطر، إعادة التحليل التزايدية، تعديل وتوليد 1,000 دالة |
+| `analyze.test.ts` | Samples in all 8 languages parse without errors; semantics (parameters, types, relations); error reporting; incremental parsing; language detection |
+| `codegen.test.ts` | A complete program generated in six languages, compiled/run and checked against expected output and generated tests (Python, JS, Java, C++); completeness checks |
+| `roundtrip.test.ts` | Code → map → code in the same language, and translation between languages: Python→JS/Java/Kotlin, JS→C++, Java→Python, C++→JS, Kotlin→Python; the Kotlin sample runs after translation to Python |
+| `sync.test.ts` | Map edits become syntactically valid code patches in Python, JS, Java, C++, C#, Kotlin |
+| `mindmap.test.ts` | No overlapping topics in all four layouts, branches on both sides, colour inheritance, valid branch paths, performance with 2,461 topics |
+| `formats.test.ts` | OPML, FreeMind, Markdown, XMind and Mermaid round trips; the map stays convertible to code |
+| `templates.test.ts` | Program templates generate working code |
+| `perf.test.ts` | A ~12,000-line file, incremental re-analysis, editing and regenerating 1,000 functions |
 
-## اختبار القبول في المتصفح — `npm run test:e2e`
-**20 / 20 ناجح** (`e2e/acceptance.mjs`):
-الصفحة الرئيسية وخريطتها الحية · ترجمة العرض إلى Kotlin · كود ← خريطة · ربط الفكرة بسطرها · المزامنة الحية · تشغيل JavaScript · المخطط الانسيابي · فتح قالب أفكار · Tab/Enter/الكتابة · تحويل النص إلى عنصر برمجي · التراجع · السحب والإفلات · الهيكل التنظيمي · المخطط التفصيلي · العرض التقديمي · توليد Kotlin · تصدير PNG (ملف PNG صالح) · الوضع الداكن والإنجليزية · لوحة المشاريع · عدم وجود أخطاء في الصفحة.
+## Browser acceptance test — `npm run test:e2e`
+**21 / 21 passing** (`e2e/acceptance.mjs`):
+landing page with a live map · demo translated to Kotlin · code → map · topic ↔ line linking · live sync · running JavaScript · flowchart view · opening an idea template · Tab/Enter/typing · text becoming a code element · undo · drag and drop · org-chart layout · outline view · presentation mode · Kotlin generation · PNG export (valid PNG file) · English as the default language · dark mode and optional Arabic RTL · dashboard · no page errors.
 
-## لم يُشغَّل هنا
-- `npm run test:server` و `e2e/fullstack.py` يحتاجان PostgreSQL و Playwright لـ Python؛ غير متوفرين في هذه البيئة. حُدّثت محددات `fullstack.py` لتوافق الواجهة الجديدة.
+## Not run here
+- `npm run test:server` and `e2e/fullstack.py` need PostgreSQL and Playwright for Python, which are not available in this environment. The selectors in `fullstack.py` were updated for the new English interface.

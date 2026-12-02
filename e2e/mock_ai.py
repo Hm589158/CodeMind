@@ -4,8 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['content-length'])))
-        sysmsg = body.get('system', '')
-        text = 'هذا الكود يحسب السعر مع الضريبة.\n\n```javascript\nconsole.log("improved");\n```' if 'Arabic' in sysmsg else 'ok'
+        text = 'This code computes the price with tax.\n\n```javascript\nconsole.log("improved");\n```'
         out = json.dumps({'content': [{'type': 'text', 'text': text}]}).encode()
         self.send_response(200); self.send_header('content-type', 'application/json'); self.end_headers(); self.wfile.write(out)
     def log_message(self, *a): pass

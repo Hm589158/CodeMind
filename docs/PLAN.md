@@ -1,97 +1,99 @@
-# خطة إعادة هيكلة وتصميم CodeMind
+# CodeMind restructure and redesign plan
 
-## 1. التشخيص: لماذا كان المشروع «سيئًا وغير عملي»؟
+## 1. Diagnosis: why the project felt "bad and impractical"
 
-بعد دراسة الكود وتشغيله واختباره (81 اختبار ناجح) تبيّن أن **المحرك جيد، والمشكلة في المنتج والواجهة والتشعّب**:
+After studying, running and testing the code (81 passing tests), the conclusion was that **the engine was good; the problems were the product, the interface and the sprawl**:
 
-| المشكلة | الأثر |
+| Problem | Effect |
 |---|---|
-| **20 لغة** (منها R و MATLAB و SQL بتحليل تخميني، و Go و Rust و PHP و Ruby و Swift و Dart و Bash و C و TypeScript) | كود معقّد، فروع `if (lang === …)` في كل مكان، جودة متفاوتة، وحجم أكبر |
-| **15 نوع مخطط** معظمها متداخل (CFG ≈ انسيابي، DFD، AST، ER، الحالات، القرارات، الهندسة…) | قائمة مربكة؛ المستخدم لا يعرف ماذا يختار |
-| **الخريطة الذهنية ليست خريطة ذهنية**: عُقد صغيرة جدًا بخط 12px مرسومة كمخطط انسيابي (React Flow) | لا تشبه أي تطبيق خرائط ذهنية؛ غير مريحة للقراءة والتحرير |
-| مساحة عمل مزدحمة: 14 زرًا في الشريط العلوي، 6 تبويبات يمين (مقطوعة)، 7 تبويبات سفلية، شريطا أدوات فوق الخريطة | ضوضاء بصرية، الخريطة تأخذ أقل من ثلث الشاشة |
-| لوحة سفلية ضخمة فارغة مفتوحة دائمًا | هدر للمساحة |
-| تحرير العقدة عبر نموذج في لوحة جانبية بدل التحرير المباشر | بطء وانقطاع في التدفق |
-| هيكل مجلدات مسطح (`ui/` فيه 15 ملفًا مختلطًا، `pages/Pages.tsx` يحوي 6 صفحات) | صعوبة الصيانة والتطوير |
+| **20 languages** (R, MATLAB and SQL via pattern heuristics; Go, Rust, PHP, Ruby, Swift, Dart, Bash, C, TypeScript) | Complex code, `if (lang === …)` branches everywhere, uneven quality, larger bundle |
+| **15 diagram types**, most of them overlapping (CFG ≈ flowchart, DFD, AST, ER, state, decision, architecture…) | A confusing menu; users didn't know what to pick |
+| **The mind map was not a mind map**: tiny 12px nodes drawn as a flowchart (React Flow) | Looked nothing like a mind-mapping tool; hard to read and edit |
+| A crowded workspace: 14 top-bar buttons, 6 right-hand tabs (cut off), 7 bottom tabs, two toolbars above the map | Visual noise; the map got less than a third of the screen |
+| A large, empty bottom panel always open | Wasted space |
+| Node editing through a side form instead of in place | Slow, interrupts the flow |
+| A flat folder structure (`ui/` with 15 mixed files, `pages/Pages.tsx` holding 6 pages) | Hard to maintain and extend |
 
-## 2. المرجع: تجربة Mindomo
+## 2. Reference: the Mindomo experience
 
-ما نأخذه من Mindomo (دون نسخ هويته):
+What we take from Mindomo (without copying its identity):
 
-- **الموضوع المركزي** في الوسط، وفروع رئيسية **ملوّنة** كل فرع بلون، بخطوط **منحنية عضوية** تستدق من الجذر إلى الأطراف.
-- **تخطيطات متعددة**: خريطة متوازنة (يمين ويسار)، يمين فقط، يسار فقط، هيكل تنظيمي (للأسفل)، وشجرة/مخطط تفصيلي.
-- **لوحة مفاتيح أولًا**: `Tab` ابن، `Enter` شقيق، `F2` أو الكتابة مباشرة للتحرير، `Space` طي/فتح، `Delete` حذف، الأسهم للتنقل.
-- **شريط أدوات عائم** يظهر فوق العقدة المحددة (إضافة ابن/شقيق، لون، أيقونة، ملاحظة، طي، حذف).
-- **عرض المخطط التفصيلي (Outline)** كقائمة شجرية قابلة للتحرير بجانب الخريطة.
-- **وضع العرض التقديمي**: التنقل بين الفروع واحدًا تلو الآخر.
-- واجهة **هادئة**: شريط علوي رفيع، لوحات جانبية تُفتح عند الطلب فقط، أدوات تكبير عائمة في الزاوية.
-- **حركة ناعمة**: انتقالات متحركة عند إضافة/طي/إعادة الترتيب.
+- A **central topic** in the middle, with **coloured** main branches — one colour per branch — drawn as **organic curves** that taper from the centre outwards.
+- **Several layouts**: balanced map (left and right), right only, left only, org chart (downwards).
+- **Keyboard first**: `Tab` child, `Enter` sibling, `F2` or just typing to edit, `Space` fold/unfold, `Delete` remove, arrows to navigate.
+- A **contextual toolbar** for the selected topic (add child/sibling, colour, icon, note, fold, delete).
+- An **outline view**: an editable tree list next to the map.
+- **Presentation mode**: step through the branches one by one.
+- A **calm interface**: slim top bar, side panels only on demand, floating zoom controls.
+- **Smooth motion**: animated transitions when adding, folding or rearranging.
 
-## 3. القرارات
+## 3. Decisions
 
-### اللغات (8 فقط)
+### Languages (8 only)
 `HTML · CSS · JavaScript · Java · Kotlin · Python · C# · C++`
 
-| اللغة | التحليل (Tree-sitter) | التوليد من الخريطة | التشغيل في المتصفح |
+| Language | Analysis (Tree-sitter) | Generation from the map | Run in the browser |
 |---|---|---|---|
-| Python | كامل | ✅ | ✅ (Pyodide) |
-| JavaScript | كامل | ✅ | ✅ |
-| Java | كامل | ✅ | — |
-| Kotlin | كامل | ✅ **(جديد)** | — |
-| C# | كامل | ✅ | — |
-| C++ | كامل | ✅ | — |
-| HTML | بنية العناصر | — | معاينة |
-| CSS | القواعد والمحددات | — | — |
+| Python | Full | ✅ | ✅ (Pyodide) |
+| JavaScript | Full | ✅ | ✅ |
+| Java | Full | ✅ | — |
+| Kotlin | Full | ✅ **(new)** | — |
+| C# | Full | ✅ | — |
+| C++ | Full | ✅ | — |
+| HTML | Element structure | — | — |
+| CSS | Rules and selectors | — | — |
 
-حُذفت: TypeScript، C، Go، Rust، PHP، Ruby، Swift، Dart، Bash، R، MATLAB، SQL — مع قواعدها وأمثلتها ومسارات التوليد الخاصة بها (وحذف المحلل التخميني `heuristic.ts` كاملًا).
+Removed: TypeScript, C, Go, Rust, PHP, Ruby, Swift, Dart, Bash, R, MATLAB, SQL — with their grammars, samples and generator branches (the heuristic analyzer `heuristic.ts` was deleted entirely).
 
-### المخططات (6 بدل 15)
-1. **الخريطة الذهنية** (المحرك الجديد، الأساس)
-2. **مخطط انسيابي** لدالة
-3. **مخطط الأصناف** UML
-4. **استدعاءات الدوال**
-5. **التبعيات** بين الملفات
-6. **شبه الكود** (خوارزمية مقروءة)
+### Views (7 instead of 15)
+1. **Mind map** (the new engine, the core of the product)
+2. **Flowchart** of a function
+3. **Class diagram**
+4. **Call graph**
+5. **File dependencies**
+6. **Sequence diagram**
+7. **Pseudocode** (readable algorithm)
 
-### هيكل المجلدات الجديد
+### New folder structure
 
 ```
 src/
   main.tsx
-  app/                 الغلاف والتوجيه
-  core/                محرك التحويل (TypeScript نقي، بلا React)
-    languages/         ملف لكل لغة + index.ts (السجل)
+  app/                 shell and routing
+  core/                conversion engine (plain TypeScript, no React)
+    languages/         one file per language + index.ts (registry)
     types.ts labels.ts parser.ts analyze.ts detect.ts
     codegen.ts sync.ts diagrams.ts formats.ts explain.ts lint.ts
-  engine/              Web Worker للتحليل + عميل RPC
-  runtime/             تشغيل الكود المعزول
+  engine/              analysis Web Worker + RPC client
+  runtime/             sandboxed code runner
   state/               store.ts (Zustand) · actions.ts · storage.ts
   features/
-    mindmap/           ★ محرك الخريطة الذهنية الجديد: التخطيط، الفروع، العقد، الشريط العائم، Outline، العرض التقديمي
-    diagrams/          المخططات الأخرى (React Flow + ELK)
-    editor/            محرر الأكواد CodeMirror
-    workspace/         مساحة العمل: الشريط العلوي، المفتش، الكونسول
-    assistant/         المساعد الذكي
-    io/                الاستيراد، التصدير، التوليد، معاينة الفرق
-    projects/          لوحة المشاريع والقوالب
-    learn/             التعلم
-    account/           الدخول، الإعدادات، المفاتيح
-    landing/           الصفحة الرئيسية
-  shared/              مكونات واجهة عامة، i18n، api، الألوان والأيقونات
-server/                الخادم (كما هو مع تنظيف)
+    mindmap/           ★ the new mind-map engine: layout, branches, topics, toolbar, outline, presentation
+    diagrams/          the other diagrams (React Flow + ELK)
+    editor/            CodeMirror code editor
+    workspace/         workspace: top bar, inspector, console
+    assistant/         AI assistant
+    io/                import, export, generation, diff preview
+    projects/          dashboard and templates
+    learn/             learning mode
+    pages/             settings, account, guide, help
+    landing/           home page
+  shared/              shared UI components, i18n, api, colours and icons
+server/                server (unchanged apart from clean-ups)
 ```
 
-## 4. مراحل التنفيذ
+## 4. Execution phases
 
-1. **رفع المشروع الأصلي** إلى GitHub كما هو (مرجع للمقارنة). ✅
-2. **تقليص المحرك إلى 8 لغات**: سجل لغات مقسّم، حذف المسارات الميتة من التحليل والتوليد والمزامنة، إضافة مولد Kotlin، تحديث القواعد والأمثلة والاختبارات.
-3. **إعادة الهيكلة** إلى المجلدات أعلاه وتحديث كل الاستيرادات.
-4. **محرك الخريطة الذهنية الجديد** (SVG + HTML مخصص بدل React Flow للخريطة):
-   - تخطيط شجري متوازن/يمين/يسار/للأسفل بحساب O(n)
-   - فروع منحنية مستدقّة بلون لكل فرع رئيسي
-   - عقد بأحجام هرمية (مركزي كبير، رئيسي، فرعي) مع أيقونات النوع
-   - تكبير/تحريك سلس بالعجلة واللمس، توسيط تلقائي
-   - تحرير مباشر، اختصارات Mindomo، سحب لإعادة الأب، شريط عائم، طي مع عداد
-   - مخطط تفصيلي (Outline) ووضع عرض تقديمي
-5. **إعادة تصميم مساحة العمل والصفحات**: شريط علوي رفيع بثلاث مجموعات، مبدّل «خريطة | مقسوم | كود»، مفتش جانبي عند الطلب، كونسول منزلق يظهر عند التشغيل، صفحة رئيسية ولوحة مشاريع وقوالب جديدة.
-6. **التحقق**: اختبارات Vitest، فحص الأنواع، البناء، لقطات شاشة بـ Playwright، تحديث التوثيق، ودفع التغييرات.
+1. **Upload the original project** to GitHub as-is (a baseline to compare against). ✅
+2. **Cut the engine down to 8 languages**: split language registry, remove dead paths from analysis, generation and sync, add a Kotlin generator, update grammars, samples and tests. ✅
+3. **Restructure** into the folders above and update every import. ✅
+4. **New mind-map engine** (custom SVG + HTML instead of React Flow for the map): ✅
+   - O(n) tree layout: balanced / right / left / down
+   - Tapered curved branches, one colour per main branch
+   - Hierarchical topic sizes (central, main, sub-topic) with element-type icons
+   - Smooth zoom/pan with wheel and touch, automatic fit
+   - In-place editing, Mindomo shortcuts, drag to reparent, contextual toolbar, folding with counters
+   - Outline view and presentation mode
+5. **Redesign the workspace and pages**: slim top bar, Map | Split | Code switcher, inspector on demand, console that slides in when running, new home page, dashboard and templates. ✅
+6. **Verify**: Vitest unit tests, type checking, build, Playwright screenshots and acceptance test, documentation, push. ✅
+7. **English by default**: English interface, English README and documentation; Arabic kept as an optional UI language. ✅
