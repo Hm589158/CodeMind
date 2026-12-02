@@ -31,7 +31,9 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
   const t = useT();
   const [pop, setPop] = useState<'color' | 'emoji' | 'note' | 'insert' | null>(null);
   const [note, setNote] = useState(n.ui?.note || '');
-  useEffect(() => { setPop(null); setNote(n.ui?.note || ''); }, [n.ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new topic closes the popovers — but text being typed in the add box survives a re-analysis of the code
+  const typedRef = useRef('');
+  useEffect(() => { setPop((p) => (p === 'insert' && typedRef.current ? p : null)); setNote(n.ui?.note || ''); }, [n.ref]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<'child' | 'sibling'>('child');
   const popRef = useRef(pop); popRef.current = pop;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +46,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
     requestAnimationFrame(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
   }, [insertSignal]);
   const [typed, setTyped] = useState('');
+  typedRef.current = typed;
   const lang = useApp((s) => langFromFilename(s.project?.activeFile || '')?.id);
   const example = lang === 'html' ? '<p>Hello</p>' : lang === 'css' ? 'color: teal' : lang === 'python' ? 'print(total)' : 'if x > 0';
   const insertTyped = () => {

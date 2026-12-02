@@ -49,10 +49,15 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 - **Topic cards**: a function's card changes its name, parameters (and every call), types and return type in the original code; conditions, loops, values and statements have their own cards.
 - **HTML + CSS + JavaScript together**: an element's card shows its attributes, the CSS rules that style it (editable, with a colour picker, new rules and classes) and the JavaScript that uses it (new event handlers from templates); stylesheets and scripts are created and linked automatically.
 
+| | |
+|---|---|
+| ![Function card: parameters, return type and calls change in the code](docs/screenshots/function-card.png) | ![Element card in dark mode: the CSS rules that style a button](docs/screenshots/element-card-dark.png) |
+
 **Projects and templates**
 - Ready-made idea maps (brainstorm, project plan, study notes, SWOT, app architecture) and program maps that generate code.
 - Import/export: XMind, FreeMind, OPML, Markdown, Mermaid, JSON, ZIP, GitHub, PNG/JPG/SVG/PDF.
 - English interface by default (Arabic RTL available as an option), light and dark themes, responsive, works offline (PWA).
+- Fast and accessible: 113 KB first download, first paint in 1.3 s on a slow phone, zero issues in an accessibility audit of every screen in both themes.
 
 | | |
 |---|---|
@@ -88,7 +93,7 @@ Every push to `main` builds the static site and publishes it to GitHub Pages (`.
 ```bash
 npm test               # 130 tests: analysis of all 8 languages, generation with real compile/run, round trips, sync, map layout, formats, performance
 npm run build && npm run preview &
-npm run test:e2e       # browser acceptance: 38 desktop steps + 29 phone/touch steps (Playwright)
+npm run test:e2e       # browser: 38 desktop steps + 29 phone/touch steps + accessibility audit of 28 screens (Playwright, axe-core)
 npm run test:server    # server integration tests (requires TEST_DATABASE_URL)
 ```
 
@@ -131,3 +136,5 @@ docs/                      plan, status, user guide, test report, screenshots
 - [User guide](docs/USER_GUIDE.md)
 - [Test report](docs/TEST_REPORT.md)
 - [Usability test report](docs/USABILITY_REPORT.md)
+- [Polish plan](docs/POLISH_PLAN.md) and [polish report](docs/POLISH_REPORT.md)
+- [Changelog](CHANGELOG.md)
