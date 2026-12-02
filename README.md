@@ -35,6 +35,8 @@ The full restructure plan is in [`docs/PLAN.md`](docs/PLAN.md).
 - Phone layout: bottom navigation, panels and dialogs as bottom sheets, compact map toolbars, larger touch targets, safe-area support for notched screens, no zoom-on-focus on iOS.
 - Installable as an app (PWA) with home-screen icons for iOS and Android; right-click menus with a mouse.
 
+![CodeMind on a phone: map, actions sheet, outline sheet and page menu](docs/screenshots/phone.png)
+
 **Code ⇄ map**
 - Tree-sitter analysis of all 8 languages with five levels of detail; every topic is linked to its line of code.
 - Two-way sync: editing the map becomes a precise text patch on the code, previewed as a diff.
