@@ -492,6 +492,13 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         v = defaultValue(at, L);
       }
       if (at === 'list' && !py && L !== 'javascript' && P.value !== undefined && SRC && normalizeForeign(P.value, SRC) === '[]') v = defaultValue('list', L);
+      if (at === 'int' && SRC && ['java', 'kotlin', 'csharp', 'cpp'].includes(SRC) && (py || L === 'javascript') && /[^/]\/[^/=]/.test(outsideStrings(v, (x) => x).replace(/"[^"]*"/g, ''))) {
+        // integer division: `int x = a / b` keeps whole numbers
+        const two = splitTopLevel(v, '/');
+        if (py) v = outsideStrings(v, (x) => x.replace(/([^/])\/(?![/=])/g, '$1//'));
+        else if (two.length === 2) { v = `intDiv(${two[0]}, ${two[1]})`; ctx.needs.add('intDiv'); } // also throws on division by zero, like Java/C#
+        else v = `Math.trunc(${v})`;
+      }
       if (at === 'list') ctx.needs.add('list');
       if (at === 'dict') ctx.needs.add('dict');
       const isConst = n.kind === 'constant' || P.isConst;
@@ -734,6 +741,13 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       const text = (P.text || n.name || '').trim();
       if (!text) return out;
       if (SBS.size) { const ap = appendChain(text, SBS, L); if (ap) { out.push(...lines(ctx, depth, value(ap, L, ctx.self) + semi)); return out; } }
+      const sup = text.match(/^super\s*\(([\s\S]*)\)\s*;?$/);
+      if (sup && ctx.sourceLang && ctx.sourceLang !== L && (py || L === 'javascript' || L === 'java')) {
+        // calling the parent constructor
+        const args = splitTopLevel(sup[1]).map((x) => value(x, L, ctx.self)).join(', ');
+        out.push(...lines(ctx, depth, py ? `super().__init__(${args})` : `super(${args});`));
+        return out;
+      }
       const inc = text.match(/^([A-Za-z_$][\w$.[\]]*)\s*(\+\+|--);?$/) || text.match(/^(\+\+|--)\s*([A-Za-z_$][\w$.[\]]*);?$/);
       if (inc) {
         // x++ / --x as a statement
@@ -1081,6 +1095,18 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
     const rec = (x: CNode) => { if (x.name?.startsWith('#')) x.name = '_' + x.name.slice(1); x.children.forEach(rec); };
     rec(prepared);
   }
+  if (opts.sourceLang && ['java', 'kotlin', 'csharp', 'cpp'].includes(opts.sourceLang) && (L === 'python' || L === 'javascript')) {
+    // typed languages start number and boolean fields at 0 / false; dynamic ones need it written out
+    const rec = (x: CNode) => {
+      if (x.kind === 'field' && x.props.value === undefined && !x.props.isStatic) {
+        const at = abstractType(x.props.dataType);
+        if (at === 'int' || at === 'float' || /^(decimal|byte|short|long|unsigned.*|size_t)$/.test(x.props.dataType || '')) x.props.value = '0';
+        else if (at === 'bool') x.props.value = 'false';
+      }
+      x.children.forEach(rec);
+    };
+    rec(prepared);
+  }
   GETTERS = new Set<string>();
   LISTS = new Set<string>();
   {
@@ -1156,6 +1182,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
         body.push('', `if (typeof module !== "undefined") module.exports = { ${exported.join(', ')} };`);
         files.push({ path: 'main.test.js', content: [`const assert = require('node:assert');\nconst { ${exported.join(', ')} } = require('./main.js');`, '', ...tests.map((t) => `assert.deepStrictEqual(${expr(t.call, L)}, ${expr(t.expected, L)});`), "console.log('All tests passed');", ''].join('\n') });
       }
+      if (ctx.needs.has('intDiv')) head.push('/** Integer division like Java/C#/C++: whole numbers, error on division by zero. */', 'function intDiv(a, b) { if (b === 0) throw new Error("/ by zero"); return Math.trunc(a / b); }', '');
       break;
     }
     case 'java': {

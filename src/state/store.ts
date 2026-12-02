@@ -31,7 +31,7 @@ export interface Settings {
   ollamaUrl: string; defaultTarget: string; autosave: boolean;
 }
 export interface LogEntry { ts: number; level: 'info' | 'warn' | 'error'; msg: string }
-export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string }
+export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string; note?: string }
 export type Layout = 'horizontal' | 'vertical' | 'tree' | 'radial' | 'network' | 'grid';
 
 const DEFAULT_SETTINGS: Settings = {
@@ -66,6 +66,8 @@ interface AppState {
 
   setSettings(p: Partial<Settings>): void;
   log_(level: LogEntry['level'], msg: string): void;
+  /** the last warning or error, shown as a toast so problems are never silent */
+  toast: { level: LogEntry['level']; msg: string; ts: number } | null;
   openProject(p: Project): Promise<void>;
   closeProject(): void;
   patchProject(p: Partial<Project>, history?: boolean): void;
@@ -111,7 +113,11 @@ export const useApp = create<AppState>((set, get) => ({
     storage.set('settings', s);
     applyChrome(s);
   },
-  log_(level, msg) { set({ log: [...get().log.slice(-300), { ts: Date.now(), level, msg }] }); },
+  log_(level, msg) {
+    const ts = Date.now();
+    set({ log: [...get().log.slice(-300), { ts, level, msg }], ...(level === 'warn' || level === 'error' ? { toast: { level, msg, ts } } : {}) });
+  },
+  toast: null,
 
   async openProject(p) {
     set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, stdinText: '', trace: { step: 0, active: false }, dirty: false, scope: null });

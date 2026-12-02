@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
 import { analyzeCode } from '../src/core/analyze';
 import { generate } from '../src/core/codegen';
 import { runFiles, have } from './run-lang';
@@ -143,5 +144,30 @@ describe('language idioms in translation', () => {
       expect(g.main).toMatch(to === 'kotlin' ? /\n\s+fun area\(\): Double\n/ : /\n\s+double area\(\);/);
       expect(g.main).not.toMatch(/StringBuilder|String\.format|\.size\(\)/);
     }
+  });
+});
+
+describe('running Java, Kotlin, C# and C++ in the browser (translated to JavaScript)', () => {
+  // expected = the output of the real compilers for the bundled examples
+  const EXPECTED: Record<string, string> = {
+    'Sample.java': 'f(1) = 1\nf(2) = 2\nf(3) = 6\nf(4) = 24\nf(5) = 120\nDivision error\n',
+    'sample.kt': '2\n2\n3\n6\n',
+    'Sample.cs': '30\n',
+    'sample.cpp': 'count 8\n',
+  };
+  const LANG: Record<string, string> = { java: 'java', kt: 'kotlin', cs: 'csharp', cpp: 'cpp' };
+  for (const [file, out] of Object.entries(EXPECTED)) {
+    it(`${file} gives the same output as the real program`, async () => {
+      const lang = LANG[file.split('.').pop()!];
+      const a = await analyzeCode(fs.readFileSync('examples/code/' + file, 'utf8'), lang, file);
+      const g = generate(a.root, { lang: 'javascript', sourceLang: lang, tests: false });
+      expect(runFiles('javascript', g.files).out, g.main).toBe(out);
+    });
+  }
+
+  it('integer division keeps whole numbers and fails on division by zero, like Java', async () => {
+    const code = 'public class Main {\n  public static void main(String[] a) {\n    int x = 7 / 2;\n    int k = 0;\n    try {\n      int y = 10 / k;\n      System.out.println(y);\n    } catch (ArithmeticException e) {\n      System.out.println("Division error");\n    }\n    System.out.println(x);\n  }\n}\n';
+    const a = await analyzeCode(code, 'java', 'Main.java');
+    for (const to of ['python', 'javascript'] as const) expect(runFiles(to, generate(a.root, { lang: to, sourceLang: 'java', tests: false }).files).out).toBe('Division error\n3\n');
   });
 });

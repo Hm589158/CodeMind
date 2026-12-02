@@ -23,7 +23,7 @@ import { findNode, type CNode } from '../../core/types';
 import { LANGUAGES, LANG_BY_ID } from '../../core/languages';
 import { DIAGRAMS, type DiagramId } from '../../core/diagrams';
 import { nodeAtOffset, loadProjectById, codeToDesignMap, setFileLanguage } from '../../state/actions';
-import { RUNNABLE } from '../../runtime/runner';
+import { canRun } from '../../runtime/runner';
 import { GEN_TARGETS } from '../../core/codegen';
 import { LanguagePicker } from '../../shared/ui/LanguagePicker';
 import { langName } from '../../shared/langMeta';
@@ -83,7 +83,7 @@ export function Workspace({ id }: { id: string }) {
   const save = useCallback(async () => { await useApp.getState().save(new Date().toLocaleString()); useApp.getState().log_('info', t('تم الحفظ', 'Saved')); }, [t]);
   const run = useCallback(() => {
     const st = useApp.getState(); const f = st.project?.files.find((x) => x.path === st.project?.activeFile);
-    if (f && f.lang !== 'html' && f.lang !== 'css') runActive(); // web files are previewed instead of run
+    if (st.project?.mode === 'design' || (f && f.lang !== 'html' && f.lang !== 'css')) runActive(); // web files are previewed instead of run
     setConsoleTab('output'); st.setView({ bottomOpen: true });
   }, []);
   const openInspector = useCallback((tab: Inspect | 'format' = 'details') => setInspect(tab === 'format' ? 'details' : tab), []);
@@ -129,7 +129,7 @@ export function Workspace({ id }: { id: string }) {
   const showCode = code && !!file && viewMode !== 'map';
   const showMap = viewMode !== 'code';
   const errCount = s.analyses[p.activeFile]?.diagnostics.filter((d) => d.severity === 'error').length || 0;
-  const runnable = !!file && RUNNABLE.has(file.lang);
+  const runnable = !!file && canRun(file.lang);
   const web = !!file && (file.lang === 'html' || file.lang === 'css');
   const target = (GEN_TARGETS as readonly string[]).includes(p.targetLang) ? p.targetLang : 'python';
   const preview = () => { setConsoleTab('output'); s.setView({ bottomOpen: true }); };
@@ -167,7 +167,8 @@ export function Workspace({ id }: { id: string }) {
           </div>
           {code && (web
             ? <button className="btn btn-primary" aria-label={t('معاينة', 'Preview')} onClick={preview} title={t('معاينة الصفحة', 'Preview the page')}><Eye size={15} /><span className="hidden sm:inline">{t('معاينة', 'Preview')}</span></button>
-            : <button className="btn btn-primary" aria-label={t('تشغيل', 'Run')} onClick={run} disabled={!runnable || s.run.running} title={runnable ? 'Ctrl+Enter' : t('التشغيل في المتصفح متاح لـ Python و JavaScript، ومعاينة HTML', 'In-browser run is available for Python and JavaScript, and preview for HTML')}>{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden sm:inline">{t('تشغيل', 'Run')}</span></button>)}
+            : <button className="btn btn-primary" aria-label={t('تشغيل', 'Run')} onClick={run} disabled={!runnable || s.run.running} title="Ctrl+Enter">{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden sm:inline">{t('تشغيل', 'Run')}</span></button>)}
+          {!code && <button className="btn" aria-label={`${t('تشغيل', 'Run')} (${langName(target)})`} onClick={run} disabled={!root || s.run.running} title={t('شغّل البرنامج الذي تصفه الخريطة', 'Run the program the map describes') + ' — Ctrl+Enter'}>{s.run.running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}<span className="hidden lg:inline">{t('تشغيل', 'Run')}</span></button>}
           {!code && <LanguagePicker mode="target" value={target} onChange={(l) => s.patchProject({ targetLang: l })} compact={phone} align="end" />}
           {(!code || !phone) && <button className={`btn ${code ? '' : 'btn-primary'}`} aria-label={code ? t('ترجمة إلى لغة أخرى', 'Translate to another language') : `${t('توليد الكود', 'Generate code')} (${langName(target)})`} onClick={() => setModal('gen')} disabled={!root} title="Ctrl+Shift+G"><Wand2 size={15} /><span className="hidden md:inline">{code ? t('ترجمة', 'Translate') : t('توليد الكود', 'Generate code')}</span></button>}
           <button className="btn hidden sm:inline-flex" aria-label={t('مشاركة', 'Share')} onClick={() => setModal('share')}><Share2 size={15} /><span className="hidden lg:inline">{t('مشاركة', 'Share')}</span></button>
@@ -260,7 +261,7 @@ export function Workspace({ id }: { id: string }) {
               </section>
             )}
           </div>
-          {v.bottomOpen && code && (
+          {v.bottomOpen && (
             <>
               <div className="gutter-h shrink-0 bg-line" role="separator" aria-orientation="horizontal" onPointerDown={(e) => dragSplit(e, 'y')} />
               <div style={{ height: phone ? 'min(50dvh, 320px)' : v.bottom }} className="slide-in relative shrink-0 bg-surface">

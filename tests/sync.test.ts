@@ -92,3 +92,36 @@ describe('map edit → code patch (brace languages)', () => {
     expect(runFiles('javascript', [{ path: 'main.js', content: r.code }]).out).toBe(runFiles('javascript', [{ path: 'main.js', content: code }]).out);
   });
 });
+
+describe('adding code from the map in any place', () => {
+  const find = (r: CNode, f: (n: CNode) => boolean) => { let x: CNode | undefined; walk(r, (n) => { if (!x && f(n)) x = n; }); return x!; };
+  const parentOf = (r: CNode, id: string) => { let p: CNode | undefined; walk(r, (n) => { if (n.children.some((c) => c.id === id)) p = n; }); return p!; };
+  const add = async (code: string, lang: string, file: string, pick: (n: CNode) => boolean, label: string) => {
+    const { nodeFromLabel } = await import('../src/core/formats');
+    const a = await analyzeCode(code, lang, file);
+    const anchor = find(a.root, pick);
+    const host = parentOf(a.root, anchor.id);
+    return applyEdit(code, a, { type: 'add', parentId: host.id, node: nodeFromLabel(label), after: anchor.id });
+  };
+
+  it('Python: after an import and after a print inside a function, at the right indentation, and it runs', async () => {
+    const code = 'import math\n\ndef area(r):\n    print("r =", r)\n    return math.pi * r * r\n\nprint(round(area(2), 2))\n';
+    let r = await add(code, 'python', 'main.py', (n) => n.kind === 'import', 'import random');
+    expect(r.code.startsWith('import math\nimport random\n')).toBe(true);
+    r = await add(code, 'python', 'main.py', (n) => n.kind === 'io' || (n.kind === 'call' && /print/.test(n.props.callee || '')), 'print("computing")');
+    expect(r.code).toContain('    print("r =", r)\n    print("computing")\n    return');
+    expect(runFiles('python', [{ path: 'main.py', content: r.code }]).out).toBe('r = 2\ncomputing\n12.57\n');
+  });
+
+  it('JavaScript: after a statement inside a loop', async () => {
+    const code = 'let total = 0;\nfor (const x of [1, 2]) {\n  total += x;\n}\nconsole.log(total);\n';
+    const r = await add(code, 'javascript', 'main.js', (n) => /total \+= x/.test(n.label || n.props.text || ''), 'console.log(x)');
+    expect(runFiles('javascript', [{ path: 'main.js', content: r.code }]).out).toBe('1\n2\n3\n');
+  });
+
+  it('HTML: after a <meta> in the head', async () => {
+    const code = '<!DOCTYPE html>\n<html>\n<head>\n  <meta charset="utf-8">\n  <title>A</title>\n</head>\n<body></body>\n</html>\n';
+    const r = await add(code, 'html', 'index.html', (n) => n.kind === 'element' && n.props.tag === 'meta', '<meta name="viewport" content="width=device-width">');
+    expect(r.code).toContain('  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width">\n  <title>');
+  });
+});

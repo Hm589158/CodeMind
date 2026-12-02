@@ -4,7 +4,7 @@
 import { transform } from 'sucrase';
 import { PY_TRACE } from './instrument';
 
-interface RunReq { id: number; lang: string; code: string; stdin: string[]; trace: boolean; maxSteps: number; pyodideUrl: string }
+interface RunReq { id: number; lang: string; code: string; stdin: string[]; trace: boolean; maxSteps: number; pyodideUrls: string[] }
 type Step = [number, string, Record<string, string>];
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -56,19 +56,23 @@ async function runJS(req: RunReq) {
   return { stdout: out.join('\n'), error, steps };
 }
 
-async function loadPyodide(url: string) {
+async function loadPyodide(urls: string[]) {
   if (pyodide) return pyodide;
-  let mod;
-  try { mod = await import(/* @vite-ignore */ url + 'pyodide.mjs'); }
-  catch { throw new Error('Could not download the Python runtime (Pyodide). Check your internet connection — it is needed the first time only.'); }
-  pyodide = await mod.loadPyodide({ indexURL: url });
-  return pyodide;
+  for (const url of urls) {
+    try {
+      const mod = await import(/* @vite-ignore */ url + 'pyodide.mjs');
+      pyodide = await mod.loadPyodide({ indexURL: url });
+      return pyodide;
+    } catch { /* try the next mirror */ }
+  }
+  throw new Error('Could not download the Python runtime (Pyodide). Check your internet connection — it is needed the first time only.');
 }
 
 async function runPython(req: RunReq) {
   const out: string[] = [];
   ctx.postMessage({ id: req.id, status: 'loading-python' });
-  const py = await loadPyodide(req.pyodideUrl);
+  const py = await loadPyodide(req.pyodideUrls);
+  ctx.postMessage({ id: req.id, status: 'running' });
   const stdin = [...req.stdin];
   py.setStdout({ batched: (s: string) => out.push(s) });
   py.setStderr({ batched: (s: string) => out.push(s) });

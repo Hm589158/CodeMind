@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Landing } from '../features/landing/Landing';
 import { createProject } from '../state/actions';
 import { DialogHost } from '../shared/ui/dialogs';
+import { Toast } from '../shared/ui/Toast';
 
 // heavier screens are split into their own chunks and loaded on demand
 const Workspace = lazy(() => import('../features/workspace/Workspace').then((m) => ({ default: m.Workspace })));
@@ -23,7 +24,7 @@ function useHash() {
 }
 
 export function App() {
-  return <><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">…</div>}><Routes /></Suspense><DialogHost /></>;
+  return <><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">…</div>}><Routes /></Suspense><DialogHost /><Toast /></>;
 }
 
 function Routes() {

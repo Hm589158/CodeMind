@@ -14,7 +14,7 @@ export type EditOp =
   | { type: 'rename'; id: string; name: string }
   | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector'; value: string }
   | { type: 'delete'; id: string }
-  | { type: 'add'; parentId: string; node: CNode }
+  | { type: 'add'; parentId: string; node: CNode; after?: string }
   | { type: 'move'; id: string; parentId: string };
 
 export interface TextChange { start: number; end: number; text: string }
@@ -279,6 +279,17 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       }
       const snip = snippetFor(child, langId, unit, inClass);
       if (!snip) { warnings.push(`Code generation for ${LANG_BY_ID[langId]?.name} is AI-assisted; the node was added to the map only.`); break; }
+      if (op.after) {
+        // insert right after a given statement, at its indentation (adding "under" a topic that cannot hold children)
+        const anchor = findNode(root, op.after);
+        const ar = anchor?.ranges?.node;
+        if (!anchor || !ar) throw new Error('Cannot find where to insert the new code');
+        const ind = lineIndent(code, ar.start.index);
+        const at = lineEnd(code, ar.end.index);
+        const decl = ['function', 'method', 'class', 'constructor', 'struct', 'interface'].includes(child.kind) || ['function', 'method', 'class', 'struct', 'interface'].includes(anchor.kind);
+        changes.push({ start: at, end: at, text: '\n' + (decl ? '\n' : '') + reindent(snip, ind) });
+        break;
+      }
       const kids = stmtKids(parent).filter((k) => !(parent.kind === 'class' && k.kind === 'comment'));
       if (parent.kind === 'file' || parent.kind === 'program') {
         const isDecl = ['function', 'class', 'struct', 'interface', 'enum', 'import', 'constant'].includes(child.kind);

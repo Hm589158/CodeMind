@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Square, StepBack, StepForward, Pause, FlaskConical, Footprints } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
-import { runCode, stopRunner, RUNNABLE } from '../../runtime/runner';
+import { runCode, stopRunner, RUNNABLE, RUN_VIA_JS, canRun } from '../../runtime/runner';
+import { generate, GEN_TARGETS } from '../../core/codegen';
 import { instrumentJS } from '../../runtime/instrument';
 import { walk, type CNode } from '../../core/types';
 import { summarize } from '../../core/explain';
@@ -15,12 +16,33 @@ export type BottomTab = 'output' | 'trace' | 'problems' | 'tests' | 'log' | 'inf
 export async function runActive(opts: { trace?: boolean; stdin?: string[] } = {}) {
   const s = useApp.getState();
   const p = s.project; if (!p) return;
+  const ar = s.settings.lang === 'ar';
   const f = p.files.find((x) => x.path === p.activeFile);
-  if (!f) return;
-  if (!RUNNABLE.has(f.lang)) { s.log_('warn', `${languageName(f.lang)}: ${s.settings.lang === 'ar' ? 'التشغيل داخل المتصفح متاح لـ Python و JavaScript. استخدم «محاكاة تعليمية» لهذه اللغة.' : 'In-browser execution is available for Python and JavaScript. Use the educational simulation for this language.'}`); return; }
-  let code = f.content;
+  let lang = f?.lang || '';
+  let code = f?.content || '';
+  let note: string | undefined;
+  if (p.mode === 'design' || !f) {
+    // idea maps: run the program the map describes, in the chosen language (others run as JavaScript)
+    const root = currentRoot(s); if (!root) return;
+    const target = (GEN_TARGETS as readonly string[]).includes(p.targetLang) ? p.targetLang : 'python';
+    lang = target === 'python' ? 'python' : 'javascript';
+    code = generate(root, { lang: lang as 'python', tests: false, title: p.name }).main;
+    note = lang === target ? undefined : (ar ? `شُغّل البرنامج المولّد بلغة JavaScript (التشغيل المباشر لـ ${languageName(target)} غير متاح في المتصفح).` : `Ran the generated program as JavaScript (${languageName(target)} cannot run directly in the browser).`);
+  } else if (RUN_VIA_JS.has(f.lang)) {
+    // Java, Kotlin, C# and C++ run in the browser by translating them to JavaScript first
+    const a = s.analyses[f.path];
+    if (!a) { s.log_('warn', ar ? 'انتظر انتهاء تحليل الكود ثم أعد التشغيل.' : 'Wait for the code analysis to finish, then run again.'); return; }
+    const g = generate(a.root, { lang: 'javascript', sourceLang: f.lang, tests: false });
+    code = g.main; lang = 'javascript';
+    const review = g.issues.filter((i) => i.severity !== 'assumption').length;
+    note = ar
+      ? `يعمل ${languageName(f.lang)} هنا بعد ترجمته إلى JavaScript${review ? ` — ${review} ملاحظة على الترجمة في «المشكلات»` : ''}. قد تختلف النتائج عن المترجم الحقيقي في الحالات المتقدمة.`
+      : `${languageName(f.lang)} runs here by translating it to JavaScript${review ? ` (${review} translation note${review > 1 ? 's' : ''})` : ''}. Advanced programs can behave differently from a real compiler.`;
+  } else if (!RUNNABLE.has(f.lang)) {
+    s.log_('warn', `${languageName(f.lang)}: ${ar ? 'لا يمكن تشغيل هذا الملف. استخدم المعاينة لملفات HTML و CSS.' : 'This file cannot be run. HTML and CSS files are previewed instead.'}`); return;
+  }
   const stdin = opts.stdin ?? (s.stdinText ? s.stdinText.split('\n') : []);
-  const reads = f.lang === 'python' ? /\binput\s*\(/.test(code) : /\b(prompt|readline)\s*\(/.test(code);
+  const reads = lang === 'python' ? /\binput\s*\(/.test(code) : /\b(prompt|readline)\s*\(/.test(code);
   if (reads && !stdin.some((l) => l.trim())) {
     // the program asks for input: ask the user for it instead of running with empty answers
     const ar = s.settings.lang === 'ar';
@@ -28,11 +50,11 @@ export async function runActive(opts: { trace?: boolean; stdin?: string[] } = {}
     setTimeout(() => document.getElementById('program-input')?.focus(), 80);
     return;
   }
-  if (opts.trace && f.lang === 'javascript') { const a = s.analyses[f.path]; if (a) code = instrumentJS(f.content, a); }
+  if (opts.trace && f && f.lang === 'javascript' && p.mode !== 'design') { const a = s.analyses[f.path]; if (a) code = instrumentJS(f.content, a); }
   useApp.setState({ run: { running: true, stdout: '', steps: [], status: undefined }, trace: { step: 0, active: false } });
-  const r = await runCode(f.lang, code, { trace: opts.trace, stdin, onStatus: (st) => useApp.setState({ run: { ...useApp.getState().run, status: st } }) });
-  useApp.setState({ run: { running: false, stdout: r.stdout, error: r.error, steps: r.steps || [], ms: r.ms }, trace: { step: 0, active: !!opts.trace && (r.steps?.length || 0) > 0 } });
-  s.log_(r.error ? 'error' : 'info', `${f.path}: ${r.error ? r.error : 'OK'} (${r.ms} ms)`);
+  const r = await runCode(lang, code, { trace: opts.trace, stdin, onStatus: (st) => useApp.setState({ run: { ...useApp.getState().run, status: st } }) });
+  useApp.setState({ run: { running: false, stdout: r.stdout, error: r.error, steps: r.steps || [], ms: r.ms, note }, trace: { step: 0, active: !!opts.trace && (r.steps?.length || 0) > 0 } });
+  s.log_('info', `${f?.path || p.name}: ${r.error ? r.error : 'OK'} (${r.ms} ms)`);
 }
 
 /** Static walk through statements in source order — an educational simulation, not a real execution. */
@@ -96,11 +118,13 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
   const changed = useMemo(() => new Set(step ? Object.keys(step[2]).filter((k) => !prev || prev[2][k] !== step[2][k]) : []), [step, prev]);
   const web = !!f && (f.lang === 'html' || f.lang === 'css');
   const tabs: [BottomTab, string][] = [['output', web ? t('المعاينة', 'Preview') : t('المخرجات', 'Output')], ['trace', t('تتبع التنفيذ', 'Execution trace')], ['problems', t('الأخطاء', 'Problems') + (a?.diagnostics.filter((d) => d.severity === 'error').length ? ` (${a.diagnostics.filter((d) => d.severity === 'error').length})` : '')], ['tests', t('الاختبارات', 'Tests')], ['log', t('سجل العمليات', 'Activity log')], ['info', t('معلومات التحليل', 'Analysis info')]];
+  // idea maps have no source file: only the program output and the activity log apply
+  const shown = p.mode === 'design' ? tabs.filter(([k]) => k === 'output' || k === 'log') : tabs;
   const sum = root ? summarize(root) : null;
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <div className="flex items-center overflow-x-auto border-b border-line pe-12" role="tablist">
-        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+        {shown.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {tab === 'output' && f && (f.lang === 'html' || f.lang === 'css') && <div className="flex h-full min-h-0 flex-col"><PreviewFrame /></div>}
@@ -110,12 +134,14 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
               {s.run.running ? (s.run.status === 'loading-python' ? t('جارٍ تحميل بيئة Python (Pyodide) لأول مرة — يتطلب الإنترنت…', 'Loading Python (Pyodide) for the first time — needs internet…') : t('جارٍ التشغيل في بيئة معزولة…', 'Running in an isolated sandbox…')) : s.run.stdout}
               {s.run.error && <span className="text-danger">{'\n'}{s.run.error}</span>}
               {!s.run.running && s.run.ms !== undefined && <span className="text-muted">{'\n'}— {s.run.ms} ms</span>}
+              {!s.run.running && s.run.note && <span className="text-muted">{'\n'}ⓘ {s.run.note}</span>}
+              {!s.run.running && !s.run.stdout && !s.run.error && s.run.ms !== undefined && <span className="text-muted">{'\n'}{t('(انتهى البرنامج دون أن يطبع شيئًا)', '(the program finished without printing anything)')}</span>}
             </pre>
             <div className="w-full shrink-0 border-t border-line p-2 md:w-56 md:border-s md:border-t-0">
               <label className="label">{t('مدخلات البرنامج (سطر لكل إدخال)', 'Program input (one line per read)')}</label>
               <textarea id="program-input" className="field mono ltr" rows={3} value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder={t('مثال:\nسارة\n20', 'e.g.\nSara\n20')} />
               <div className="mt-1.5 flex gap-1.5">
-                <button className="btn btn-primary" onClick={() => runActive({ stdin: stdin.split('\n') })} disabled={s.run.running || !f || !RUNNABLE.has(f.lang)}><Play size={13} />{t('تشغيل', 'Run')}</button>
+                <button className="btn btn-primary" onClick={() => runActive({ stdin: stdin.split('\n') })} disabled={s.run.running || (p.mode !== 'design' && !canRun(f?.lang))}><Play size={13} />{t('تشغيل', 'Run')}</button>
                 {s.run.running && <button className="btn" onClick={() => { stopRunner(); useApp.setState({ run: { running: false, stdout: '', steps: [], error: t('أُوقف التنفيذ', 'Stopped') } }); }}><Square size={13} />{t('إيقاف', 'Stop')}</button>}
               </div>
               <p className="mt-1.5 text-[11px] text-muted">{t('يعمل داخل Web Worker معزول بلا وصول إلى الصفحة أو التخزين، مع مهلة زمنية.', 'Runs in an isolated Web Worker with no page/storage access and a time limit.')}</p>

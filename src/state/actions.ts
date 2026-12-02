@@ -42,7 +42,8 @@ export async function performEdit(op: EditOp): Promise<void> {
     const result = await engine.edit(file.content, a, op);
     for (const w of result.warnings) s.log_('warn', w);
     if (!result.changes.length) { if (!result.warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return; }
-    if (s.settings.autoApply && result.valid && !result.infoLoss) applyPatch(file.path, result.code);
+    // adding code is applied at once when the result is valid (Ctrl+Z undoes it); other edits are previewed as a diff
+    if ((s.settings.autoApply || op.type === 'add') && result.valid && !result.infoLoss) applyPatch(file.path, result.code);
     else s.setPending({ result, op, path: file.path });
   } catch (e) {
     s.log_('error', String((e as Error).message || e));
@@ -83,8 +84,33 @@ export function addChild(parentId: string, kind: Kind, extra: Partial<CNode> = {
     S().select(node.id);
     return node;
   }
+  // code maps: a topic that cannot hold code (an import, a print, a variable…) gets the new code right after it
+  const root = currentRoot(S()); const par = root && findNode(root, parentId);
+  if (root && par && !canHoldCode(par)) {
+    let anchor: CNode | null = par;
+    while (anchor && anchor.props.inline) anchor = findParent(root, anchor.id);
+    const host = anchor && findParent(root, anchor.id);
+    if (anchor && host) { performEdit({ type: 'add', parentId: host.id, node, after: anchor.id }); return node; }
+  }
   performEdit({ type: 'add', parentId, node });
   return node;
+}
+
+/** Topics whose code can contain other code (blocks, classes, functions, elements, rules). */
+export function canHoldCode(n: CNode): boolean {
+  if (['file', 'program', 'module', 'class', 'struct', 'interface', 'function', 'method', 'constructor', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'finally', 'switch', 'case', 'rule'].includes(n.kind)) return true;
+  if (n.kind === 'element') return !/^(meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr|title|script|style)$/i.test(n.props.tag || '');
+  return false;
+}
+
+/** Add code right after a topic (Enter in a code map). */
+export function addAfter(id: string, kind: Kind, extra: Partial<CNode> = {}) {
+  const root = currentRoot(S()); if (!root) return;
+  let anchor: CNode | null = findNode(root, id);
+  while (anchor && anchor.props.inline) anchor = findParent(root, anchor.id);
+  const host = anchor && findParent(root, anchor.id);
+  if (!anchor || !host) { addChild(id, kind, extra); return; }
+  performEdit({ type: 'add', parentId: host.id, node: blankNode(kind, extra), after: anchor.id });
 }
 
 export function addSibling(id: string, kind?: Kind) {
@@ -97,7 +123,7 @@ export function addSibling(id: string, kind?: Kind) {
     const node = blankNode(k);
     mutateMap((r) => { const pr = findNode(r, par.id)!; const idx = pr.children.findIndex((c) => c.id === id); pr.children.splice(idx + 1, 0, node); });
     S().select(node.id);
-  } else addChild(par.id, k);
+  } else addAfter(id, k);
 }
 
 export function deleteNodes(ids: string[]) {

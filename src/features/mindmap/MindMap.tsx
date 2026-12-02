@@ -171,6 +171,14 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (before && n - before >= 6 && n > before * 1.5) requestAnimationFrame(() => fit());
   }, [laid, fit]);
 
+  // the map is moved with transforms only: if focusing a field ever scrolls its box, undo it
+  useEffect(() => {
+    const el = wrap.current; if (!el) return;
+    const f = () => { if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } };
+    el.addEventListener('scroll', f);
+    return () => el.removeEventListener('scroll', f);
+  }, []);
+
   // wheel: pan, ctrl/⌘ + wheel (and trackpad pinch): zoom
   useEffect(() => {
     const el = wrap.current; if (!el) return;
@@ -219,7 +227,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const pendingEdit = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
-  const [insertSignal, setInsertSignal] = useState(0);
+  const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling' }>({ n: 0, mode: 'child' });
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
   const phone = usePhone();
   const coarse = useCoarse();
@@ -296,7 +304,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const startEdit = (id: string, text?: string) => { const n = laid?.list.find((x) => x.ref === id); if (n) setEditing({ id, text: text ?? n.label }); };
   const addChildTopic = useCallback((parentRef: string) => {
     if (design) { const n = addChild(parentRef, 'note'); if (n) pendingEdit.current = n.id; }
-    else setInsertSignal((x) => x + 1); // code maps: a box to type the new element in
+    else setInsertSignal((x) => ({ n: x.n + 1, mode: 'child' })); // code maps: a box to type the new code in
   }, [design]);
   const addSiblingTopic = useCallback((ref: string) => {
     if (!root || ref === root.id) return addChildTopic(ref);
@@ -305,8 +313,8 @@ export function MindMap({ onInspect }: MindMapProps) {
       addSibling(ref, 'note');
       const after = currentRoot(useApp.getState());
       if (after) walk(after, (n) => { if (!before.has(n.id)) pendingEdit.current = n.id; });
-    } else onInspect?.('details');
-  }, [design, root, addChildTopic, onInspect]);
+    } else setInsertSignal((x) => ({ n: x.n + 1, mode: 'sibling' }));
+  }, [design, root, addChildTopic]);
 
   // ---------------------------------------------------------------- unified gestures (mouse, pen, touch)
   // one pointer on the background pans · tap deselects · double-tap zooms (touch)
@@ -323,6 +331,18 @@ export function MindMap({ onInspect }: MindMapProps) {
   };
   const g = useRef<G>({ mode: 'none', pts: new Map(), start: { x: 0, y: 0, vx: 0, vy: 0 }, node: null, touch: false, moved: false, armed: false, additive: false });
   const lastTap = useRef<{ key: string | null; t: number; x: number; y: number }>({ key: null, t: 0, x: 0, y: 0 });
+  /** The topic just below (→ child) or just beside (→ sibling) a point on the empty canvas, in screen pixels. */
+  const spotAt = (cx: number, cy: number): { node: MapNode; mode: 'child' | 'sibling' } | null => {
+    if (!laid) return null;
+    const w = toWorld(cx, cy), k = view.current.k;
+    let best: { node: MapNode; mode: 'child' | 'sibling'; d: number } | null = null;
+    for (const m of laid.list) {
+      const dx = (w.x - m.x) * k, dy = (w.y - m.y) * k, hw = (m.w * k) / 2, hh = (m.h * k) / 2;
+      if (Math.abs(dx) <= hw + 10 && dy > hh && dy < hh + 48) { const d = dy - hh; if (!best || d < best.d) best = { node: m, mode: 'child', d }; }
+      else if (Math.abs(dy) <= hh + 8 && Math.abs(dx) > hw && Math.abs(dx) < hw + 64) { const d = Math.abs(dx) - hw; if (!best || d < best.d) best = { node: m, mode: 'sibling', d }; }
+    }
+    return best && { node: best.node, mode: best.mode };
+  };
   const local = (cx: number, cy: number) => { const r = wrap.current!.getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
   const toWorld = (cx: number, cy: number) => { const l = local(cx, cy); return { x: (l.x - view.current.x) / view.current.k, y: (l.y - view.current.y) / view.current.k }; };
   const topicAt = (target: EventTarget | null) => { const el = (target as HTMLElement | null)?.closest?.('.mm-topic') as HTMLElement | null; return el ? byId.get(el.dataset.key || '') || null : null; };
@@ -429,10 +449,16 @@ export function MindMap({ onInspect }: MindMapProps) {
       return;
     }
     if (mode === 'pan' && !G.moved) {
-      if (G.touch && lt.key === '' && now - lt.t < 320 && near) {
+      if (lt.key === '' && now - lt.t < (G.touch ? 320 : 400) && near) {
         lastTap.current = { key: null, t: 0, x: 0, y: 0 };
-        const l = local(e.clientX, e.clientY);
-        zoomAt(1.6, l.x, l.y);
+        // Mindomo-style: double-click/tap just below a topic adds a subtopic, beside it a sibling
+        const sp = spotAt(e.clientX, e.clientY);
+        if (sp) {
+          useApp.getState().select(sp.node.ref);
+          if (sp.mode === 'child' || sp.node.depth === 0) addChildTopic(sp.node.ref); else addSiblingTopic(sp.node.ref);
+          return;
+        }
+        if (G.touch) { const l = local(e.clientX, e.clientY); zoomAt(1.6, l.x, l.y); }
         return;
       }
       lastTap.current = { key: '', t: now, x: e.clientX, y: e.clientY };
@@ -604,8 +630,8 @@ export function MindMap({ onInspect }: MindMapProps) {
         <div className="mm-ui pill slide-in absolute inset-x-3 top-[60px] z-10 flex items-start gap-2 px-3 py-2 text-[12.5px] leading-5 sm:inset-x-auto sm:bottom-[76px] sm:left-1/2 sm:top-auto sm:w-max sm:max-w-[560px] sm:-translate-x-1/2" role="note">
           <span className="text-brand">💡</span>
           <span className="min-w-0 flex-1 text-muted">{coarse
-            ? t('انقر فكرة ثم + لإضافة فكرة فرعية. انقر مرتين للتحرير، اضغط مطولًا للمزيد، واسحب بإصبعين للتكبير.', 'Tap a topic, then + to add a subtopic. Double-tap to edit, long-press for more, pinch to zoom.')
-            : t('Tab يضيف فكرة فرعية و Enter فكرة شقيقة، أو ابدأ الكتابة لإعادة تسمية الفكرة المحددة. انقر بالزر الأيمن للمزيد.', 'Tab adds a subtopic, Enter a sibling — or just start typing to rename the selected topic. Right-click for more.')}</span>
+            ? t('انقر مرتين أسفل الفكرة لإضافة فكرة فرعية، وبجانبها لإضافة شقيقة. انقر مرتين على الفكرة للتحرير، واضغط مطولًا للمزيد.', 'Double-tap just below a topic for a subtopic, beside it for a sibling. Double-tap a topic to edit, long-press for more.')
+            : t('Tab يضيف فكرة فرعية و Enter فكرة شقيقة، أو انقر مرتين أسفل الفكرة (فرعية) أو بجانبها (شقيقة). اكتب لإعادة التسمية.', 'Tab adds a subtopic, Enter a sibling — or double-click just below a topic (subtopic) or beside it (sibling). Type to rename.')}</span>
           <button className="icon-btn -my-1 h-7 w-7" onClick={dismissTip} aria-label={t('إخفاء', 'Dismiss')}><X size={14} /></button>
         </div>
       )}

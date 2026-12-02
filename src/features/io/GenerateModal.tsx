@@ -13,7 +13,7 @@ import { download, languageName, sourceLangOf } from '../../state/actions';
 import { langFromFilename } from '../../core/languages';
 import { CodeEditor } from '../editor/CodeEditor';
 import { Modal } from '../../shared/ui/Modal';
-import { runCode, RUNNABLE } from '../../runtime/runner';
+import { runCode, RUNNABLE, canRun } from '../../runtime/runner';
 
 export function GenerateModal({ onClose }: { onClose: () => void }) {
   const t = useT();
@@ -72,8 +72,11 @@ export function GenerateModal({ onClose }: { onClose: () => void }) {
   const tryRun = async () => {
     if (!res) return;
     setRunOut(t('جارٍ التشغيل…', 'Running…'));
-    const r = await runCode(lang, res.main, { onStatus: () => setRunOut(t('جارٍ تحميل Python…', 'Loading Python…')) });
-    setRunOut((r.stdout || '') + (r.error ? `\n⚠ ${r.error}` : ''));
+    // Java, Kotlin, C# and C++ are tried out as JavaScript generated from the same map
+    const direct = RUNNABLE.has(lang);
+    const code = direct ? res.main : (await engine.generate(root, { lang: 'javascript', tests: false, sourceLang: src, title: p.name })).main;
+    const r = await runCode(direct ? lang : 'javascript', code, { onStatus: () => setRunOut(t('جارٍ تحميل Python…', 'Loading Python…')) });
+    setRunOut((r.stdout || '') + (r.error ? `\n⚠ ${r.error}` : '') + (direct ? '' : `\nⓘ ${t('جُرّب البرنامج بلغة JavaScript المولّدة من الخريطة نفسها.', 'Tried out as JavaScript generated from the same map.')}`));
   };
   const I = { error: XCircle, warning: AlertTriangle, assumption: Info } as const;
   const file = res?.files[tab];
@@ -83,7 +86,7 @@ export function GenerateModal({ onClose }: { onClose: () => void }) {
         {src && src !== lang && <span className="me-auto text-[12px] text-muted">{t(`ترجمة من ${languageName(src)} إلى ${languageName(lang)}: راجع التحذيرات قبل الاعتماد.`, `Translating ${languageName(src)} → ${languageName(lang)}: review the warnings before accepting.`)}</span>}
         <button className="btn" onClick={() => res && navigator.clipboard.writeText(file?.content || '')}><Copy size={14} />{t('نسخ', 'Copy')}</button>
         <button className="btn" onClick={zip}><Download size={14} />ZIP</button>
-        {RUNNABLE.has(lang) && <button className="btn" onClick={tryRun}><Play size={14} />{t('تجربة التشغيل', 'Test run')}</button>}
+        {canRun(lang) && <button className="btn" onClick={tryRun}><Play size={14} />{t('تجربة التشغيل', 'Test run')}</button>}
         {lang === 'html' && <button className={`btn ${showPreview ? 'border-brand text-brand' : ''}`} onClick={() => setShowPreview(!showPreview)} aria-pressed={showPreview}><Eye size={14} />{t('معاينة', 'Preview')}</button>}
         <button className="btn btn-primary" onClick={accept} disabled={!res || accepted}>{t('اعتماد الكود في المشروع', 'Accept into project')}</button>
       </>}>

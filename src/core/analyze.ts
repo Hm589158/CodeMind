@@ -518,7 +518,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       let name = nameN ? nameN.text : findName(n);
       const ir = mk(ctx, parent, kind, name, R);
       if (nameN) ir.ranges!.name = toRange(nameN);
-      if (valueN) { ir.props.value = valueN.text; ir.ranges!.value = toRange(valueN); }
+      if (valueN) { ir.props.value = spec.id === 'cpp' && valueN.type === 'argument_list' && typeNode ? `${typeNode.text}${valueN.text}` : valueN.text; /* C++ `Counter c(0)` constructs a Counter */ ir.ranges!.value = toRange(valueN); }
       ir.props.op = op;
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
       ir.props.writes = [name.replace(/^(self|this)(\.|->)|^@/, '')];
@@ -687,7 +687,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
         const cppIn = /^(std::)?cin\s*>>/.test(n.text);
         const dir = spec.id === 'cpp' && /^(std::)?(cout|cin|cerr)/.test(n.text) ? (cppIn ? 'in' : 'out') : (ioDirection(callee) || 'out');
         ir.props.direction = dir;
-        if (spec.id === 'cpp' && /^(std::)?(cout|cin)/.test(n.text)) { ir.props.callee = cppIn ? 'cin' : 'cout'; ir.name = ir.props.callee; ir.props.args = n.text.replace(/^(std::)?(cout|cin|cerr)\s*(<<|>>)\s*/, '').replace(/;$/, '').split(/\s*(?:<<|>>)\s*/).filter((x) => !/^(std::)?endl$|^["']\s*["']$|^'\\n'$|^"\\n"$/.test(x)).join(', '); }
+        if (spec.id === 'cpp' && /^(std::)?(cout|cin)/.test(n.text)) { ir.props.callee = cppIn ? 'cin' : 'cout'; ir.name = ir.props.callee; ir.props.args = cppStreamArgs(n.text, cppIn); }
         if (n.type === 'echo_statement') { ir.props.callee = 'echo'; ir.name = 'echo'; ir.props.args = n.text.replace(/^echo\s*/, '').replace(/;$/, ''); }
       }
       const fnId = ctx.fnStack.length ? ctx.fnStack[ctx.fnStack.length - 1].id : `__file__`;
@@ -788,6 +788,24 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
       }
     } else visitBody(body, ir, ctx);
     ir.ranges!.body = toRange(body);
+  }
+  if (spec.id === 'cpp') {
+    // C++ member initialiser list `Counter(int s) : value(s), n(0) {}` → this.value = s; this.n = 0 (map only, kept in the code)
+    const fil = named(fnNode).find((c) => c.type === 'field_initializer_list');
+    if (fil) {
+      const inits: CNode[] = [];
+      for (const fi of named(fil).filter((c) => c.type === 'field_initializer')) {
+        const fname = named(fi).find((c) => /identifier/.test(c.type))?.text;
+        const args = named(fi).find((c) => c.type === 'argument_list' || c.type === 'initializer_list');
+        if (!fname || !args) continue;
+        const v = args.text.replace(/^[({]\s*|\s*[)}]$/g, '');
+        const as = mk(ctx, ir, 'assign', `this.${fname}`, fi);
+        as.props.value = v; as.props.op = '=';
+        ir.children.pop();
+        inits.push(as);
+      }
+      ir.children.unshift(...inits);
+    }
   }
   popScope(ctx);
   ctx.fnStack.pop();
@@ -934,6 +952,17 @@ function collectDiagnostics(tree: Tree, max = 50): Diagnostic[] {
   return out;
 }
 
+/** `cout << a << " " << b` → "a, b" (printed with spaces); `cout << "n=" << n` → one concatenation, so no space is added. */
+function cppStreamArgs(text: string, input: boolean): string {
+  const pieces = text.replace(/^(std::)?(cout|cin|cerr)\s*(<<|>>)\s*/, '').replace(/;\s*$/, '').split(/\s*(?:<<|>>)\s*/)
+    .filter((x) => !/^(std::)?endl$|^'\\n'$|^"\\n"$/.test(x.trim()));
+  if (input || pieces.length < 2) return pieces.filter((x) => !/^["']\s*["']$/.test(x)).join(', ');
+  const spaced = pieces.every((x, i) => (i % 2 === 1 ? /^["'] ["']$/.test(x) : !/^["']\s*["']$/.test(x)));
+  if (spaced) return pieces.filter((_, i) => i % 2 === 0).join(', ');
+  const isStr = (x: string) => /^"(?:[^"\\]|\\.)*"$/.test(x);
+  return (isStr(pieces[0]) ? '' : '"" + ') + pieces.map((x) => (/^'.'$/.test(x) ? `"${x.slice(1, -1)}"` : x)).join(' + ');
+}
+
 export async function analyzeCode(code: string, langId: string, file = 'main'): Promise<FileAnalysis> {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const spec = LANG_BY_ID[langId];
@@ -957,6 +986,19 @@ export async function analyzeCode(code: string, langId: string, file = 'main'): 
     ctx.docNodes.add(firstStmt.id);
   }
   visitChildren(tree.rootNode, root, ctx, true);
+
+  // HTML void elements (<meta>, <link>, <img>…) come back with the whitespace after them: end ranges at the element
+  if (spec.id === 'html') {
+    walk(root, (x) => {
+      const r = x.ranges?.node; if (!r || x.kind !== 'element') return;
+      let end = r.end.index;
+      while (end > r.start.index && /\s/.test(code[end - 1])) end--;
+      if (end === r.end.index) return;
+      const before = code.slice(0, end);
+      const row = (before.match(/\n/g) || []).length;
+      r.end = { index: end, row, col: end - (before.lastIndexOf('\n') + 1) };
+    });
+  }
 
   // ---- relations
   const edges: Edge[] = [];
