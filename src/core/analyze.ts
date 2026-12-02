@@ -754,12 +754,12 @@ function buildFn(kind: Kind, n: TSNode, fnNode: TSNode, name: string, parent: CN
   ir.props.params = list;
   if (pn) ir.ranges!.params = toRange(pn);
   const rt = field(fnNode, 'return_type') || field(fnNode, 'result') || (['java', 'cpp', 'csharp'].includes(spec.id) ? field(n, 'type') : null);
-  if (rt) ir.props.returnType = rt.text.replace(/^(:|->)\s*/, '');
+  if (rt) { ir.props.returnType = rt.text.replace(/^(:|->)\s*/, ''); ir.ranges!.returnType = toRange(rt); }
   if (spec.id === 'kotlin' && !rt) {
     const kids = named(fnNode);
     const pi = kids.findIndex((c) => c.type === 'function_value_parameters');
     const t = pi >= 0 ? kids.slice(pi + 1).find((c) => /^(user_type|nullable_type)$/.test(c.type)) : null;
-    if (t) ir.props.returnType = t.text;
+    if (t) { ir.props.returnType = t.text; ir.ranges!.returnType = toRange(t); }
   }
   ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
   if (/\babstract\b|=\s*0\s*;\s*$/.test(n.text.split("\n")[0])) ir.props.isAbstract = true;

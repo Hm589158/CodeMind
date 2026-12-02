@@ -1,5 +1,6 @@
 import type { Node as TSNode } from 'web-tree-sitter';
 import type { CNode, FileAnalysis, Range } from './types';
+import { RETURN_TYPES } from './params';
 import { findNode, findParent, walk } from './types';
 import { LANG_BY_ID } from './languages';
 import { parse } from './parser';
@@ -15,7 +16,9 @@ export type EditOp =
   | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs'; value: string }
   | { type: 'delete'; id: string }
   | { type: 'add'; parentId: string; node: CNode; after?: string }
-  | { type: 'move'; id: string; parentId: string };
+  | { type: 'move'; id: string; parentId: string }
+  /** every call of function `fn`: add an argument at the end, or remove the one at `index` */
+  | { type: 'callArgs'; fn: string; add?: string; removeIndex?: number };
 
 export interface TextChange { start: number; end: number; text: string }
 export interface PatchResult {
@@ -87,6 +90,22 @@ function reindent(text: string, indent: string): string {
   const ls = text.split('\n');
   const minIndent = Math.min(...ls.slice(1).filter((l) => l.trim()).map((l) => l.match(/^\s*/)![0].length), Infinity);
   return ls.map((l, i) => (i === 0 ? indent + l.trimStart() : l.trim() ? indent + l.slice(Number.isFinite(minIndent) ? minIndent : 0).replace(/^\s*/, (m) => m) : l)).join('\n');
+}
+
+/** Split call arguments at top-level commas. */
+function splitArgs(s: string): string[] {
+  const out: string[] = []; let depth = 0, cur = '', q = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) { cur += ch; if (ch === '\\') { cur += s[++i] ?? ''; continue; } if (ch === q) q = ''; continue; }
+    if (ch === '"' || ch === "'" || ch === '`') { q = ch; cur += ch; continue; }
+    if ('([{'.includes(ch)) depth++;
+    if (')]}'.includes(ch)) depth--;
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
 }
 
 function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode): string | null {
@@ -163,6 +182,26 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         if (nested && text !== (n.props.text || '').trim()) warnings.push('Only the tag was changed: this element contains other elements, edit their text on their own topics.');
         const newInner = nested || !close ? inner : text;
         changes.push({ start: R.node.start.index, end: R.node.end.index, text: `<${tag}${open[2]}>${close ? newInner + `</${tag}>` : ''}` });
+        break;
+      }
+      if (op.field === 'returnType' && ['function', 'method'].includes(n.kind)) {
+        const v = val.trim();
+        const rr = R.returnType, pr = R.params;
+        if (rr) {
+          if (v) { changes.push({ start: rr.start.index, end: rr.end.index, text: v }); break; }
+          if (py || langId === 'kotlin') {
+            // remove "-> T" / ": T" together with its arrow or colon
+            let st = rr.start.index;
+            while (st > 0 && /[\s:>-]/.test(code[st - 1])) st--;
+            changes.push({ start: st, end: rr.end.index, text: '' });
+            break;
+          }
+          changes.push({ start: rr.start.index, end: rr.end.index, text: RETURN_TYPES[langId]?.none || 'void' });
+          break;
+        }
+        if (v && pr && (py || langId === 'kotlin')) { changes.push({ start: pr.end.index, end: pr.end.index, text: py ? ` -> ${v}` : `: ${v}` }); break; }
+        if (!v) break;
+        warnings.push(langId === 'javascript' ? 'JavaScript functions do not declare a return type.' : 'The return type of this function cannot be changed from the map; edit the code directly.');
         break;
       }
       if (op.field === 'attrs' && R.node) {
@@ -346,6 +385,24 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       } else {
         warnings.push('Could not find where to insert code for this parent.');
       }
+      break;
+    }
+    case 'callArgs': {
+      const short = (c: string) => c.replace(/^new\s+/, '').split(/\.|->|::/).pop() || '';
+      walk(root, (x) => {
+        if (x.kind !== 'call' || short(x.props.callee || x.name || '') !== op.fn || !x.ranges?.node) return;
+        const r = x.ranges.node;
+        if (changes.some((c) => r.start.index < c.end && r.end.index > c.start)) { warnings.push(`A call of ${op.fn}() inside another one was not updated; check it.`); return; }
+        const txt = code.slice(r.start.index, r.end.index);
+        const open = txt.indexOf('('), close = txt.lastIndexOf(')');
+        if (open < 0 || close < open) return;
+        const inner = txt.slice(open + 1, close);
+        const args = splitArgs(inner);
+        if (op.add !== undefined) args.push(op.add);
+        if (op.removeIndex !== undefined && op.removeIndex < args.length) args.splice(op.removeIndex, 1);
+        changes.push({ start: r.start.index + open + 1, end: r.start.index + close, text: args.join(', ') });
+      });
+      if (changes.length) warnings.push(`Updated ${changes.length} call${changes.length > 1 ? 's' : ''} of ${op.fn}().`);
       break;
     }
     case 'move': {

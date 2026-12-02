@@ -125,3 +125,53 @@ describe('adding code from the map in any place', () => {
     expect(r.code).toContain('  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width">\n  <title>');
   });
 });
+
+describe('editing a function from its card, in every language', () => {
+  const find = (r: CNode, f: (n: CNode) => boolean) => { let x: CNode | undefined; walk(r, (n) => { if (!x && f(n)) x = n; }); return x!; };
+  const CASES: [string, string, string, string, RegExp][] = [
+    // lang, file, code, new return type, expected function header after the edits
+    ['python', 'main.py', 'def area(w, h):\n    return w * h\n\nprint(area(2, 3))\n', 'float', /def surface\(w, h, scale: float = 1\) -> float:/],
+    ['javascript', 'main.js', 'function area(w, h) {\n  return w * h;\n}\nconsole.log(area(2, 3));\n', '', /function surface\(w, h, scale = 1\) \{/],
+    ['java', 'Main.java', 'public class Main {\n  static int area(int w, int h) {\n    return w * h;\n  }\n  public static void main(String[] a) {\n    System.out.println(area(2, 3));\n  }\n}\n', 'double', /static double surface\(int w, int h, double scale\) \{/],
+    ['csharp', 'Main.cs', 'class P {\n  static int Area(int w, int h) {\n    return w * h;\n  }\n  static void Main() {\n    System.Console.WriteLine(Area(2, 3));\n  }\n}\n', 'double', /static double surface\(int w, int h, double scale = 1\) \{/],
+    ['cpp', 'main.cpp', '#include <iostream>\nint area(int w, int h) {\n  return w * h;\n}\nint main() {\n  std::cout << area(2, 3);\n  return 0;\n}\n', 'double', /double surface\(int w, int h, double scale = 1\) \{/],
+    ['kotlin', 'Main.kt', 'fun area(w: Int, h: Int): Int {\n    return w * h\n}\n\nfun main() {\n    println(area(2, 3))\n}\n', 'Double', /fun surface\(w: Int, h: Int, scale: Double = 1\): Double \{/],
+  ];
+  for (const [lang, file, code, rt, expected] of CASES) {
+    it(`${lang}: add a parameter, change the return type, rename — valid code`, async () => {
+      const { formatParams } = await import('../src/core/params');
+      let a = await analyzeCode(code, lang, file);
+      let fn = find(a.root, (n) => ['function', 'method'].includes(n.kind) && /area/i.test(n.name || ''));
+      const params = [...(fn.props.params || []), { name: 'scale', type: lang === 'python' ? 'float' : lang === 'kotlin' ? 'Double' : lang === 'javascript' ? undefined : 'double', default: '1' }];
+      let r = await applyEdit(code, a, { type: 'set', id: fn.id, field: 'params', value: formatParams(params, lang) });
+      let cur = r.code;
+      if (rt) {
+        a = await analyzeCode(cur, lang, file); fn = find(a.root, (n) => ['function', 'method'].includes(n.kind) && /area/i.test(n.name || ''));
+        r = await applyEdit(cur, a, { type: 'set', id: fn.id, field: 'returnType', value: rt }); cur = r.code;
+      }
+      a = await analyzeCode(cur, lang, file); fn = find(a.root, (n) => ['function', 'method'].includes(n.kind) && /area/i.test(n.name || ''));
+      r = await applyEdit(cur, a, { type: 'rename', id: fn.id, name: 'surface' }); cur = r.code;
+      expect(cur).toMatch(expected);
+      expect(cur).not.toMatch(/\barea\(|\bArea\(/);
+      const back = await analyzeCode(cur, lang, file);
+      expect(back.diagnostics.filter((d) => d.severity === 'error'), cur).toEqual([]);
+    });
+  }
+  it('python: removing the return type removes the arrow too', async () => {
+    const code = 'def f(x) -> int:\n    return x\n';
+    const a = await analyzeCode(code, 'python', 'main.py');
+    const fn = find(a.root, (n) => n.kind === 'function');
+    expect((await applyEdit(code, a, { type: 'set', id: fn.id, field: 'returnType', value: '' })).code).toBe('def f(x):\n    return x\n');
+  });
+});
+
+describe('updating the calls of a function', () => {
+  it('adds a value to every call and removes an argument', async () => {
+    const code = 'def area(w, h):\n    return w * h\n\nprint(area(2, 3))\nx = area(3, 4) + area(5, 6)\nprint(x)\n';
+    const a = await analyzeCode(code, 'python', 'main.py');
+    const r = await applyEdit(code, a, { type: 'callArgs', fn: 'area', add: '10' });
+    expect(r.code).toContain('print(area(2, 3, 10))\nx = area(3, 4, 10) + area(5, 6, 10)');
+    const r2 = await applyEdit(code, a, { type: 'callArgs', fn: 'area', removeIndex: 0 });
+    expect(r2.code).toContain('print(area(3))\nx = area(4) + area(6)');
+  });
+});

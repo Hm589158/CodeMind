@@ -10,6 +10,7 @@ import { KIND_NAME, KindIcon, PALETTE } from '../../shared/kinds';
 import type { Kind, UIProps } from '../../core/types';
 import { BRANCH_COLORS } from './theme';
 import { AttrCard } from './AttrCard';
+import { CodeCard, hasCodeCard } from './CodeCard';
 import type { MapNode } from './layout';
 
 const EMOJIS = ['⭐', '✅', '❗', '❓', '💡', '🔥', '🚀', '🎯', '📌', '⚠️', '🐞', '🔒', '📦', '🧪', '⏱️', '❤️'];
@@ -38,7 +39,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
     if (!insertSignal?.n) return;
     const seed = insertSignal.seed;
     // keys typed on the map before the box has focus are appended, so nothing typed is lost
-    if (seed) setTyped((prev) => (popRef.current === 'insert' ? prev + seed : seed)); else if (popRef.current !== 'insert') setTyped('');
+    if (seed) setTyped(seed); else if (popRef.current !== 'insert') setTyped('');
     setMode(insertSignal.mode); setPop('insert');
     requestAnimationFrame(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
   }, [insertSignal]);
@@ -107,6 +108,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       </div>
 
       {n.kind === 'element' && !pop && <AttrCard refId={n.ref} />}
+      {hasCodeCard(n.kind) && !pop && !isRoot && <CodeCard refId={n.ref} onAddInside={design ? onAddChild : () => { setMode('child'); setTyped(''); setPop('insert'); }} />}
       {pop === 'insert' && compact && !design && createPortal(
         // phones: a panel under the header, outside the map (never under the on-screen keyboard or off-screen)
         <div className="pill slide-in fixed inset-x-3 top-[calc(66px+env(safe-area-inset-top))] z-[60] p-2" onPointerDown={(e) => e.stopPropagation()}>

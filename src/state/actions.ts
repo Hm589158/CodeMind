@@ -3,8 +3,9 @@ import { useApp, currentRoot, blankProject, type Project, type ProjectFile } fro
 import { engine } from '../engine/client';
 import type { CNode, FileAnalysis, Kind, NodeProps } from '../core/types';
 import { newId, findNode, findParent, cloneWithNewIds, walk } from '../core/types';
-import type { EditOp } from '../core/sync';
-import { labelOf, paramsText } from '../core/labels';
+import type { EditOp, PatchResult } from '../core/sync';
+import { labelOf } from '../core/labels';
+import { formatParams } from '../core/params';
 import { langFromFilename, LANG_BY_ID } from '../core/languages';
 import { trNow } from '../shared/i18n';
 import { importText, fromXMindContent, fixBranches, nodeFromLabel } from '../core/formats';
@@ -49,6 +50,36 @@ export async function performEdit(op: EditOp): Promise<void> {
   } catch (e) {
     s.log_('error', String((e as Error).message || e));
   }
+}
+
+/**
+ * Several edits of one topic made together (a card's Save): applied one after the other, re-analysing the code
+ * in between, then applied at once when the result is valid — or shown as one diff when it is not.
+ */
+export async function performEdits(ops: EditOp[]): Promise<boolean> {
+  const s = S(); const p = s.project; let a = activeAnalysis();
+  if (!p || !a || !ops.length) return false;
+  const file = p.files.find((f) => f.path === p.activeFile)!;
+  let code = file.content;
+  const warnings: string[] = [];
+  let last: PatchResult | null = null, infoLoss = false;
+  try {
+    for (const op of ops) {
+      const r = await engine.edit(code, a, op);
+      warnings.push(...r.warnings);
+      if (!r.changes.length) continue;
+      code = r.code; last = r; infoLoss = infoLoss || !!r.infoLoss;
+      a = await engine.analyze(code, a.language, file.path);
+    }
+  } catch (e) { s.log_('error', String((e as Error).message || e)); return false; }
+  for (const w of warnings) s.log_(/^(Renamed|Updated) /.test(w) ? 'info' : 'warn', w);
+  if (!last) { if (!warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return false; }
+  const errorsAfter = a.diagnostics.filter((d) => d.severity === 'error').length;
+  const errorsBefore = activeAnalysis()?.diagnostics.filter((d) => d.severity === 'error').length || 0;
+  const valid = errorsAfter <= errorsBefore;
+  if (valid && !infoLoss) { applyPatch(file.path, code); return true; }
+  s.setPending({ result: { ...last, code, warnings, valid, infoLoss, errorsBefore, errorsAfter, changes: [{ start: 0, end: file.content.length, text: code }] }, op: ops[0], path: file.path });
+  return true;
 }
 
 export function applyPatch(path: string, code: string) {
@@ -158,7 +189,7 @@ export function updateNode(id: string, patch: { name?: string; props?: Partial<N
   const pr = patch.props || {};
   const fieldMap: [keyof NodeProps, 'condition' | 'value' | 'header' | 'args' | 'returnType' | 'op'][] = [['condition', 'condition'], ['value', 'value'], ['header', 'header'], ['args', 'args'], ['returnType', 'returnType'], ['op', 'op']];
   for (const [k, f] of fieldMap) if (pr[k] !== undefined && pr[k] !== n.props[k]) { performEdit({ type: 'set', id, field: f, value: String(pr[k]) }); return; }
-  if (pr.params) { const tmp = { ...n, props: { ...n.props, params: pr.params } }; performEdit({ type: 'set', id, field: 'params', value: paramsText(tmp) }); return; }
+  if (pr.params) { performEdit({ type: 'set', id, field: 'params', value: formatParams(pr.params, activeAnalysis()?.language || 'python') }); return; }
   if (pr.text !== undefined && pr.text !== n.props.text) { performEdit({ type: 'set', id, field: 'text', value: pr.text }); return; }
   if (pr.description !== undefined) S().setStyle(id, { note: pr.description });
 }

@@ -358,6 +358,24 @@ try {
     step('HTML attributes are shown on the topic and edited in its card', shown === 1 && (await ed4.innerText()).includes('<meta name="viewport" content="width=device-width, initial-scale=1" data-x="1">'));
   }
 
+  // 13k. the function card: add a parameter (and its value in the calls), rename — the code follows
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /^Python/ }).click();
+  await pg.getByRole('button', { name: /Start with an example/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1800);
+  {
+    await pg.locator('[data-key]', { hasText: 'classify(' }).first().click(); await wait(400);
+    await pg.getByRole('button', { name: 'Add parameter' }).click();
+    await pg.getByRole('textbox', { name: 'Parameter name' }).last().fill('pass_mark');
+    await pg.getByRole('textbox', { name: /Type of/ }).last().fill('int');
+    await pg.getByRole('textbox', { name: /Call value for/ }).last().fill('60');
+    await pg.getByRole('textbox', { name: 'Function name' }).fill('grade');
+    await pg.getByRole('button', { name: /Save to code/ }).click(); await wait(2500);
+    const code = await pg.locator('.cm-content').first().innerText();
+    step('function card: parameters, calls and name change in the code', code.includes('def grade(score: float, pass_mark: int) -> str:') && code.includes('grade(avg, 60)') && !code.includes('classify('));
+  }
+
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');
   await wait(900);

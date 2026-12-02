@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Plus, Trash2, Check, ArrowUp, ArrowDown, CornerDownRight } from 'lucide-react';
+import { useApp, currentRoot } from '../../state/store';
+import { useT } from '../../shared/i18n';
+import { usePhone } from '../../shared/useDevice';
+import { KindIcon, KIND_NAME } from '../../shared/kinds';
+import { findNode, walk, type Param, type NodeProps } from '../../core/types';
+import { formatParams } from '../../core/params';
+import type { EditOp } from '../../core/sync';
+import { performEdits, updateNode } from '../../state/actions';
+
+const KEY = 'cm-code-card-open';
+const FN = ['function', 'method', 'constructor'];
+/** Kinds that get a card, and the fields it edits. */
+const FIELDS: Record<string, { key: 'name' | 'condition' | 'value' | 'header' | 'args' | 'text'; label: [string, string] }[]> = {
+  if: [{ key: 'condition', label: ['الشرط', 'Condition'] }],
+  elif: [{ key: 'condition', label: ['الشرط', 'Condition'] }],
+  while: [{ key: 'condition', label: ['الشرط', 'Condition'] }],
+  switch: [{ key: 'condition', label: ['القيمة المختبرة', 'Value tested'] }],
+  for: [{ key: 'header', label: ['رأس الحلقة', 'Loop header'] }],
+  variable: [{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'value', label: ['القيمة', 'Value'] }],
+  constant: [{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'value', label: ['القيمة', 'Value'] }],
+  field: [{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'value', label: ['القيمة', 'Value'] }],
+  assign: [{ key: 'value', label: ['القيمة الجديدة', 'New value'] }],
+  return: [{ key: 'value', label: ['القيمة المرجعة', 'Returned value'] }],
+  call: [{ key: 'args', label: ['المعطيات', 'Arguments'] }],
+  io: [{ key: 'args', label: ['ما يُطبع', 'What is printed'] }],
+  statement: [{ key: 'text', label: ['الكود', 'Code'] }],
+  class: [{ key: 'name', label: ['اسم الصنف', 'Class name'] }],
+  struct: [{ key: 'name', label: ['الاسم', 'Name'] }],
+  interface: [{ key: 'name', label: ['الاسم', 'Name'] }],
+};
+export const hasCodeCard = (kind: string) => FN.includes(kind) || !!FIELDS[kind];
+
+type Row = Param & { orig?: number; callValue?: string };
+
+/**
+ * Card of a code topic: everything needed to change it, written back into the code.
+ * Functions: name, parameters (add, remove, reorder, types, defaults — and the calls are updated), return type,
+ * their body and where they are used. Other topics: their condition, value, header, arguments or code.
+ */
+export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: () => void }) {
+  const t = useT();
+  const phone = usePhone();
+  const root = useApp((s) => currentRoot(s));
+  const node = root ? findNode(root, refId) : null;
+  const design = useApp((s) => s.project?.mode === 'design');
+  const lang = useApp((s) => (s.project?.mode === 'design' ? s.project.targetLang : s.analyses[s.project?.activeFile || '']?.language)) || 'python';
+  const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(KEY); return v === null ? !phone : v === '1'; } catch { return !phone; } });
+  const isFn = !!node && FN.includes(node.kind);
+  const sig = JSON.stringify([refId, node?.name, node?.props.params, node?.props.returnType, node?.props.condition, node?.props.value, node?.props.header, node?.props.args, node?.props.text]);
+  const [name, setName] = useState('');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [ret, setRet] = useState('');
+  const [vals, setVals] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!node) return;
+    setName(node.name || '');
+    setRows((node.props.params || []).map((p, i) => ({ ...p, orig: i })));
+    setRet(node.props.returnType || '');
+    const v: Record<string, string> = {};
+    for (const f of FIELDS[node.kind] || []) v[f.key] = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? '');
+    setVals(v);
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uses = useMemo(() => {
+    if (!root || !node?.name || !isFn) return 0;
+    let c = 0;
+    walk(root, (x) => { if (x.kind === 'call' && (x.props.callee || '').split(/\.|->|::/).pop() === node.name) c++; });
+    return c;
+  }, [root, node?.name, isFn]);
+  if (!node || !hasCodeCard(node.kind)) return null;
+
+  const typed = lang !== 'javascript';
+  const hasReturn = isFn && node.kind !== 'constructor' && typed;
+  const origParams = node.props.params || [];
+  const paramsChanged = JSON.stringify(rows.map(({ name: n, type, default: d }) => ({ n: n.trim(), type: type?.trim() || undefined, d: d?.trim() || undefined })))
+    !== JSON.stringify(origParams.map(({ name: n, type, default: d }) => ({ n, type: type || undefined, d: d || undefined })));
+  const dirty = isFn
+    ? (node.kind !== 'constructor' && name.trim() !== (node.name || '')) || paramsChanged || (hasReturn && ret.trim() !== (node.props.returnType || ''))
+    : (FIELDS[node.kind] || []).some((f) => (vals[f.key] ?? '') !== (f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? '')));
+
+  const toggle = () => { setOpen(!open); try { localStorage.setItem(KEY, open ? '0' : '1'); } catch { /* storage unavailable */ } };
+  const reset = () => { setName(node.name || ''); setRows(origParams.map((p, i) => ({ ...p, orig: i }))); setRet(node.props.returnType || ''); };
+  const setRow = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= rows.length) return; const r = [...rows]; [r[i], r[j]] = [r[j], r[i]]; setRows(r); };
+
+  const save = async () => {
+    if (design) {
+      if (isFn) updateNode(refId, { name: name.trim() || node.name, props: { params: rows.filter((r) => r.name.trim()).map(({ name: n, type, default: d }) => ({ name: n.trim(), type: type?.trim() || undefined, default: d?.trim() || undefined })), returnType: ret.trim() || undefined } });
+      else {
+        const props: Partial<NodeProps> = {};
+        for (const f of FIELDS[node.kind] || []) if (f.key !== 'name') (props as Record<string, string>)[f.key] = vals[f.key];
+        updateNode(refId, { ...(vals.name !== undefined ? { name: vals.name } : {}), props });
+      }
+      return;
+    }
+    const ops: EditOp[] = [];
+    if (isFn) {
+      const kept = rows.filter((r) => r.name.trim());
+      if (paramsChanged) {
+        ops.push({ type: 'set', id: refId, field: 'params', value: formatParams(kept, lang) });
+        // keep the calls working: drop removed arguments, add a value for new parameters
+        const removed = origParams.map((_, i) => i).filter((i) => !kept.some((r) => r.orig === i)).sort((a, b) => b - a);
+        if (node.name && node.kind !== 'constructor') {
+          for (const i of removed) ops.push({ type: 'callArgs', fn: node.name, removeIndex: i });
+          for (const r of kept) if (r.orig === undefined && (r.callValue || '').trim()) ops.push({ type: 'callArgs', fn: node.name, add: r.callValue!.trim() });
+        }
+      }
+      if (hasReturn && ret.trim() !== (node.props.returnType || '')) ops.push({ type: 'set', id: refId, field: 'returnType', value: ret.trim() });
+      if (node.kind !== 'constructor' && name.trim() && name.trim() !== node.name) ops.push({ type: 'rename', id: refId, name: name.trim() });
+    } else {
+      for (const f of FIELDS[node.kind] || []) {
+        const v = vals[f.key] ?? '';
+        const before = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? '');
+        if (v === before) continue;
+        if (f.key === 'name') ops.push({ type: 'rename', id: refId, name: v.trim() });
+        else ops.unshift({ type: 'set', id: refId, field: f.key, value: v });
+      }
+    }
+    await performEdits(ops);
+  };
+
+  const key = (e: React.KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); save(); } };
+  const reordered = rows.some((r, i) => r.orig !== undefined && r.orig !== i && rows.filter((x) => x.orig !== undefined).indexOf(r) !== r.orig);
+  const body = node.children.filter((c) => !c.props.inline && c.kind !== 'comment');
+  const inp = 'field h-8 min-w-0 font-mono text-[12px] max-md:h-10 max-md:text-[16px]';
+  return (
+    <div className="pill mt-2 w-[min(460px,calc(100vw-24px))] p-0 text-[12.5px] max-md:mb-2 max-md:mt-0" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <button className="flex w-full items-center gap-2 px-3 py-2 text-start" onClick={toggle} aria-expanded={open} aria-label={t('بطاقة العنصر', 'Topic card')}>
+        <KindIcon kind={node.kind} size={15} dir={node.props.direction} />
+        <span className="font-semibold">{t(...(KIND_NAME[node.kind as keyof typeof KIND_NAME] || [node.kind, node.kind]))}</span>
+        {isFn && <span className="truncate font-mono text-muted">{node.name}({(node.props.params || []).map((p) => p.name).join(', ')})</span>}
+        {isFn && node.kind !== 'constructor' && <span className="chip ms-auto shrink-0">{uses} {t('استدعاء', uses === 1 ? 'call' : 'calls')}</span>}
+        {open ? <ChevronUp size={14} className={isFn && node.kind !== 'constructor' ? '' : 'ms-auto'} /> : <ChevronDown size={14} className={isFn && node.kind !== 'constructor' ? '' : 'ms-auto'} />}
+      </button>
+      {open && (
+        <div className="mm-scroll max-h-[42vh] space-y-3 overflow-auto border-t border-line px-3 pb-3 pt-2.5" onKeyDown={key}>
+          {isFn && <>
+            {node.kind !== 'constructor' && (
+              <label className="block"><span className="label">{t('الاسم', 'Name')}</span>
+                <input className={`${inp} w-full`} value={name} onChange={(e) => setName(e.target.value)} aria-label={t('اسم الدالة', 'Function name')} />
+              </label>
+            )}
+            <div>
+              <span className="label">{t('المعاملات', 'Parameters')}</span>
+              {rows.length === 0 && <p className="mb-1 text-muted">{t('لا توجد معاملات.', 'No parameters.')}</p>}
+              <div className="space-y-1.5">
+                {rows.map((r, i) => (
+                  <div key={i} className="rounded-lg border border-line p-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <input className={`${inp} w-0 min-w-[7.5rem] flex-[1.2]`} value={r.name} placeholder={t('الاسم', 'name')} onChange={(e) => setRow(i, { name: e.target.value })} aria-label={t('اسم المعامل', 'Parameter name')} />
+                      {typed && <input className={`${inp} w-0 min-w-[5.5rem] flex-1`} value={r.type || ''} placeholder={t('النوع', 'type')} onChange={(e) => setRow(i, { type: e.target.value })} aria-label={`${t('نوع', 'Type of')} ${r.name}`} />}
+                      {lang !== 'java' && <input className={`${inp} w-0 min-w-[5.5rem] flex-1`} value={r.default || ''} placeholder={t('افتراضي', 'default')} onChange={(e) => setRow(i, { default: e.target.value })} aria-label={`${t('القيمة الافتراضية لـ', 'Default of')} ${r.name}`} />}
+                      <span className="ms-auto flex shrink-0">
+                      <button className="icon-btn h-8 w-7 shrink-0" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('أعلى', 'Move up')}><ArrowUp size={13} /></button>
+                      <button className="icon-btn h-8 w-7 shrink-0" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label={t('أسفل', 'Move down')}><ArrowDown size={13} /></button>
+                      <button className="icon-btn h-8 w-7 shrink-0 hover:text-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`${t('حذف', 'Remove')} ${r.name}`}><Trash2 size={13} /></button>
+                      </span>
+                    </div>
+                    {r.orig === undefined && uses > 0 && node.kind !== 'constructor' && (
+                      <label className="mt-1 flex items-center gap-1.5 text-[11.5px] text-muted">
+                        <CornerDownRight size={12} className="shrink-0" />{t('القيمة في الاستدعاءات الحالية', 'Value in the existing calls')}
+                        <input className={`${inp} h-7 w-0 flex-1`} value={r.callValue ?? ''} placeholder={r.default ? t('(تُستخدم القيمة الافتراضية)', '(the default is used)') : t('مطلوبة', 'needed')} onChange={(e) => setRow(i, { callValue: e.target.value })} aria-label={`${t('القيمة في الاستدعاءات لـ', 'Call value for')} ${r.name}`} />
+                      </label>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button className="mt-1.5 flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { name: '', type: '', default: '' }])}><Plus size={14} />{t('إضافة معامل', 'Add parameter')}</button>
+              {reordered && uses > 0 && <p className="mt-1 text-[11.5px] text-saffron">{t('تغيير الترتيب لا يعيد ترتيب المعطيات في الاستدعاءات.', 'Reordering does not reorder the arguments of existing calls.')}</p>}
+            </div>
+            {hasReturn && (
+              <label className="block"><span className="label">{t('نوع القيمة المرجعة', 'Return type')}</span>
+                <input className={`${inp} w-full`} value={ret} placeholder={lang === 'python' || lang === 'kotlin' ? t('(بدون)', '(none)') : 'void'} onChange={(e) => setRet(e.target.value)} aria-label={t('نوع القيمة المرجعة', 'Return type')} />
+              </label>
+            )}
+            <div>
+              <span className="label">{t('ما تفعله الدالة', 'What it does')} ({body.length})</span>
+              <ul className="space-y-0.5">
+                {body.slice(0, 8).map((c) => (
+                  <li key={c.id}><button className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-start font-mono text-[12px] hover:bg-hover" onClick={() => useApp.getState().select(c.id)}><KindIcon kind={c.kind} size={12} dir={c.props.direction} /><span className="truncate">{c.label}</span></button></li>
+                ))}
+                {body.length > 8 && <li className="px-1.5 text-muted">+{body.length - 8}</li>}
+              </ul>
+              {onAddInside && <button className="mt-1 flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخلها', 'Add code inside')}</button>}
+            </div>
+          </>}
+          {!isFn && (FIELDS[node.kind] || []).map((f) => (
+            <label key={f.key} className="block"><span className="label">{t(...f.label)}</span>
+              {f.key === 'text'
+                ? <textarea className="field min-h-[60px] w-full font-mono text-[12px] max-md:text-[16px]" value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} />
+                : <input className={`${inp} w-full`} value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} />}
+            </label>
+          ))}
+          {!isFn && onAddInside && ['if', 'elif', 'while', 'for', 'class', 'struct', 'interface', 'switch'].includes(node.kind) && <button className="flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخله', 'Add code inside')}</button>}
+          {dirty && (
+            <div className="flex justify-end gap-1.5">
+              <button className="btn h-8" onClick={() => { reset(); const v: Record<string, string> = {}; for (const f of FIELDS[node.kind] || []) v[f.key] = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? ''); setVals(v); }}>{t('تراجع', 'Reset')}</button>
+              <button className="btn btn-primary h-8" onClick={save}><Check size={14} />{t('حفظ في الكود', design ? 'Save' : 'Save to code')}</button>
+            </div>
+          )}
+          {!design && !dirty && <p className="text-[11.5px] text-muted">{t('عدّل هنا ثم احفظ: يتغير الكود الأصلي مباشرة (Ctrl+Z للتراجع).', 'Edit here, then save: the original code changes at once (Ctrl+Z to undo).')}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -524,8 +524,11 @@ export function MindMap({ onInspect }: MindMapProps) {
     else if (!mod && !e.altKey && e.key.length === 1 && design) { e.preventDefault(); startEdit(sel, e.key); }
     else if (!mod && !e.altKey && e.key.length === 1 && (e.key !== ' ' || Date.now() - lastSeed.current < 1500)) {
       // code maps: typing adds code (keys typed before the box has focus are passed on to it)
-      e.preventDefault(); lastSeed.current = Date.now();
-      setInsertSignal((x) => ({ n: x.n + 1, mode: sel === root.id ? 'child' : 'sibling', seed: e.key }));
+      e.preventDefault();
+      const recent = Date.now() - lastSeed.current < 1500;
+      lastSeed.current = Date.now();
+      // the text typed so far is kept here, so quick keystrokes are never lost or reordered
+      setInsertSignal((x) => ({ n: x.n + 1, mode: sel === root.id ? 'child' : 'sibling', seed: (recent ? x.seed || '' : '') + e.key }));
     }
   };
 

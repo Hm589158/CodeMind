@@ -75,6 +75,7 @@ export interface Ranges {
   value?: Range;
   header?: Range;
   params?: Range;
+  returnType?: Range;
   body?: Range;
 }
 
