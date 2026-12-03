@@ -1,7 +1,7 @@
 {
   "name": "codemind",
-  "version": "2.9.1",
-  "description": "CodeMind \u2014 mind maps for code: code \u21c4 map in 8 languages",
+  "version": "2.10.0",
+  "description": "CodeMind — mind maps for code: code ⇄ map in 8 languages",
   "scripts": {
     "grammars": "node scripts/copy-grammars.mjs",
     "dev": "npm run grammars && vite",
@@ -58,6 +58,7 @@
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
     "axe-core": "^4.14.1",
+    "pyodide": "314.0.8",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^6.4.6",

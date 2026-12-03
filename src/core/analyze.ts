@@ -695,6 +695,14 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
         ir.props.direction = dir;
         if (spec.id === 'cpp' && /^(std::)?(cout|cin)/.test(n.text)) { ir.props.callee = cppIn ? 'cin' : 'cout'; ir.name = ir.props.callee; ir.props.args = cppStreamArgs(n.text, cppIn); }
         if (n.type === 'echo_statement') { ir.props.callee = 'echo'; ir.name = 'echo'; ir.props.args = n.text.replace(/^echo\s*/, '').replace(/;$/, ''); }
+        if (dir === 'out') {
+          const c = ir.props.callee || '';
+          const endsLine = spec.id === 'cpp' ? (c === 'cout' ? /<<\s*(?:std::)?endl\s*;?\s*$|<<\s*(?:"\\n"|'\\n')\s*;?\s*$/.test(n.text.trim()) : !/^(std::)?printf$/.test(c))
+            : spec.id === 'java' ? !/^System\.(out|err)\.(print|printf|format)$/.test(c)
+            : spec.id === 'csharp' ? !/^Console(\.Error)?\.Write$/.test(c)
+            : spec.id === 'kotlin' ? c !== 'print' : true;
+          if (!endsLine) ir.props.newline = false;
+        }
       }
       const fnId = ctx.fnStack.length ? ctx.fnStack[ctx.fnStack.length - 1].id : `__file__`;
       ctx.calls.push({ from: fnId, callee });
@@ -1017,7 +1025,8 @@ function cppStreamArgs(text: string, input: boolean): string {
   const pieces = text.replace(/^(std::)?(cout|cin|cerr)\s*(<<|>>)\s*/, '').replace(/;\s*$/, '').split(/\s*(?:<<|>>)\s*/)
     .filter((x) => !/^(std::)?endl$|^'\\n'$|^"\\n"$/.test(x.trim()));
   if (input || pieces.length < 2) return pieces.filter((x) => !/^["']\s*["']$/.test(x)).join(', ');
-  const spaced = pieces.every((x, i) => (i % 2 === 1 ? /^["'] ["']$/.test(x) : !/^["']\s*["']$/.test(x)));
+  // a << " " << b: values separated by spaces (not when a space ends the line: `cout << i << " "`)
+  const spaced = pieces.length % 2 === 1 && pieces.every((x, i) => (i % 2 === 1 ? /^["'] ["']$/.test(x) : !/^["']\s*["']$/.test(x)));
   if (spaced) return pieces.filter((_, i) => i % 2 === 0).join(', ');
   const isStr = (x: string) => /^"(?:[^"\\]|\\.)*"$/.test(x);
   return (isStr(pieces[0]) ? '' : '"" + ') + pieces.map((x) => (/^'.'$/.test(x) ? `"${x.slice(1, -1)}"` : x)).join(' + ');

@@ -42,7 +42,7 @@ export const PY_TRACE = `
 import sys
 __cm_steps = []
 def __cm_tr(frame, event, arg):
-    if frame.f_code.co_filename != '<main>':
+    if frame.f_code.co_filename != __cm_file:
         return __cm_tr
     if event == 'line':
         if len(__cm_steps) >= __CM_MAX:

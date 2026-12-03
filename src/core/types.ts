@@ -27,6 +27,8 @@ export interface NodeProps {
   dataType?: string;
   /** the type was guessed from the value (not written in the code): kept for translation, not shown on the topic */
   typeInferred?: boolean;
+  /** output: false when the print does not end the line (System.out.print, Console.Write, Kotlin print, cout without endl, printf) */
+  newline?: boolean;
   value?: string;
   op?: string;               // assignment operator: = += -= ...
   condition?: string;

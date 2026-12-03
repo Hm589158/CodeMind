@@ -32,6 +32,14 @@ for (const s of scores) {
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
 const pg = await ctx.newPage();
+// Python runs on Pyodide; it is served from the local npm copy (node_modules/pyodide) instead of the CDN
+const PYO = new URL('../node_modules/pyodide/', import.meta.url).pathname;
+await ctx.route(/cdn\.jsdelivr\.net\/(pyodide\/v[\d.]+\/full|npm\/pyodide@[\d.]+)\//, (r) => {
+  const f = PYO + new URL(r.request().url()).pathname.split('/').pop();
+  if (!fs.existsSync(f)) return r.fulfill({ status: 404 });
+  const type = f.endsWith('.wasm') ? 'application/wasm' : /\.m?js$/.test(f) ? 'text/javascript' : f.endsWith('.json') ? 'application/json' : 'application/octet-stream';
+  return r.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': type, 'access-control-allow-origin': '*' } });
+});
 const errors = [];
 pg.on('pageerror', (e) => errors.push(String(e)));
 pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -279,7 +287,7 @@ try {
   if (await pg.getByRole('button', { name: 'Apply change' }).count()) { await pg.getByRole('button', { name: 'Apply change' }).click(); await wait(800); }
   step('editing an HTML element topic keeps its markup', (await ed.innerText()).includes('<h1 class="big">Sweet Home Bakery</h1>'));
 
-  // 13e. a program that reads input asks for it instead of running with empty answers
+  // 13e. a program that reads input asks for it in the output, like a terminal: every answer continues the run
   await pg.goto(BASE + '#/projects'); await wait(800);
   await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
   await pg.getByRole('radio', { name: /JavaScript/ }).click();
@@ -287,13 +295,46 @@ try {
   await pg.waitForURL(/workspace/); await wait(1200);
   const ed2 = pg.locator('.cm-content').first();
   await ed2.click(); await pg.keyboard.press('Control+a');
-  await pg.keyboard.insertText('const name = prompt("Name?");\nconsole.log("Hello " + name);\n');
+  await pg.keyboard.insertText('let total = 0;\nwhile (true) {\n  const v = prompt("Number (0 to stop): ");\n  if (Number(v) === 0) break;\n  total += Number(v);\n}\nconsole.log("Total: " + total);\n');
   await wait(800);
-  await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(800);
-  const asked = await pg.evaluate(() => document.activeElement?.id === 'program-input');
-  await pg.keyboard.type('Sara');
-  await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1500);
-  step('a program reading input asks for it, then uses it', asked && (await pg.locator('pre[aria-live]').innerText()).includes('Hello Sara'));
+  await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1000);
+  const asked = await pg.evaluate(() => document.activeElement?.id === 'program-answer' && document.querySelector('pre[aria-live]').textContent.includes('Number (0 to stop): '));
+  for (const v of ['4', '5', '0']) { await pg.keyboard.type(v); await pg.keyboard.press('Enter'); await wait(700); }
+  const term = await pg.locator('pre[aria-live]').innerText();
+  step('a program reading input in a loop: each question waits in the output, the answers continue the run', asked && term.includes('Number (0 to stop): 4\nNumber (0 to stop): 5\nNumber (0 to stop): 0\nTotal: 9'), term.slice(0, 200));
+
+  // 13e2. Python: a menu loop with input() runs like a terminal; errors read as in Python
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: 'Python', exact: true }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    const ed = pg.locator('.cm-content').first();
+    await ed.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText([
+      'while True:', '    choice = input("Choose (1 = add, 5 = exit): ")', '    if choice == "5":', '        print("Goodbye!")', '        break',
+      '    try:', '        a = float(input("First: "))', '        b = float(input("Second: "))', '    except ValueError:', '        print("Numbers only.")', '        continue',
+      '    print("Result:", a + b, end="")', '    print(" (done)")', '',
+    ].join('\n'));
+    await wait(900);
+    await pg.getByRole('button', { name: /^Run/ }).first().click();
+    await pg.locator('#program-answer').waitFor({ timeout: 90000 });
+    for (const v of ['1', 'x', '1', '2', '3', '5']) {
+      await pg.keyboard.type(v); await pg.keyboard.press('Enter');
+      await pg.waitForFunction(() => document.querySelector('#program-answer') || /Goodbye/.test(document.querySelector('pre[aria-live]').textContent), null, { timeout: 20000 });
+    }
+    const term = await pg.locator('pre[aria-live]').innerText();
+    await ed.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('def f(x):\n    return 10 / x\n\nprint(f(0))\n'); await wait(900);
+    await pg.getByRole('button', { name: /^Run/ }).first().click();
+    await pg.waitForFunction(() => /ZeroDivisionError/.test(document.querySelector('pre[aria-live]').textContent), null, { timeout: 20000 });
+    const err = await pg.locator('pre[aria-live]').innerText();
+    step('Python: a menu loop asks each question in the output and goes on with the answers; errors show the program\'s lines',
+      term.includes('Choose (1 = add, 5 = exit): 1\nFirst: x\nNumbers only.\nChoose (1 = add, 5 = exit): 1\nFirst: 2\nSecond: 3\nResult: 5.0 (done)\nChoose (1 = add, 5 = exit): 5\nGoodbye!')
+        && /File "main\.py", line 4, in <module>[\s\S]*File "main\.py", line 2, in f[\s\S]*ZeroDivisionError: division by zero/.test(err) && !/<exec>/.test(err),
+      term.slice(0, 300) + ' | ' + err.slice(0, 200));
+  }
 
   // 13f. Mindomo-style: double-click just below a topic adds a subtopic, beside it a sibling
   await pg.goto(BASE + '#/projects'); await wait(800);
@@ -473,13 +514,12 @@ try {
     await kind('Read input', 'Enter'); await pg.keyboard.press('Escape'); await wait(200);
     if (await pg.getByRole('button', { name: 'Split', exact: true }).count()) { await pg.getByRole('button', { name: 'Split', exact: true }).click(); await wait(600); }
     const java = (await pg.locator('.cm-content').first().innerText()).replace(/\n{3,}/g, '\n\n');
-    // the program reads input: Run asks for it first
-    await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(800);
-    await pg.keyboard.type('Sara');
-    await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1500);
+    // the program reads input: the question waits in the output for the answer
+    await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1200);
+    await pg.locator('#program-answer').fill('Sara'); await pg.keyboard.press('Enter'); await wait(1500);
     const out = await pg.locator('pre[aria-live]').innerText();
     step('Java from the map: the new topic\'s card is ready to type in, main() in one pick, imports added, it runs',
-      focused === 'Class name' && /^import java\.util\.Scanner;\n\nclass Shop \{\n {4}public static void main\(String\[\] args\) \{\n {8}int t = 3 \+ 4;\n {8}if \(t > 5\) \{\n {12}System\.out\.println\("Big: " \+ t\);\n {12}Scanner scanner = new Scanner\(System\.in\);\n {12}System\.out\.print\("Your answer: "\);\n {12}String answer = scanner\.nextLine\(\);/.test(java) && out.includes('Big: 7'),
+      focused === 'Class name' && /^import java\.util\.Scanner;\n\nclass Shop \{\n {4}public static void main\(String\[\] args\) \{\n {8}int t = 3 \+ 4;\n {8}if \(t > 5\) \{\n {12}System\.out\.println\("Big: " \+ t\);\n {12}Scanner scanner = new Scanner\(System\.in\);\n {12}System\.out\.print\("Your answer: "\);\n {12}String answer = scanner\.nextLine\(\);/.test(java) && out.includes('Big: 7\nYour answer: Sara'),
       `${focused} | ${out.slice(0, 60)} | ${java.replace(/\n/g, '⏎').slice(0, 400)}`);
   }
 

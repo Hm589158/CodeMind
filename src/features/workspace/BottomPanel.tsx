@@ -41,20 +41,77 @@ export async function runActive(opts: { trace?: boolean; stdin?: string[] } = {}
   } else if (!RUNNABLE.has(f.lang)) {
     s.log_('warn', `${languageName(f.lang)}: ${ar ? 'لا يمكن تشغيل هذا الملف. استخدم المعاينة لملفات HTML و CSS.' : 'This file cannot be run. HTML and CSS files are previewed instead.'}`); return;
   }
-  const stdin = opts.stdin ?? (s.stdinText ? s.stdinText.split('\n') : []);
-  const reads = lang === 'python' ? /\binput\s*\(/.test(code) : /\b(prompt|readline)\s*\(/.test(code);
-  if (reads && !stdin.some((l) => l.trim())) {
-    // the program asks for input: ask the user for it instead of running with empty answers
-    const ar = s.settings.lang === 'ar';
-    useApp.setState({ run: { running: false, stdout: '', steps: [], error: ar ? 'هذا البرنامج يطلب مدخلات. اكتب القيم في «مدخلات البرنامج» (سطر لكل قراءة) ثم اضغط تشغيل.' : 'This program asks for input. Type the values in “Program input” (one line per read), then press Run.' } });
-    setTimeout(() => document.getElementById('program-input')?.focus(), 80);
+  // answers typed in advance (optional): the program uses them first, then asks for the rest in the output
+  const pre = opts.stdin ?? (s.stdinText ? s.stdinText.split('\n') : []);
+  while (pre.length && !pre[pre.length - 1].trim()) pre.pop();
+  if (opts.trace && f && f.lang === 'javascript' && p.mode !== 'design') { const a = s.analyses[f.path]; if (a) code = instrumentJS(f.content, a); }
+  const file = lang === 'python' ? (f?.lang === 'python' ? f.path.split('/').pop()! : 'main.py') : 'main.js';
+  const sess: Session = { lang, code, file, note, trace: !!opts.trace, answers: pre, seed: Math.floor(Math.random() * 2 ** 31), shown: '', label: f?.path || p.name };
+  session = sess;
+  useApp.setState({ trace: { step: 0, active: false } });
+  await runStep(sess);
+}
+
+/**
+ * One run of a program: the answers typed so far go to its input requests. When it asks for one more, the
+ * output waits with an input field after the question; the answer runs the program again from the start
+ * with all the answers (same random numbers), so its output continues exactly where it stopped.
+ */
+interface Session { lang: string; code: string; file: string; note?: string; trace: boolean; answers: string[]; seed: number; shown: string; label: string }
+let session: Session | null = null;
+
+async function runStep(sess: Session) {
+  const shown = sess.shown;
+  let cur = '';
+  useApp.setState({ run: { running: true, stdout: shown, steps: [], status: undefined } });
+  const r = await runCode(sess.lang, sess.code, {
+    trace: sess.trace, stdin: sess.answers, interactive: true, seed: sess.seed, file: sess.file,
+    onStatus: (st) => { if (session === sess) useApp.setState({ run: { ...useApp.getState().run, status: st } }); },
+    // the replay first repeats what is already shown; new output appears once it goes further
+    onOutput: (c) => { cur += c; if (session === sess && cur.length > shown.length) useApp.setState({ run: { ...useApp.getState().run, stdout: cur } }); },
+  });
+  if (session !== sess) return; // stopped, or a new run started
+  sess.shown = r.stdout;
+  if (r.needInput) {
+    useApp.setState({ run: { running: false, waiting: true, stdout: r.stdout, steps: [], note: sess.note } });
     return;
   }
-  if (opts.trace && f && f.lang === 'javascript' && p.mode !== 'design') { const a = s.analyses[f.path]; if (a) code = instrumentJS(f.content, a); }
-  useApp.setState({ run: { running: true, stdout: '', steps: [], status: undefined }, trace: { step: 0, active: false } });
-  const r = await runCode(lang, code, { trace: opts.trace, stdin, onStatus: (st) => useApp.setState({ run: { ...useApp.getState().run, status: st } }) });
-  useApp.setState({ run: { running: false, stdout: r.stdout, error: r.error, steps: r.steps || [], ms: r.ms, note }, trace: { step: 0, active: !!opts.trace && (r.steps?.length || 0) > 0 } });
-  s.log_('info', `${f?.path || p.name}: ${r.error ? r.error : 'OK'} (${r.ms} ms)`);
+  session = null;
+  useApp.setState({ run: { running: false, stdout: r.stdout, error: r.error, steps: r.steps || [], ms: r.ms, note: sess.note }, trace: { step: 0, active: sess.trace && (r.steps?.length || 0) > 0 } });
+  useApp.getState().log_('info', `${sess.label}: ${r.error ? r.error.split('\n').pop() : 'OK'} (${r.ms} ms)`);
+}
+
+/** The user typed a line for the waiting program. */
+export function answerInput(line: string) {
+  const sess = session; if (!sess || !useApp.getState().run.waiting) return;
+  sess.answers.push(line);
+  sess.shown += line + '\n';
+  runStep(sess);
+}
+
+/** Stop the program (running or waiting for input); what it printed stays. */
+export function stopProgram() {
+  const st = useApp.getState();
+  session = null;
+  if (st.run.running) stopRunner();
+  useApp.setState({ run: { running: false, stdout: st.run.stdout, steps: [], error: st.settings.lang === 'ar' ? 'أُوقف التنفيذ' : 'Stopped' } });
+}
+
+/** The line the user types for a program waiting for input, right after its question. */
+function AnswerField() {
+  const t = useT();
+  const [v, setV] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  return (
+    <input
+      ref={ref} id="program-answer" value={v} onChange={(e) => setV(e.target.value)}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); answerInput(v); } }}
+      className="mono inline-block w-[min(24ch,60%)] border-0 border-b-2 border-brand bg-transparent p-0 text-[12.5px] text-ink outline-none max-md:text-[16px]"
+      aria-label={t('إدخال البرنامج: اكتب ثم Enter', 'Program input: type, then press Enter')} placeholder={t('اكتب ثم Enter', 'type, then Enter')}
+      autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="send" dir="auto"
+    />
+  );
 }
 
 /** Static walk through statements in source order — an educational simulation, not a real execution. */
@@ -76,6 +133,9 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
   const [simulated, setSimulated] = useState(false);
   const [testOut, setTestOut] = useState('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const outRef = useRef<HTMLPreElement>(null);
+  // the output follows the program as it prints
+  useEffect(() => { const el = outRef.current; if (el) el.scrollTop = el.scrollHeight; }, [s.run.stdout, s.run.waiting, s.run.error]);
   const steps = s.run.steps;
   const step = steps[s.trace.step];
   const prev = steps[s.trace.step - 1];
@@ -130,23 +190,25 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
         {tab === 'output' && f && (f.lang === 'html' || f.lang === 'css') && <div className="flex h-full min-h-0 flex-col"><PreviewFrame /></div>}
         {tab === 'output' && !(f && (f.lang === 'html' || f.lang === 'css')) && (
           <div className="flex h-full min-h-0 flex-col md:flex-row">
-            <pre className="mono min-h-[96px] flex-1 overflow-auto whitespace-pre-wrap p-2.5 text-[12.5px] ltr" aria-live="polite">
-              {s.run.running ? (s.run.status === 'loading-python' ? t('جارٍ تحميل بيئة Python (Pyodide) لأول مرة — يتطلب الإنترنت…', 'Loading Python (Pyodide) for the first time — needs internet…') : t('جارٍ التشغيل في بيئة معزولة…', 'Running in an isolated sandbox…')) : s.run.stdout}
-              {s.run.error && <span className="text-danger">{'\n'}{s.run.error}</span>}
-              {!s.run.running && s.run.ms !== undefined && <span className="text-muted">{'\n'}— {s.run.ms} ms</span>}
+            <pre ref={outRef} className="mono min-h-[96px] flex-1 overflow-auto whitespace-pre-wrap p-2.5 text-[12.5px] ltr" aria-live="polite" onClick={() => document.getElementById('program-answer')?.focus()}>
+              {s.run.stdout}
+              {s.run.running && !s.run.stdout && <span className="text-muted">{s.run.status === 'loading-python' ? t('جارٍ تحميل بيئة Python (Pyodide) لأول مرة — يتطلب الإنترنت…', 'Loading Python (Pyodide) for the first time — needs internet…') : t('جارٍ التشغيل في بيئة معزولة…', 'Running in an isolated sandbox…')}</span>}
+              {s.run.waiting && <AnswerField key={s.run.stdout.length} />}
+              {s.run.error && <span className="text-danger">{s.run.stdout && !s.run.stdout.endsWith('\n') ? '\n' : ''}{s.run.error}</span>}
+              {!s.run.running && !s.run.waiting && s.run.ms !== undefined && <span className="text-muted">{'\n'}— {s.run.ms} ms</span>}
               {!s.run.running && s.run.note && <span className="text-muted">{'\n'}ⓘ {s.run.note}</span>}
-              {!s.run.running && !s.run.stdout && !s.run.error && s.run.ms !== undefined && <span className="text-muted">{'\n'}{t('(انتهى البرنامج دون أن يطبع شيئًا)', '(the program finished without printing anything)')}</span>}
+              {!s.run.running && !s.run.waiting && !s.run.stdout && !s.run.error && s.run.ms !== undefined && <span className="text-muted">{'\n'}{t('(انتهى البرنامج دون أن يطبع شيئًا)', '(the program finished without printing anything)')}</span>}
             </pre>
-            <div className="w-full shrink-0 border-t border-line p-2 max-md:flex max-md:items-end max-md:gap-2 md:w-56 md:border-s md:border-t-0">
-              <div className="min-w-0 flex-1">
-              <label className="label">{t('مدخلات البرنامج (سطر لكل إدخال)', 'Program input (one line per read)')}</label>
+            <div className="w-full shrink-0 border-t border-line p-2 max-md:flex max-md:items-end max-md:justify-end max-md:gap-2 md:w-56 md:border-s md:border-t-0">
+              <div className="min-w-0 flex-1 max-md:hidden">
+              <label className="label" htmlFor="program-input">{t('إجابات مسبقة (اختياري، سطر لكل إدخال)', 'Answers in advance (optional, one per line)')}</label>
               <textarea id="program-input" className="field mono ltr" value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder={t('مثال:\nسارة\n20', 'e.g.\nSara\n20')} rows={2} />
               </div>
               <div className="mt-1.5 flex gap-1.5 max-md:mt-0">
                 <button className="btn btn-primary" onClick={() => runActive({ stdin: stdin.split('\n') })} disabled={s.run.running || (p.mode !== 'design' && !canRun(f?.lang))}><Play size={13} />{t('تشغيل', 'Run')}</button>
-                {s.run.running && <button className="btn" onClick={() => { stopRunner(); useApp.setState({ run: { running: false, stdout: '', steps: [], error: t('أُوقف التنفيذ', 'Stopped') } }); }}><Square size={13} />{t('إيقاف', 'Stop')}</button>}
+                {(s.run.running || s.run.waiting) && <button className="btn" onClick={stopProgram}><Square size={13} />{t('إيقاف', 'Stop')}</button>}
               </div>
-              <p className="mt-1.5 text-[11px] text-muted max-md:hidden">{t('يعمل داخل Web Worker معزول بلا وصول إلى الصفحة أو التخزين، مع مهلة زمنية.', 'Runs in an isolated Web Worker with no page/storage access and a time limit.')}</p>
+              <p className="mt-1.5 text-[11px] text-muted max-md:hidden">{t('عندما يطلب البرنامج إدخالاً، اكتب الإجابة في المخرجات واضغط Enter. يعمل في Web Worker معزول مع مهلة زمنية.', 'When the program asks for input, type the answer in the output and press Enter. Runs in an isolated Web Worker with a time limit.')}</p>
             </div>
           </div>
         )}

@@ -137,6 +137,8 @@ function programPage(root: CNode, title: string, script: string): string {
     '      const output = document.getElementById("output");',
     '      const log = console.log.bind(console);',
     '      console.log = (...args) => { output.textContent += args.map(String).join(" ") + "\\n"; log(...args); };',
+    '      // text printed without a new line (print / Console.Write / cout without endl)',
+    '      window.process = window.process || { stdout: { write: (s) => { output.textContent += String(s); return true; } } };',
     '    })();',
     '  </script>', '  <script>',
     ...body.split('\n').map((l) => (l ? '    ' + l : '')),

@@ -18,10 +18,10 @@ async function edit(code: string, lang: string, op: (root: CNode) => EditOp) {
 async function runAsJs(code: string, lang: string, stdin: string[] = []): Promise<string> {
   const a = await analyzeCode(code, lang, 'main.' + lang);
   const g = generate(a.root, { lang: 'javascript', sourceLang: lang, tests: false });
-  const out: string[] = [];
-  const prompt = (q?: string) => { if (q) out.push(q); return stdin.shift() ?? ''; };
-  new Function('console', 'prompt', g.main)({ log: (...x: unknown[]) => out.push(x.join(' ')) }, prompt);
-  return out.join('\n');
+  let text = '';
+  const prompt = (q?: string) => { if (q) text += q; return stdin.shift() ?? ''; };
+  new Function('console', 'prompt', 'process', g.main)({ log: (...x: unknown[]) => { text += x.join(' ') + '\n'; } }, prompt, { stdout: { write: (s: string) => { text += s; } } });
+  return text.trimEnd();
 }
 
 describe('adding code from the map', () => {

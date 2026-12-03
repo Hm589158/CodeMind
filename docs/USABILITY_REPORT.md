@@ -245,3 +245,22 @@ The user asked for a session in each language as a developer building a small pr
 After the fixes the eight projects were built again from the map: every program gives the right code and the right output, including what the user types.
 
 Regression tests: `tests/devsession.test.ts` (16 checks: every fix above that changes code, and the four programs with input run as JavaScript) and a new step in `e2e/acceptance.mjs` (a Java program built from the map: class, main, variable, if, print, read input, then Run with typed input).
+
+## Round 12: Run stopped at the second question
+
+The user ran a calculator in Python (a `while True` menu with `input()`); it worked in another online compiler but here stopped with `EOFError: EOF when reading a line`, and the traceback pointed at `<exec>`. They asked for the problems of Run to be solved at the root, in every language.
+
+| # | Problem | Fix |
+|---|---|---|
+| 116 | **A program could not ask questions while it ran.** Every answer had to be typed in a box before Run; a program asking one more question than that got "end of input" (Python `EOFError`, empty text in the other languages). Menus and loops could not work | A terminal in the output: the question appears with a field after it, the answer continues the program (it runs again from the start with all the answers, the same random numbers), as many times as needed; Stop ends it |
+| 117 | Python output was collected line by line: `input("prompt")` questions and `print(..., end="")` text were lost or broken into lines | Python's output is passed on exactly as written |
+| 118 | Output appeared only when the program ended; a program in an endless loop showed nothing before the time limit | Output appears while the program runs |
+| 119 | Python errors showed the runner's lines (`File "<exec>"`) and only the last three lines | The traceback shows the program's own lines, as Python does |
+| 120 | Java `System.out.print`, C# `Console.Write`, Kotlin `print` and C++ `cout` without `endl` started a new line (so "Name: " and the answer were on different lines) | They continue the line |
+| 121 | `printf` / `String.format` with `%d`, `%.2f`, `%n` printed the format text itself | Formats give the same text as in Java and C |
+| 122 | C#: `Console.WriteLine("{0} is {1}", a, b)` and `$"{x:F2}"` | Composite and interpolated formats work |
+| 123 | Kotlin: `"Hello, $name!"` printed `$name` | String templates work |
+| 124 | C++: `cout << i << " "` lost its space (`123` instead of `1 2 3 `) | The space is kept |
+| 125 | The answers box took a third of a phone screen | On phones the answers are typed in the output only |
+
+Regression tests: `tests/run.test.ts` (15 checks; Python with real Python) and two steps in `e2e/acceptance.mjs` (a JavaScript loop and the Python menu, answered in the output).

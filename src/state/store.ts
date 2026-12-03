@@ -32,7 +32,7 @@ export interface Settings {
   showHtmlAttributes: boolean;
 }
 export interface LogEntry { ts: number; level: 'info' | 'warn' | 'error'; msg: string }
-export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string; note?: string }
+export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string; note?: string; /** the program is waiting for the user to type a line */ waiting?: boolean }
 export type Layout = 'horizontal' | 'vertical' | 'tree' | 'radial' | 'network' | 'grid';
 
 const DEFAULT_SETTINGS: Settings = {

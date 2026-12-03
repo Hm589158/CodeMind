@@ -60,10 +60,97 @@ export function splitTopLevel(s: string, sep = ','): string[] {
 
 function isPy(l: string) { return l === 'python'; }
 
+// ---------------------------------------------------------------- formatted output → JavaScript
+
+/** The text of a string literal ("…" or '…'), or null. */
+function strLit(a: string): string | null { const m = a.trim().match(/^"((?:[^"\\]|\\.)*)"$/); return m ? m[1] : null; }
+const tplText = (t: string) => t.replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+
+/** printf-style format ("%d items%n", "%.2f", "%-10s|", "%05d") with its arguments → a JavaScript template literal. */
+export function cFormatToJs(fmt: string, args: string[]): string {
+  let i = 0;
+  const body = tplText(fmt).replace(/%([-+ 0#,]*)(\d+)?(?:\.(\d+))?([a-zA-Z%])/g, (m, flags: string, width: string | undefined, prec: string | undefined, conv: string) => {
+    if (conv === '%') return '%';
+    if (conv === 'n') return '\\n';
+    const a = args[i++]; if (a === undefined) return m;
+    let v: string;
+    switch (conv) {
+      case 'f': case 'F': v = `(${a}).toFixed(${prec ?? 6})`; break;
+      case 'e': case 'E': v = `(${a}).toExponential(${prec ?? 6})`; break;
+      case 'd': case 'i': case 'u': v = flags.includes(',') ? `Math.trunc(${a}).toLocaleString("en-US")` : `Math.trunc(${a})`; break;
+      case 'x': v = `(${a}).toString(16)`; break;
+      case 'X': v = `(${a}).toString(16).toUpperCase()`; break;
+      case 'o': v = `(${a}).toString(8)`; break;
+      case 'c': v = `String(${a})`; break;
+      case 'b': case 'B': v = `String(!!(${a}))`; break;
+      case 'S': v = `String(${a}).toUpperCase()`; break;
+      default: v = prec ? `String(${a}).slice(0, ${prec})` : `${a}`;
+    }
+    if (width) v = flags.includes('-') ? `String(${v}).padEnd(${width})` : `String(${v}).padStart(${width}${flags.includes('0') && conv !== 's' ? ', "0"' : ''})`;
+    return '${' + v + '}';
+  });
+  return '`' + body + '`';
+}
+
+/** C# composite format ("{0} costs {1:F2}", "{0,5}") with its arguments → a JavaScript template literal. */
+export function csFormatToJs(fmt: string, args: string[]): string {
+  const body = tplText(fmt).replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002').replace(/\{(\d+)(?:,(-?\d+))?(?::([A-Za-z])(\d*))?\}/g, (m, n: string, w: string | undefined, spec: string | undefined, digits: string) => {
+    const a = args[Number(n)]; if (a === undefined) return m;
+    let v = `${a}`;
+    if (spec && /[FfNn]/.test(spec)) v = `(${a}).toFixed(${digits || 2})`;
+    else if (spec && /[Dd]/.test(spec)) v = digits ? `String(${a}).padStart(${digits}, "0")` : `${a}`;
+    else if (spec && /[Xx]/.test(spec)) v = `(${a}).toString(16)${spec === 'X' ? '.toUpperCase()' : ''}`;
+    if (w) v = Number(w) < 0 ? `String(${v}).padEnd(${-Number(w)})` : `String(${v}).padStart(${w})`;
+    return '${' + v + '}';
+  }).replace(/\u0001/g, '{').replace(/\u0002/g, '}');
+  return '`' + body + '`';
+}
+
+/** C# interpolated string $"…{x:F2}…" → a JavaScript template literal. */
+function csInterpToJs(lit: string): string {
+  return '`' + tplText(lit).replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002').replace(/\{([^{}:]+)(?::([A-Za-z])(\d*))?\}/g, (_m, e: string, spec: string | undefined, d: string) => '${' + (spec && /[FfNn]/.test(spec) ? `(${e.trim()}).toFixed(${d || 2})` : e.trim()) + '}').replace(/\u0001/g, '{').replace(/\u0002/g, '}') + '`';
+}
+
+/** Replace every call that starts with `head` (a regex ending just before the opening parenthesis) using its arguments. */
+function mapCalls(s: string, head: RegExp, fn: (args: string[], m: RegExpExecArray) => string | null): string {
+  const re = new RegExp(head.source + '\\s*\\(', 'g');
+  let out = '', last = 0, m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    let depth = 1, j = m.index + m[0].length, q = '';
+    for (; j < s.length && depth; j++) {
+      const ch = s[j];
+      if (q) { if (ch === '\\') j++; else if (ch === q) q = ''; continue; }
+      if (ch === '"' || ch === "'" || ch === '`') q = ch;
+      else if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+    }
+    if (depth) break;
+    const r = fn(splitTopLevel(s.slice(m.index + m[0].length, j - 1)), m);
+    if (r === null) continue;
+    out += s.slice(last, m.index) + r; last = j; re.lastIndex = j;
+  }
+  return out + s.slice(last);
+}
+
+/** String.format / "…".format / "…".formatted / string.Format / $"…" in Java, Kotlin, C# and C++ → JavaScript. */
+function formatsToJs(s: string, src: string): string {
+  const js = (a: string) => expr(a, 'javascript');
+  if (src === 'java' || src === 'kotlin') {
+    s = mapCalls(s, /\bString\.format/, (a) => { const f = strLit(a[0] || ''); return f === null ? null : cFormatToJs(f, a.slice(1).map(js)); });
+    s = mapCalls(s, /"((?:[^"\\]|\\.)*)"\.(?:format|formatted)/, (a, m) => cFormatToJs(m[1], a.map(js)));
+  }
+  if (src === 'csharp') {
+    s = mapCalls(s, /\b[Ss]tring\.Format/, (a) => { const f = strLit(a[0] || ''); return f === null ? null : csFormatToJs(f, a.slice(1).map(js)); });
+    s = s.replace(/\$"((?:[^"\\]|\\.)*)"/g, (_m, lit: string) => csInterpToJs(lit));
+  }
+  return s;
+}
+
 export function expr(e: string | undefined, lang: string, _selfName = 'this'): string {
   if (e === undefined || e === null) return '';
   let s = String(e).trim();
   // Kotlin `(x).trim().toInt()` → Number((x).trim()) (on the whole text: the parentheses may hold strings)
+  if (lang === 'javascript' && SRC && ['java', 'kotlin', 'csharp'].includes(SRC)) s = formatsToJs(s, SRC);
   if (lang === 'javascript' && SRC === 'kotlin') for (let i = 0; i < 3; i++) s = s.replace(/(\((?:[^()]|\([^()]*\))*\)|[\w.]+(?:\(\))?)((?:\.trim\(\))?)\.to(?:Int|Double|Long|Float)(?:OrNull)?\(\)/g, 'Number($1$2)');
   s = outsideStrings(s, (x) => {
     let y = x;
@@ -611,7 +698,37 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
         return out;
       }
       if (n.origin === 'code' && P.text && ctx.sourceLang === L) { out.push(...lines(ctx, depth, P.text.replace(/;?\s*$/, semi))); return out; }
-      const args = (ctx.sourceLang && ctx.sourceLang !== L ? splitPrintArgs(P.args || P.value || '', ctx.sourceLang) : splitTopLevel(P.args || P.value || '')).map((a) => value(a, L, ctx.self));
+      const S = ctx.sourceLang && ctx.sourceLang !== L ? ctx.sourceLang : undefined;
+      const callee = (P.callee || n.name || '').replace(/^std::/, '');
+      let nl = P.newline !== false;
+      // printf / String.format-style output and C# "{0}" formats: run as JavaScript template literals
+      const raw = splitTopLevel(P.args || P.value || '');
+      const f0 = raw.length ? strLit(raw[0]) : null;
+      if (L === 'javascript' && S && f0 !== null && ((S === 'java' && /^System\.(out|err)\.(printf|format)$/.test(callee)) || (S === 'cpp' && callee === 'printf') || (S === 'csharp' && raw.length > 1 && /\{\d/.test(f0)))) {
+        const tpl = S === 'csharp' ? csFormatToJs(f0, raw.slice(1).map((a) => value(a, L, ctx.self))) : cFormatToJs(f0, raw.slice(1).map((a) => value(a, L, ctx.self)));
+        out.push(...lines(ctx, depth, nl ? `console.log(${tpl});` : `process.stdout.write(${tpl});`));
+        return out;
+      }
+      // Python print(..., sep=…, end=…)
+      let sep: string | undefined, end: string | undefined;
+      const parts = S === 'python' ? raw.filter((a) => { const m = a.match(/^(sep|end)\s*=\s*([\s\S]+)$/); if (!m) return true; if (m[1] === 'sep') sep = m[2]; else end = m[2]; return false; }) : null;
+      if (end !== undefined && !/^(["'])\\n\1$/.test(end.trim())) nl = false;
+      // (an unfinished line is printed exactly as written: `cout << i << " "` keeps its space)
+      const args = (parts ?? (S && nl ? splitPrintArgs(P.args || P.value || '', S) : raw)).map((a) => value(a, L, ctx.self));
+      if (!nl) {
+        // the line is not ended: the next output continues on it
+        const joined = args.length <= 1 ? `String(${args[0] ?? '""'})` : `[${args.join(', ')}].join(${sep ? value(sep, L) : '" "'})`;
+        const tail = end !== undefined && !/^(["'])\1$/.test(end.trim()) ? ` + ${value(end, L)}` : '';
+        switch (L) {
+          case 'javascript': out.push(...lines(ctx, depth, `process.stdout.write(${joined}${tail});`)); break;
+          case 'python': out.push(...lines(ctx, depth, `print(${args.join(', ')}${sep ? `, sep=${sep}` : ''}, end=${end ?? '""'})`)); break;
+          case 'kotlin': out.push(...lines(ctx, depth, `print(${args.length <= 1 ? args[0] || '""' : '"' + args.map((a) => '${' + a + '}').join(' ') + '"'})`)); break;
+          case 'java': out.push(...lines(ctx, depth, `System.out.print(${args.length ? args.length === 1 ? args[0] : args.join(' + " " + ') : '""'});`)); break;
+          case 'cpp': out.push(...lines(ctx, depth, `cout${args.map((a, i) => (i ? ' << " " << ' : ' << ') + a).join('') || ' << ""'};`)); break;
+          case 'csharp': out.push(...lines(ctx, depth, `Console.Write(${args.length <= 1 ? args[0] || '""' : '$"' + args.map((a) => `{${a}}`).join(' ') + '"'});`)); break;
+        }
+        return out;
+      }
       switch (L) {
         case 'python': out.push(...lines(ctx, depth, `print(${args.join(', ')})`)); break;
         case 'javascript': out.push(...lines(ctx, depth, `console.log(${args.join(', ')});`)); break;

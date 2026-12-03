@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.10 — Run works like a terminal
+The user's calculator (a `while True` menu with `input()`) stopped with `EOFError` after the first answer. The causes went deeper than that one error, in every language:
+- **Questions wait for their answers.** Before, every answer had to be typed in a box before Run, and a program that asked more questions than that got "end of input". Now the question appears in the output with a field after it; type the answer and press Enter, and the program goes on — as many times as it asks (menus, loops, games). Stop ends it. Answers can still be typed in advance on a computer.
+- **Output exactly as printed, while the program runs:** Python's `input("prompt")`, `print(..., end="")`, `sys.stdout.write`; and in Java, C#, Kotlin and C++, `System.out.print`, `Console.Write`, `print` and `cout` without `endl` no longer start a new line.
+- **Formats:** `printf` / `String.format` (`%d`, `%.2f`, `%-10s`, `%05d`, `%n`), Kotlin `"…".format()` and `"$name"` / `"${expr}"` templates, C# `"{0} {1:F2}"` and `$"{x:F2}"` print what the real languages print.
+- **Python errors read as in Python:** the traceback shows the program's own lines (`File "main.py", line 5`), not the runner's; `sys.exit("message")` shows the message.
+- C++ `cout << i << " "` keeps its space; random numbers stay the same while a program goes on after an answer.
+
 ## 2.9.1 — Reordering topics, duplicating, shorter HTML topics (contributed)
 - **Drag to reorder:** dragging a topic next to another one places it before or after it (a line shows where); dropping onto the middle of a topic that can hold it makes it a subtopic. Works in idea maps and in code maps, including HTML elements on one line; a topic is never dropped into its own branch.
 - **Duplicate** puts the copy right after the original (in code: the same lines, right below).

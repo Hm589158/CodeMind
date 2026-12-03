@@ -56,6 +56,26 @@ export function convertInterpolation(t: string, src: string, lang: string, conv:
   if (src === 'javascript' && lang !== 'javascript') {
     return t.replace(/`((?:[^`\\]|\\.)*)`/g, (_m, body: string) => { const p = parts(body, /\$\{/); return interpolate(p.text, p.exprs, lang, conv); });
   }
+  if (src === 'kotlin' && lang !== 'kotlin') {
+    // "Hello, $name! You have ${items.size} items" (a `\$` is a plain dollar sign)
+    return t.replace(/"((?:[^"\\]|\\.)*)"/g, (m, body: string) => {
+      if (!/(?<!\\)\$[{A-Za-z_]/.test(body)) return m;
+      const p = parts(body.replace(/(?<!\\)\$([A-Za-z_]\w*)/g, '${$1}'), /(?<!\\)\$\{/);
+      return interpolate(p.text.map((x) => x.replace(/\\\$/g, '$')), p.exprs, lang, conv);
+    });
+  }
+  if (src === 'csharp' && lang !== 'csharp') {
+    // $"{name} costs {price:F2}" (formats: F/N with digits become fixed decimals in JavaScript)
+    return t.replace(/\$"((?:[^"\\]|\\.)*)"/g, (_m, body: string) => {
+      const p = parts(body.replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002'), /\{/);
+      const exprs = p.exprs.map((e) => {
+        const f = e.match(/^([\s\S]+?)(?:,\s*-?\d+)?(?::([A-Za-z])(\d*))?$/);
+        if (!f) return e;
+        return f[2] && /[FfNn]/.test(f[2]) && lang === 'javascript' ? `(${f[1].trim()}).toFixed(${f[3] || 2})` : f[1].trim();
+      });
+      return interpolate(p.text.map((x) => x.replace(/\u0001/g, '{').replace(/\u0002/g, '}')), exprs, lang, conv);
+    });
+  }
   if (src === 'python' && lang !== 'python') {
     return t.replace(/\bf(["'])((?:(?!\1)[^\\]|\\.)*)\1/g, (_m, _q, body: string) => { const p = parts(body.replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002'), /\{/); return interpolate(p.text.map((x) => x.replace(/\u0001/g, '{').replace(/\u0002/g, '}')), p.exprs, lang, conv); });
   }
