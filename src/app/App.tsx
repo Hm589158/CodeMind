@@ -3,6 +3,7 @@ import { Landing } from '../features/landing/Landing';
 import { createProject } from '../state/actions';
 import { DialogHost } from '../shared/ui/dialogs';
 import { Toast } from '../shared/ui/Toast';
+import { UpdateBanner } from '../shared/ui/UpdateBanner';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary';
 
 // heavier screens are split into their own chunks and loaded on demand
@@ -26,7 +27,7 @@ function useHash() {
 
 export function App() {
   const hash = useHash();
-  return <><ErrorBoundary resetKey={hash.split('?')[0]}><Suspense fallback={<div className="flex h-full items-center justify-center text-muted" role="status" aria-label="Loading"><span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-brand" /></div>}><Routes /></Suspense></ErrorBoundary><DialogHost /><Toast /></>;
+  return <><ErrorBoundary resetKey={hash.split('?')[0]}><Suspense fallback={<div className="flex h-full items-center justify-center text-muted" role="status" aria-label="Loading"><span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-brand" /></div>}><Routes /></Suspense></ErrorBoundary><DialogHost /><Toast /><UpdateBanner /></>;
 }
 
 function Routes() {

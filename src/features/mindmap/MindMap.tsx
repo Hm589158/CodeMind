@@ -160,7 +160,7 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (sx > m && sx < el.clientWidth - m && sy > m && sy < Math.min(H - m, H * maxYFrac)) return; // already visible
     // the smallest pan that brings the topic (whole box) into view keeps its neighbours on screen;
     // a topic far away is centred instead
-    const W = el.clientWidth, hw = (n.w * v.k) / 2 + 16, hh = (n.h * v.k) / 2 + 16;
+    const W = el.clientWidth, hw = (n.w * v.k) / 2 + 44, hh = (n.h * v.k) / 2 + 40; // room for the + handles
     const bottom = Math.min(H - m, H * maxYFrac);
     const dx = sx - hw < 16 ? 16 - (sx - hw) : sx + hw > W - 16 ? W - 16 - (sx + hw) : 0;
     const dy = sy - hh < m ? m - (sy - hh) : sy + hh > bottom ? bottom - (sy + hh) : 0;
@@ -622,7 +622,7 @@ export function MindMap({ onInspect }: MindMapProps) {
         {relations.map((r) => {
           const { mx, my } = relationPath(pos(r.from), pos(r.to));
           return (
-            <button key={r.id} className="mm-ui mm-rel absolute -translate-x-1/2 -translate-y-1/2" style={{ left: mx, top: my }}
+            <button key={r.id} className="mm-ui mm-rel absolute z-[3] -translate-x-1/2 -translate-y-1/2" style={{ left: mx, top: my }}
               title={t('حذف العلاقة', 'Remove relationship')} onClick={async () => { if (await askConfirm(t('حذف هذه العلاقة؟', 'Remove this relationship?'))) removeRelation(r.id); }}>
               {r.label || '↔'}
             </button>
@@ -637,8 +637,27 @@ export function MindMap({ onInspect }: MindMapProps) {
             editing={editing?.id === n.ref} onFold={toggleCollapse}
           />
         )))}
+        {selNode && !editing && !drag && !lifted && present === null && multi.size <= 1 && (() => {
+          // Mindomo-style handles: + below the selected topic adds a subtopic, + beside it a sibling (a subtopic for the centre topic)
+          const p = pos(selNode.id), inv = 1 / zoom;
+          const hasKids = selNode.children.length > 0 || selNode.hidden > 0;
+          const gapOuter = (hasKids ? 34 : 18) * inv, gapInner = 18 * inv;
+          const outerRight = selNode.side !== -1;
+          const handle = (key: string, x: number, y: number, label: string, on: () => void) => (
+            <button key={key} className="mm-ui mm-handle absolute" style={{ left: x, top: y, transform: `translate(-50%, -50%) scale(${inv})` }}
+              onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); on(); }}
+              aria-label={label} title={label}><Plus size={14} strokeWidth={2.6} aria-hidden /></button>
+          );
+          const childLabel = t('إضافة فكرة فرعية', 'Add a subtopic'), sibLabel = t('إضافة فكرة شقيقة', 'Add a sibling topic');
+          if (selNode.depth === 0) return handle('below', p.x, p.y + p.h / 2 + 20 * inv, childLabel, () => addChildTopic(selNode.ref));
+          return <>
+            {handle('below', p.x, p.y + p.h / 2 + 16 * inv, childLabel, () => addChildTopic(selNode.ref))}
+            {handle('left', p.x - p.w / 2 - (outerRight ? gapInner : gapOuter), p.y, sibLabel, () => addSiblingTopic(selNode.ref))}
+            {handle('right', p.x + p.w / 2 + (outerRight ? gapOuter : gapInner), p.y, sibLabel, () => addSiblingTopic(selNode.ref))}
+          </>;
+        })()}
         {dragNode && drag && (
-          <div className="mm-drag pointer-events-none absolute rounded-lg px-3 py-1.5 text-[13px] font-medium text-white shadow-xl" style={{ left: drag.x + 8, top: drag.y + 8, background: dragNode.color }}>{dragNode.label}</div>
+          <div className="mm-drag pointer-events-none absolute z-30 rounded-lg px-3 py-1.5 text-[13px] font-medium text-white shadow-xl" style={{ left: drag.x + 8, top: drag.y + 8, background: dragNode.color }}>{dragNode.label}</div>
         )}
         {editNode && editing && <EditBox hint={design} n={editNode} p={pos(editNode.id)} text={editing.text} onDone={(txt) => {
           setEditing(null);

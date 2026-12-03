@@ -66,6 +66,8 @@ interface AppState {
 
   setSettings(p: Partial<Settings>): void;
   log_(level: LogEntry['level'], msg: string): void;
+  /** set when a new version of the site is ready: calling it switches to it (the page reloads) */
+  updateReady: (() => void) | null;
   /** the last warning or error, shown as a toast so problems are never silent */
   toast: { level: LogEntry['level']; msg: string; ts: number } | null;
   openProject(p: Project): Promise<void>;
@@ -119,6 +121,7 @@ export const useApp = create<AppState>((set, get) => ({
     set({ log: [...get().log.slice(-300), { ts, level, msg }], ...(level === 'warn' || level === 'error' ? { toast: { level, msg, ts } } : {}) });
   },
   toast: null,
+  updateReady: null,
 
   async openProject(p) {
     set({ project: p, analyses: {}, selected: null, multi: [], past: [], future: [], pendingPatch: null, run: { running: false, stdout: '', steps: [] }, stdinText: '', trace: { step: 0, active: false }, dirty: false, scope: null, view: { ...get().view, bottomOpen: false } });
