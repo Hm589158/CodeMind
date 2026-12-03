@@ -170,5 +170,5 @@ The user asked for visible Mindomo-style adding (beside = sibling, below = subto
 | 76 | A new variable named `x` broke JavaScript when the code already used `x` | New topics get a free name (`x2`) |
 | 77 | Imports in Java, Kotlin, C# and C++, a `case` in a switch, a field in a JavaScript class, a C++ `catch` were not written or were invalid | Written correctly |
 
-Regression tests: `tests/addOptions.test.ts` (every offered option in every place, six languages, plus HTML and CSS picks) and `e2e/smooth.mjs` (28 checks).
+Regression tests: `tests/addOptions.test.ts` (every offered option in every place, six languages, plus HTML and CSS picks) and `e2e/smooth.mjs` (29 checks).
 
