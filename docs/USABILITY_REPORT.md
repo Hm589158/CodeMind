@@ -204,3 +204,44 @@ Regression tests: `tests/mindmap.test.ts` (top-down tree: no overlaps, children 
 | 85 | **After adding with a + button next to a topic (with a default pick), selecting the parent again added the same topic again — every time.** The + buttons send an "add" request to the topic toolbar; the toolbar disappears when nothing is selected and, when it came back, it acted on the last request again. Reproduced 3 times out of 3 | Each request is acted on once |
 
 Regression test: `e2e/touch.mjs` — add with the + button, then deselect and select the parent three times: no new topic.
+
+## Round 11: a developer writes a program from the map, in every language
+
+The user asked for a session in each language as a developer building a small project only through the map (add panel, + buttons, topic cards), then to fix what got in the way. Projects: a score average in Python, a cart total in JavaScript, a shop with input in Java, Kotlin, C# and C++, a landing page in HTML and its stylesheet in CSS. Each program was run with the Run button; the Python result was checked with Python itself and the Java result with `javac`.
+
+| # | Problem | Fix |
+|---|---|---|
+| 86 | The topic card covered the selected topic | The map moves the topic out from under the toolbar and card, by the smallest step |
+| 87 | A topic added from the add panel was not selected, so its card was not open | The new topic is selected and its card opens |
+| 88 | The card's first field had to be clicked before typing | The first field (class name, variable name, selector…) has focus with its text selected (not on touch screens, where the keyboard would cover the map) |
+| 89 | After Save the keyboard went nowhere: `Tab`/`Enter` no longer added topics | `Enter` saves and returns focus to the map; keys pressed with nothing focused go to the map |
+| 90 | A new assignment was hidden by the detail level, so it seemed nothing was added | A selected topic hidden by the detail level raises the level |
+| 91 | A call inside a statement showed twice: in the statement and as its own topic | Calls inside statements are shown only at detail level 5 |
+| 92 | Types the analyser guessed were shown on the topic as if written (`total: int = 0` for `total = 0`) | Guessed types are not shown |
+| 93 | On a phone the card did not open for a new topic | It opens, without raising the keyboard |
+| 94 | Python: the `pass` of an empty block stayed after the first line was added | The first line added replaces it |
+| 95 | Python: editing a `for` header dropped `range(...)`'s closing parenthesis | Only the `for (…)` form has its parenthesis removed |
+| 96 | An assignment (`total += s`) could not be edited from its card | It is edited as its code |
+| 97 | Changing what a print prints went through a "code will be rewritten" preview | The values inside the call are replaced in place (for C++ between `cout <<` and `<< endl`) |
+| 98 | After a rename the selection could jump to another topic | The selection follows the topic (variables and assignments count as the same kind) |
+| 99 | **Java, C#, C++, Kotlin: an assignment became a new declaration** (`int sum += p;`, which does not compile) | An assignment is `sum += p;` |
+| 100 | Java: a class added at the top of a file was `static class` (does not compile) | A plain `class` |
+| 101 | Java, C#, Kotlin, C++: no way to add `main`, so nothing could run | *Main entry point* in the add panel while the file has none |
+| 102 | No way to make a method `static` (needed to call it from `main`) | A *static* checkbox in the method card |
+| 103 | C#: a `for` header typed as `int p in xs` stayed `for (…)` | The keyword follows the header (`foreach` / `for`) |
+| 104 | C#, C++, Java: added code used `Console`, `cout`, `Scanner`, `List`… without its `using`/`#include`/`import` | The line is added with the code |
+| 105 | C++: `cout`/`string`/`vector` without `std::` in a file with no `using namespace std` | `std::` is added |
+| 106 | C++: output topics read `cout` instead of what they print | `cout << "Total: " << t` |
+| 107 | Run: nested array literals (`new int[] {…}`, `intArrayOf(…)`, `{1, 2}` arguments) failed | Translated to JavaScript arrays |
+| 108 | **Run: reading input failed in Java, C#, Kotlin and C++** | `Scanner`, `Console.ReadLine`, `readLine`/`readln`, `cin >>` and `getline` ask for the input |
+| 109 | Run showed "no automatic equivalent" notes for standard-library imports | No note for the standard library |
+| 110 | There was "Output" but no way to read input | *Read input* next to *Print (output)*; Java gets one shared `Scanner` |
+| 111 | CSS: a rule's selector could not be edited from its card | A Selector field |
+| 112 | CSS: a declaration was edited as one line of text | Property and value fields, with a colour picker for colours |
+| 113 | CSS: rules were added with no blank line between them | A blank line |
+| 114 | HTML: the first *Heading* on a page was an `<h2>` | `<h1>` while the page has none |
+| 115 | HTML: an element's text needed a click before typing, and `Enter` added a new line instead of saving | The text is ready to type; `Enter` saves (`Shift+Enter` for a new line) |
+
+After the fixes the eight projects were built again from the map: every program gives the right code and the right output, including what the user types.
+
+Regression tests: `tests/devsession.test.ts` (16 checks: every fix above that changes code, and the four programs with input run as JavaScript) and a new step in `e2e/acceptance.mjs` (a Java program built from the map: class, main, variable, if, print, read input, then Run with typed input).

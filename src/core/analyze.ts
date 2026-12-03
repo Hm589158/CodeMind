@@ -508,6 +508,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       const ir = mk(ctx, parent, 'field', name, R);
       if (nameN) ir.ranges!.name = toRange(nameN);
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
+      if (!typeNode && ir.props.dataType) ir.props.typeInferred = true;
       if (valueN) { ir.props.value = valueN.text; ir.ranges!.value = toRange(valueN); }
       ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
       ir.props.isConst = /\b(final|const|readonly|val)\b/.test(n.text.split('\n')[0]);
@@ -522,11 +523,13 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       if (valueN) { ir.props.value = spec.id === 'cpp' && valueN.type === 'argument_list' && typeNode ? `${typeNode.text}${valueN.text}` : valueN.text; /* C++ `Counter c(0)` constructs a Counter */ ir.ranges!.value = toRange(valueN); }
       ir.props.op = op;
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
+      if (!typeNode && ir.props.dataType) ir.props.typeInferred = true;
       ir.props.writes = [name.replace(/^(self|this)(\.|->)|^@/, '')];
       ir.props.reads = valueN ? [...identifiersIn(valueN)] : [];
       if (op !== '=' && op !== ':=' && op !== '<-') ir.props.reads.push(name);
       if (kind === 'constant' || (spec.id === 'kotlin' && /^\s*(\w+\s+)*val\b/.test(n.text))) ir.props.isConst = true;
       if (kind !== 'assign') scope.declared.add(name);
+      else ir.props.text = firstLine(R.text).replace(/;\s*$/, '');
       if (/^(self|this)(\.|->)|^@/.test(name) && ctx.classStack.length) {
         const cls = ctx.classStack[ctx.classStack.length - 1];
         const f = name.replace(/^(self|this)(\.|->)|^@/, '');
@@ -564,7 +567,9 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       const hs = n.startIndex + kwLen;
       let he = hdrEnd;
       const raw = n.text.slice(0, hdrEnd - n.startIndex);
-      const trail = raw.match(/\s*\)?\s*[:{]?\s*(do)?\s*$/)?.[0].length || 0;
+      // the closing parenthesis is the header's own only when it was opened right after `for` (not `range(10)`)
+      const paren = /^\s*(for|foreach)\s*\(/.test(n.text);
+      const trail = raw.match(paren ? /\s*\)?\s*[:{]?\s*(do)?\s*$/ : /\s*[:{]?\s*(do)?\s*$/)?.[0].length || 0;
       he = hdrEnd - trail;
       ir.ranges!.header = { start: { row: n.startPosition.row, col: n.startPosition.column + kwLen, index: hs }, end: { row: n.startPosition.row, col: n.startPosition.column + (he - n.startIndex), index: he } };
       let left = field(n, 'left') || field(n, 'pattern') || field(n, 'item') || field(n, 'variable') || (n.type === 'enhanced_for_statement' ? field(n, 'name') : null) || (n.type === 'for_range_loop' ? field(n, 'declarator') : null);

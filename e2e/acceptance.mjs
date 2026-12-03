@@ -450,6 +450,39 @@ try {
       skeleton && /<form id="f">\s*<button>Send<\/button>\s*<\/form>/.test(html) && html.includes('<li>Tea &amp; cake</li>') && sent === 'yes', `${skeleton} | ${sent} | ${html.replace(/\n/g, ' ').slice(180, 420)}`);
   }
 
+  // 13n. a Java developer's session, only from the map: pick a kind, type into its card, Enter, go on with the keyboard
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: 'Java', exact: true }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1500);
+  {
+    const kind = async (label, key = 'Tab') => {
+      await pg.keyboard.press(key); await wait(350);
+      await pg.locator('.mm-toolbar .grid button').filter({ has: pg.locator('span.flex-1', { hasText: new RegExp(`^${label.replace(/[()]/g, '\\$&')}$`) }) }).first().click(); await wait(1400);
+    };
+    const type = async (...vals) => { for (let i = 0; i < vals.length; i++) { if (i) await pg.keyboard.press('Tab'); await pg.keyboard.press('Control+a'); await pg.keyboard.type(vals[i]); } await pg.keyboard.press('Enter'); await wait(1500); };
+    await pg.locator('[data-key]').first().click(); await wait(300);
+    await kind('Class');
+    const focused = await pg.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    await type('Shop');
+    await kind('Main entry point');
+    await kind('Variable'); await type('t', '3 + 4');
+    await kind('If', 'Enter'); await type('t > 5');
+    await kind('Print (output)'); await type('"Big: " + t');
+    await kind('Read input', 'Enter'); await pg.keyboard.press('Escape'); await wait(200);
+    if (await pg.getByRole('button', { name: 'Split', exact: true }).count()) { await pg.getByRole('button', { name: 'Split', exact: true }).click(); await wait(600); }
+    const java = (await pg.locator('.cm-content').first().innerText()).replace(/\n{3,}/g, '\n\n');
+    // the program reads input: Run asks for it first
+    await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(800);
+    await pg.keyboard.type('Sara');
+    await pg.getByRole('button', { name: /^Run/ }).first().click(); await wait(1500);
+    const out = await pg.locator('pre[aria-live]').innerText();
+    step('Java from the map: the new topic\'s card is ready to type in, main() in one pick, imports added, it runs',
+      focused === 'Class name' && /^import java\.util\.Scanner;\n\nclass Shop \{\n {4}public static void main\(String\[\] args\) \{\n {8}int t = 3 \+ 4;\n {8}if \(t > 5\) \{\n {12}System\.out\.println\("Big: " \+ t\);\n {12}Scanner scanner = new Scanner\(System\.in\);\n {12}System\.out\.print\("Your answer: "\);\n {12}String answer = scanner\.nextLine\(\);/.test(java) && out.includes('Big: 7'),
+      `${focused} | ${out.slice(0, 60)} | ${java.replace(/\n/g, '⏎').slice(0, 400)}`);
+  }
+
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');
   await wait(900);

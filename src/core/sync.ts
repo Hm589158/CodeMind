@@ -15,7 +15,7 @@ import { paramsText } from './labels';
  */
 export type EditOp =
   | { type: 'rename'; id: string; name: string }
-  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs'; value: string }
+  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs' | 'static'; value: string }
   | { type: 'delete'; id: string }
   | { type: 'add'; parentId: string; node: CNode; after?: string }
   | { type: 'move'; id: string; parentId: string }
@@ -31,6 +31,8 @@ export interface PatchResult {
   errorsBefore: number;
   errorsAfter: number;
   infoLoss?: boolean;
+  /** add: where the new code starts in the new text */
+  addedAt?: number;
 }
 
 const IDENT = /^(identifier|simple_identifier|type_identifier|constant|name|word|field_identifier|property_identifier|variable_name|shorthand_property_identifier|namespace_identifier)$/;
@@ -127,7 +129,17 @@ function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode):
     return langId === 'java' ? `import ${mod};` : langId === 'kotlin' ? `import ${mod}` : langId === 'csharp' ? `using ${mod};` : `#include <${mod.replace(/^<|>$/g, '')}>`;
   }
   if (!(GEN_TARGETS as readonly string[]).includes(target)) return null;
-  return genSnippet(node, target, 0, unit, inClass);
+  if (node.kind === 'assign' && node.name && !['html', 'css'].includes(langId)) {
+    // code added from the map assigns to a variable that already exists: never a new declaration
+    const op = node.props.op || '=';
+    const v = node.props.value ?? '1';
+    const line = op === '++' || op === '--' ? (langId === 'python' ? `${node.name} ${op[0]}= 1` : `${node.name}${op}`) : `${node.name} ${op} ${v}`;
+    return langId === 'python' || langId === 'kotlin' ? line : `${line};`;
+  }
+  const snip = genSnippet(node, target, 0, unit, inClass);
+  // a Java class added at the top of a file is a plain class (whole programs nest classes, hence `static`)
+  if (snip && langId === 'java' && !inClass) return snip.replace(/^static (class|interface) /, '$1 ');
+  return snip;
 }
 
 export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp): Promise<PatchResult> {
@@ -182,6 +194,21 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       const n = node!;
       const R = n.ranges || {};
       const val = op.value;
+      if (op.field === 'static' && R.node) {
+        // value '1' / '': add or remove `static` in the declaration, after its access modifiers
+        const orig = code.slice(R.node.start.index, R.node.end.index);
+        const nameAt = R.name ? R.name.start.index - R.node.start.index : orig.indexOf((n.name || '') + '(');
+        const head = orig.slice(0, Math.max(0, nameAt));
+        const has = /\bstatic\b/.exec(head);
+        if (val && !has) {
+          const mods = head.match(/^(?:\s*@[^\n]*\n)*\s*(?:(?:public|private|protected|internal)\s+)*/)?.[0].length || 0;
+          changes.push({ start: R.node.start.index + mods, end: R.node.start.index + mods, text: 'static ' });
+        } else if (!val && has) {
+          const sp = head.slice(has.index).match(/^static\s+/)![0].length;
+          changes.push({ start: R.node.start.index + has.index, end: R.node.start.index + has.index + sp, text: '' });
+        }
+        break;
+      }
       if (op.field === 'element' && R.node) {
         // value: "<tag> text" — change the tag name and/or the text of an HTML element, keeping its attributes
         const orig = code.slice(R.node.start.index, R.node.end.index);
@@ -236,6 +263,23 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         changes.push({ start: R.node.start.index, end: R.node.start.index + brace, text: val.trim().replace(/\s*\{.*$/, '') + ws });
         break;
       }
+      if (op.field === 'args' && R.node) {
+        // a call or a print: only what is between its parentheses changes (applied at once, formatting kept)
+        const orig = code.slice(R.node.start.index, R.node.end.index);
+        const cout = orig.match(/^((?:std::)?cout\s*<<\s*)([\s\S]*?)(\s*<<\s*(?:std::)?endl)?\s*;?$/);
+        if (cout && langId === 'cpp') {
+          const at = R.node.start.index + cout[1].length;
+          changes.push({ start: at, end: at + cout[2].length, text: val.trim() });
+          break;
+        }
+        const m = orig.match(/^((?:[\w$.:]|->)+)\s*\(([\s\S]*)\)\s*;?\s*$/);
+        if (m) {
+          const open = R.node.start.index + orig.indexOf('(', m[1].length) + 1;
+          const close = R.node.start.index + orig.lastIndexOf(')');
+          changes.push({ start: open, end: close, text: val.trim() });
+          break;
+        }
+      }
       const map: Record<string, Range | undefined> = { condition: R.cond, value: R.value, header: R.header, params: R.params, text: R.node };
       const r = map[op.field];
       if (r) {
@@ -246,6 +290,14 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
           text = orig.startsWith('(') ? `(${keepSelf}${val})` : val;
         }
         if (op.field === 'condition' || op.field === 'value') text = expr(val, langId);
+        if (op.field === 'header' && langId === 'csharp' && R.node) {
+          // C#: `x in items` needs foreach, `i = 0; i < n; i++` needs for — the keyword follows the header
+          const kw = code.slice(R.node.start.index).match(/^(foreach|for)\b/)?.[1];
+          const want = /;/.test(val) ? 'for' : /^\s*(?:var|[\w<>[\],.?]+)\s+\w+\s+in\s/.test(val) ? 'foreach' : kw;
+          if (kw && want && want !== kw) changes.push({ start: R.node.start.index, end: R.node.start.index + kw.length, text: want });
+        }
+        // a statement typed without its semicolon keeps the one it had
+        if (op.field === 'text' && code[r.end.index - 1] === ';' && !/[;}]\s*$/.test(text)) text = text.replace(/\s*$/, ';');
         changes.push({ start: r.start.index, end: r.end.index, text });
         break;
       }
@@ -360,7 +412,14 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         let i = 2; while (new RegExp(`\\b${child.name}${i}\\b`).test(code)) i++;
         child.name = `${child.name}${i}`;
       }
-      const snip = snippetFor(child, langId, unit, inClass);
+      let snip = snippetFor(child, langId, unit, inClass);
+      // C++ without `using namespace std;`: the standard names are written in full (std::cout…)
+      if (snip && langId === 'cpp' && !/using\s+namespace\s+std\s*;/.test(code)) snip = withStd(snip);
+      // Java input reads from the file's Scanner, declared once (whole programs have their own `__in`)
+      if (snip && langId === 'java' && /\b__in\./.test(snip)) {
+        const sc = code.match(/Scanner\s+(\w+)\s*=\s*new\s+Scanner\s*\(\s*System\.in\s*\)/)?.[1];
+        snip = sc ? snip.replace(/\b__in\./g, sc + '.') : 'Scanner scanner = new Scanner(System.in);\n' + snip.replace(/\b__in\./g, 'scanner.');
+      }
       if (!snip) { warnings.push(`Code generation for ${LANG_BY_ID[langId]?.name} is AI-assisted; the node was added to the map only.`); break; }
       if (op.after && child.kind !== 'import') { // imports always go with the other imports
         // insert right after a given statement, at its indentation (adding "under" a topic that cannot hold children)
@@ -368,6 +427,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         const ar = anchor?.ranges?.node;
         if (!anchor || !ar) throw new Error('Cannot find where to insert the new code');
         const ind = lineIndent(code, ar.start.index);
+        if (py && code.slice(ar.start.index, ar.end.index).trim() === 'pass') { changes.push({ start: ar.start.index, end: ar.end.index, text: reindent(snip, ind).trimStart() }); break; }
         const at = lineEnd(code, ar.end.index);
         const decl = ['function', 'method', 'class', 'constructor', 'struct', 'interface'].includes(child.kind) || ['function', 'method', 'class', 'struct', 'interface'].includes(anchor.kind);
         changes.push({ start: at, end: at, text: '\n' + (decl ? '\n' : '') + reindent(snip, ind) });
@@ -402,7 +462,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       }
       const kids = stmtKids(parent).filter((k) => !(parent.kind === 'class' && k.kind === 'comment'));
       if (parent.kind === 'file' || parent.kind === 'program') {
-        const isDecl = ['function', 'class', 'struct', 'interface', 'enum', 'import', 'constant'].includes(child.kind);
+        const isDecl = ['function', 'class', 'struct', 'interface', 'enum', 'import', 'constant', 'rule'].includes(child.kind);
         if (['java', 'csharp'].includes(langId) && !(langId === 'csharp' && !isDecl)) warnings.push(`In ${LANG_BY_ID[langId].name}, top-level ${child.kind} declarations must be placed inside a class. Add it under a class node instead.`);
         if (langId === 'cpp' && !isDecl) warnings.push('Executable statements must be placed inside a function (e.g. main) in this language.');
         let at = code.length;
@@ -420,7 +480,12 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         break;
       }
       const body = parent.ranges?.body;
-      if (kids.length) {
+      // Python: the `pass` of an empty block is replaced by the first real code added to it
+      const lonePass = py && kids.length === 1 && kids[0].ranges?.node && code.slice(kids[0].ranges.node.start.index, kids[0].ranges.node.end.index).trim() === 'pass' ? kids[0] : null;
+      if (lonePass) {
+        const r = lonePass.ranges!.node!;
+        changes.push({ start: r.start.index, end: r.end.index, text: reindent(snip, lineIndent(code, r.start.index)).trimStart() });
+      } else if (kids.length) {
         const anchor = kids[kids.length - 1];
         const ar = anchor.ranges!.node!;
         let ind = lineIndent(code, ar.start.index);
@@ -492,9 +557,38 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       break;
     }
   }
+  let addedAt: number | undefined;
+  if ((op.type === 'add' || op.type === 'set') && changes.length === 1) {
+    // what the new code needs from the standard library comes with it (using System; #include <iostream>…)
+    const main = changes[0];
+    for (const inc of neededImports(main.text, code, langId)) changes.push(inc);
+    const shift = changes.slice(1).filter((c) => c.start <= main.start).reduce((t, c) => t + c.text.length - (c.end - c.start), 0);
+    if (op.type === 'add') addedAt = main.start + shift + (main.text.length - main.text.trimStart().length);
+  }
   const newCode = applyChanges(code, changes);
   const after = newCode === code ? before : await errorCount(newCode, langId);
-  return { code: newCode, changes, warnings, valid: after <= before, errorsBefore: before, errorsAfter: after, infoLoss };
+  return { code: newCode, changes, warnings, valid: after <= before, errorsBefore: before, errorsAfter: after, infoLoss, addedAt };
+}
+
+/** cout / string / vector… → std::cout… outside string literals and where not already qualified. */
+function withStd(code: string): string {
+  return code.split(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/).map((part, i) => (i % 2 ? part : part.replace(/(?<![\w:.>])(cout|cin|cerr|endl|string|vector|to_string|getline)\b(?!\s*=[^=])/g, (m, w, off: number, all: string) => (w === 'string' && /\bstd::$/.test(all.slice(0, off)) ? m : `std::${w}`)))).join('');
+}
+
+const NEEDS: Record<string, [RegExp, string, RegExp][]> = {
+  csharp: [[/\bConsole\./, 'using System;', /^\s*using\s+System\s*;/m], [/\b(List|Dictionary)</, 'using System.Collections.Generic;', /^\s*using\s+System\.Collections\.Generic\s*;/m], [/\.(Where|Select|Sum|OrderBy)\(/, 'using System.Linq;', /^\s*using\s+System\.Linq\s*;/m]],
+  cpp: [[/\bstd::(cout|cin|endl|cerr)\b/, '#include <iostream>', /#include\s*<iostream>/], [/\bstd::vector\b/, '#include <vector>', /#include\s*<vector>/], [/\bstd::string\b/, '#include <string>', /#include\s*<(string|iostream)>/]],
+  java: [[/\bScanner\b/, 'import java.util.Scanner;', /^\s*import\s+java\.util\.(Scanner|\*)\s*;/m], [/\b(ArrayList|List)</, 'import java.util.*;', /^\s*import\s+java\.util\.(\*|List|ArrayList)\s*;/m]],
+};
+
+/** Imports / includes the added text uses and the file does not have yet: inserted after the file's last one (or at its top). */
+function neededImports(text: string, code: string, langId: string): TextChange[] {
+  const out: string[] = [];
+  for (const [use, line, has] of NEEDS[langId] || []) if (use.test(text) && !has.test(code) && !out.includes(line)) out.push(line);
+  if (!out.length) return [];
+  const re = langId === 'cpp' ? /^#include[^\n]*\n/gm : langId === 'csharp' ? /^using\s[^\n]*;\s*\n/gm : /^(?:package|import)\s[^\n]*;\s*\n/gm;
+  let at = 0; for (const m of code.matchAll(re)) at = (m.index || 0) + m[0].length;
+  return [{ start: at, end: at, text: out.join('\n') + '\n' + (at === 0 && code.trim() ? '\n' : '') }];
 }
 
 export function describeNodeForEdit(n: CNode): { field: string; value: string }[] {

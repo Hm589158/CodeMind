@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom';
 import { MoreHorizontal, Plus, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X, ChevronDown, Check } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
-import { addChild, addAfter, deleteNodes, htmlTextTag, insertPlace } from '../../state/actions';
+import { addChild, addAfter, deleteNodes, htmlTextTag, insertPlace, freshAdd } from '../../state/actions';
 import { nodeFromLabel } from '../../core/formats';
 import { langFromFilename } from '../../core/languages';
 import { KIND_NAME, KindIcon } from '../../shared/kinds';
 import { addOptions, cssPicks, htmlPicks, type Pick } from '../../core/addOptions';
-import type { UIProps } from '../../core/types';
+import { walk, type CNode, type Kind, type UIProps } from '../../core/types';
 import { BRANCH_COLORS } from './theme';
 import { AttrCard } from './AttrCard';
 import { ChildIcon, SiblingIcon } from './AddIcons';
@@ -37,6 +37,21 @@ function loadDefaults(): Record<string, string> {
 }
 function saveDefaults(d: Record<string, string>) {
   try { localStorage.setItem(DEFAULTS_KEY, JSON.stringify(d)); } catch { /* private mode: the default lasts for this visit */ }
+}
+
+/** Java / C#: `static void main` in a class; Kotlin / C++: `main` at the top of the file — when the file has none. */
+function mainEntry(lang: string, container: string, root: CNode | null): { kind: Kind; extra: Partial<CNode>; title: string } | null {
+  let has = false;
+  if (root) walk(root, (x) => { if (has) return false; if (['function', 'method'].includes(x.kind) && /^main$/i.test(x.name || '')) has = true; });
+  if (has) return null;
+  const inClass = ['class', 'struct'].includes(container);
+  // written out as code: the parameter types stay exactly as the language wants them (String[], not a translated list)
+  const st = (text: string) => ({ kind: 'statement' as Kind, title: text.split('\n')[0].replace(/ \{$/, ''), extra: { props: { text } } });
+  if (lang === 'java' && inClass) return st('public static void main(String[] args) {\n}');
+  if (lang === 'csharp' && inClass) return st('static void Main(string[] args) {\n}');
+  if (lang === 'kotlin' && container === 'file') return st('fun main() {\n}');
+  if (lang === 'cpp' && container === 'file') return st('int main() {\n}');
+  return null;
 }
 
 const COARSE = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -72,17 +87,39 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
     void root;
     const place = insertPlace(n.ref, isRoot ? 'child' : m);
     if (!place) return [];
+    // the page's first heading is its main title: <h1>
+    const h1 = (snip: string) => {
+      if (snip !== '<h2>Title</h2>' || !root) return snip;
+      let has = false; walk(root, (x) => { if (has) return false; if (x.kind === 'element' && x.props.tag === 'h1') has = true; });
+      return has ? snip : '<h1>Title</h1>';
+    };
     const web = (picks: Pick[]): Opt[] => picks.map(([ar, en, snip]) => ({
       key: en, label: t(ar, en), title: snip,
       icon: <span className="min-w-[1.6rem] shrink-0 font-mono text-[11px] text-brand">{snip.match(/^<(\w+)/)?.[1] || (/^[\w-]+:\s/.test(snip) ? ':' : '{ }')}</span>,
-      add: (md) => { const nd = nodeFromLabel(snip); const ex = { name: nd.name, props: nd.props, children: nd.children }; if (md === 'sibling' && !isRoot) addAfter(n.ref, nd.kind, ex); else addChild(n.ref, nd.kind, ex); },
+      add: (md) => { freshAdd.want = lang === 'css' || /<\w+[^>]*>[^<]+</.test(snip); const nd = nodeFromLabel(h1(snip)); const ex = { name: nd.name, props: nd.props, children: nd.children }; if (md === 'sibling' && !isRoot) addAfter(n.ref, nd.kind, ex); else addChild(n.ref, nd.kind, ex); },
     }));
     if (!design && lang === 'html') return web(htmlPicks(place));
     if (!design && lang === 'css') return web(cssPicks(place));
-    return addOptions(design ? targetLang : lang, place, design).map((kind) => ({
-      key: kind, label: t(...(KIND_NAME[kind] || [kind, kind])), icon: <KindIcon kind={kind} />,
-      add: (md) => { if (md === 'sibling' && !isRoot && !design) addAfter(n.ref, kind); else addChild(n.ref, kind); },
-    }));
+    const opts: Opt[] = addOptions(design ? targetLang : lang, place, design).flatMap((kind): Opt[] => {
+      const o: Opt = {
+        key: kind, label: kind === 'io' ? t('طباعة (إخراج)', 'Print (output)') : t(...(KIND_NAME[kind] || [kind, kind])), icon: <KindIcon kind={kind} />,
+        add: (md) => { freshAdd.want = true; if (md === 'sibling' && !isRoot && !design) addAfter(n.ref, kind); else addChild(n.ref, kind); },
+      };
+      if (kind !== 'io') return [o];
+      // reading what the user types is its own entry: a variable that receives the input
+      const input: Partial<CNode> = { name: 'answer', props: { direction: 'in', prompt: '"Your answer: "' } };
+      return [o, {
+        key: 'input', label: t('قراءة إدخال', 'Read input'), icon: <KindIcon kind="io" dir="in" />,
+        add: (md) => { freshAdd.want = true; if (md === 'sibling' && !isRoot && !design) addAfter(n.ref, 'io', input); else addChild(n.ref, 'io', input); },
+      }];
+    });
+    // the program's entry point, ready-made, where the language needs one and the file has none yet
+    const entry = !design && lang ? mainEntry(lang, place.container, root) : null;
+    if (entry) opts.unshift({
+      key: 'main', label: t('الدالة الرئيسية main', 'Main entry point'), title: entry.title, icon: <span className="min-w-[1.6rem] shrink-0 font-mono text-[11px] text-brand">main</span>,
+      add: (md) => { if (md === 'sibling' && !isRoot) addAfter(n.ref, entry.kind, entry.extra); else addChild(n.ref, entry.kind, entry.extra); },
+    });
+    return opts;
   };
   const childOpts = optionsFor('child');
   const childDefault = defKey ? childOpts.find((o) => o.key === defKey) : undefined;

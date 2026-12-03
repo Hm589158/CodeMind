@@ -25,8 +25,8 @@ export function labelOf(n: CNode): string {
     case 'table': return `table ${n.name || '?'}`;
     case 'function': case 'method': return `${n.name || '?'}(${cut(paramsText(n), 40)})${p.returnType ? ` → ${cut(p.returnType, 20)}` : ''}`;
     case 'constructor': return `constructor(${cut(paramsText(n), 40)})`;
-    case 'field': return `${n.name}${p.dataType ? `: ${cut(p.dataType, 20)}` : ''}${p.value ? ` = ${cut(p.value, 24)}` : ''}`;
-    case 'variable': case 'constant': return `${n.kind === 'constant' ? 'const ' : ''}${n.name || '?'}${p.dataType ? `: ${cut(p.dataType, 16)}` : ''}${p.value !== undefined ? ` = ${cut(p.value, 36)}` : ''}`;
+    case 'field': return `${n.name}${p.dataType && !p.typeInferred ? `: ${cut(p.dataType, 20)}` : ''}${p.value ? ` = ${cut(p.value, 24)}` : ''}`;
+    case 'variable': case 'constant': return `${n.kind === 'constant' ? 'const ' : ''}${n.name || '?'}${p.dataType && !p.typeInferred ? `: ${cut(p.dataType, 16)}` : ''}${p.value !== undefined ? ` = ${cut(p.value, 36)}` : ''}`;
     case 'assign': return `${n.name || '?'} ${p.op || '='} ${cut(p.value, 40)}`;
     case 'if': return `if ${cut(p.condition, 50)}`;
     case 'elif': return `else if ${cut(p.condition, 50)}`;
@@ -43,7 +43,13 @@ export function labelOf(n: CNode): string {
     case 'break': return 'break';
     case 'continue': return 'continue';
     case 'call': return `${cut(p.callee || n.name, 36)}(${cut(p.args, 30)})`;
-    case 'io': return `${cut(p.callee || n.name, 28)}(${cut(p.args || p.prompt, 34)})`;
+    case 'io': {
+      const c = p.callee || n.name || '';
+      // C++ streams read as they are written: cout << "Hi", cin >> age
+      if (/(^|::)(cout|cerr)$/.test(c)) return `${c} << ${cut(p.args, 40)}`;
+      if (/(^|::)cin$/.test(c)) return `${c} >> ${cut(p.args || n.name, 40)}`;
+      return `${cut(c, 28)}(${cut(p.args || p.prompt, 34)})`;
+    }
     case 'statement': return cut(p.text, 60);
     case 'comment': return p.html ? `<!-- ${cut(p.text, 50)} -->` : `# ${cut(p.text, 50)}`;
     case 'element': {

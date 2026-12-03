@@ -35,8 +35,10 @@ export async function performEdit(op: EditOp): Promise<void> {
     if (!result.changes.length) { if (!result.warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return; }
     // adding code is applied at once when the result is valid (Ctrl+Z undoes it); other edits are previewed as a diff
     const precise = op.type === 'add' || (op.type === 'set' && ['attrs', 'element', 'selector'].includes(op.field));
-    if ((s.settings.autoApply || precise) && result.valid && !result.infoLoss) applyPatch(file.path, result.code);
-    else s.setPending({ result, op, path: file.path });
+    if ((s.settings.autoApply || precise) && result.valid && !result.infoLoss) {
+      applyPatch(file.path, result.code);
+      if (op.type === 'add' && result.addedAt !== undefined) selectAdded(file.path, result.addedAt, result.changes[0].text);
+    } else s.setPending({ result, op, path: file.path });
   } catch (e) {
     s.log_('error', String((e as Error).message || e));
   }
@@ -70,6 +72,35 @@ export async function performEdits(ops: EditOp[]): Promise<boolean> {
   if (valid && !infoLoss) { applyPatch(file.path, code); return true; }
   s.setPending({ result: { ...last, code, warnings, valid, infoLoss, errorsBefore, errorsAfter, changes: [{ start: 0, end: file.content.length, text: code }] }, op: ops[0], path: file.path });
   return true;
+}
+
+/** The topic just added by the add panel: its card opens ready to type its name or value. */
+export const freshAdd = { ref: '', at: 0, want: false };
+
+/**
+ * Code added from the map is selected as soon as the code is analysed again, so the developer can go on with it
+ * (name it, fill its card, add inside it) without looking for it on the map.
+ */
+function selectAdded(path: string, from: number, text: string) {
+  const to = from + text.trim().length;
+  let done = false;
+  const want = freshAdd.want; freshAdd.want = false;
+  const pick = () => {
+    const a = S().analyses[path]; if (!a || done) return;
+    // the added code may be several statements (a prompt, then the read): the last one is where work goes on
+    let hit: CNode | null = null;
+    walk(a.root, (n) => {
+      const r = n.ranges?.node; if (!r || n === a.root) return;
+      if (r.start.index >= from && r.start.index <= to && !n.props.inline) { hit = n; return false; }
+    });
+    if (!hit) return;
+    done = true; unsub(); clearTimeout(timer);
+    // only a blank topic picked from the list needs its card filled: typed code is already what was meant
+    if (want) { freshAdd.ref = (hit as CNode).id; freshAdd.at = Date.now(); }
+    S().select((hit as CNode).id);
+  };
+  const unsub = useApp.subscribe((st, prev) => { if (st.analyses[path] !== prev.analyses[path]) pick(); });
+  const timer = setTimeout(() => { done = true; unsub(); }, 4000);
 }
 
 export function applyPatch(path: string, code: string) {

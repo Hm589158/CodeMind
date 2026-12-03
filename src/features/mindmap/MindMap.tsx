@@ -63,6 +63,16 @@ export function MindMap({ onInspect }: MindMapProps) {
     useApp.setState({ level: s.level + 1 });
   }, [laid, design, root, s.level]);
 
+  // the selected topic is always shown: code added from the map (an assignment, a call…) that the detail level
+  // would hide makes the map show one more level of detail, instead of vanishing
+  useEffect(() => {
+    const sel = s.selected;
+    if (design || !root || !laid || !sel || s.level >= 5 || laid.list.some((n) => n.ref === sel)) return;
+    const n = findNode(root, sel); if (!n) return;
+    let hidden = false; walk(root, (x) => { if (x.id === sel) return false; if (p.collapsed?.includes(x.id) && findNode(x, sel)) { hidden = true; return false; } });
+    if (!hidden) useApp.setState({ level: s.level + 1 });
+  }, [s.selected, laid]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---------------------------------------------------------------- animated positions
   const [frame, setFrame] = useState<Map<string, Pt>>(new Map());
   const prevFrame = useRef<Map<string, Pt>>(new Map());
@@ -174,7 +184,9 @@ export function MindMap({ onInspect }: MindMapProps) {
     const v = view.current;
     const sx = n.x * v.k + v.x, sy = n.y * v.k + v.y;
     const m = 80, H = el.clientHeight;
-    if (sx > m && sx < el.clientWidth - m && sy > m && sy < Math.min(H - m, H * maxYFrac)) return; // already visible
+    const bw = (n.w * v.k) / 2, bh = (n.h * v.k) / 2;
+    // already visible: the whole topic (not only its middle) is on screen
+    if (sx - bw > 8 && sx + bw < el.clientWidth - 8 && sy - bh > 8 && sy + bh < Math.min(H - 8, H * maxYFrac) && sx > m && sx < el.clientWidth - m && sy > m && sy < Math.min(H - m, H * maxYFrac)) { if (unhide(n)) apply(animate); return; }
     // the smallest pan that brings the topic (whole box) into view keeps its neighbours on screen;
     // a topic far away is centred instead
     const W = el.clientWidth, hw = (n.w * v.k) / 2 + 44, hh = (n.h * v.k) / 2 + 40; // room for the + handles
@@ -183,8 +195,32 @@ export function MindMap({ onInspect }: MindMapProps) {
     const dy = sy - hh < m ? m - (sy - hh) : sy + hh > bottom ? bottom - (sy + hh) : 0;
     if (Math.abs(dx) < W * 0.6 && Math.abs(dy) < H * 0.6) view.current = { ...v, x: v.x + dx, y: v.y + dy };
     else view.current = { ...v, x: W / 2 - n.x * v.k, y: (maxYFrac < 1 ? H * maxYFrac * 0.6 : H / 2) - n.y * v.k };
+    unhide(n);
     apply(animate);
-  }, [byId, apply]);
+  }, [byId, apply]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * The selected topic's toolbar and card must never hide the topic itself (or its + handles):
+   * the map slides the smallest distance that puts the topic beside the card — below, above, left or right of it.
+   */
+  const unhide = (n: MapNode) => {
+    const el = wrap.current; const tb = el?.querySelector('.mm-toolbar'); if (!el || !tb) return false;
+    const a = el.getBoundingClientRect(), c = tb.getBoundingClientRect();
+    if (!c.width) return false;
+    const box = { l: c.left - a.left - 8, t: c.top - a.top - 8, r: c.right - a.left + 8, b: c.bottom - a.top + 8 };
+    const v = view.current, W = el.clientWidth, H = el.clientHeight;
+    const sx = n.x * v.k + v.x, sy = n.y * v.k + v.y, hw = (n.w * v.k) / 2 + 30, hh = (n.h * v.k) / 2 + 26;
+    if (sx + hw <= box.l || sx - hw >= box.r || sy + hh <= box.t || sy - hh >= box.b) return false; // not covered
+    const moves: [number, number][] = [];
+    if (box.b + 2 * hh <= H - 8) moves.push([0, box.b + hh - sy]);
+    if (box.t - 2 * hh >= 8) moves.push([0, box.t - hh - sy]);
+    if (box.l - 2 * hw >= 8) moves.push([box.l - hw - sx, 0]);
+    if (box.r + 2 * hw <= W - 8) moves.push([box.r + hw - sx, 0]);
+    if (!moves.length) return false; // the card fills the map: nothing better to do
+    const [dx, dy] = moves.sort((p, q) => Math.hypot(...p) - Math.hypot(...q))[0];
+    view.current = { ...v, x: v.x + dx, y: v.y + dy };
+    return true;
+  };
 
   // fit when a different map is shown (project / file / layout)
   const fitKey = `${p.id}|${p.activeFile}|${p.mode}|${layout}`;
@@ -315,6 +351,19 @@ export function MindMap({ onInspect }: MindMapProps) {
     }
     centerOn(selNode.id);
   }, [selNode?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the card of the selected topic opens, closes and grows: keep the topic out from under it
+  const centerRef = useRef(centerOn); centerRef.current = centerOn;
+  useEffect(() => {
+    const el = wrap.current; if (!selNode || editing || !el || typeof ResizeObserver === 'undefined') return;
+    let ro: ResizeObserver | null = null;
+    const id = requestAnimationFrame(() => {
+      const tb = el.querySelector('.mm-toolbar'); if (!tb) return;
+      ro = new ResizeObserver(() => centerRef.current(selNode.id));
+      ro.observe(tb);
+    });
+    return () => { cancelAnimationFrame(id); ro?.disconnect(); };
+  }, [selNode?.id, !!editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // start editing nodes created by Tab / Enter once they appear in the layout
   useEffect(() => {
@@ -576,6 +625,21 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (best) { useApp.getState().select(best.ref); centerOn(best.id); }
   };
 
+  // keys pressed when nothing has focus (a card's Save button or a menu item that went away) still reach the map,
+  // so Tab / Enter / typing go on adding code after a card is saved
+  const onKeyRef = useRef<(e: React.KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = wrap.current;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !el || !el.offsetParent) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!useApp.getState().selected || document.querySelector('[role=dialog]')) return;
+      el.focus({ preventScroll: true });
+      onKeyRef.current(e as unknown as React.KeyboardEvent);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -664,6 +728,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const editNode = editing ? laid.list.find((n) => n.ref === editing.id) : null;
   const dragNode = drag ? byId.get(drag.id) : null;
 
+  onKeyRef.current = onKey;
   return (
     <div
       ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onPointerDown}

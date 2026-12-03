@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, Trash2, Check, ArrowUp, ArrowDown, CornerDownRight } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -7,13 +7,16 @@ import { KindIcon, KIND_NAME } from '../../shared/kinds';
 import { findNode, walk, type Param, type NodeProps } from '../../core/types';
 import { formatParams } from '../../core/params';
 import type { EditOp } from '../../core/sync';
-import { performEdits, updateNode } from '../../state/actions';
+import { performEdits, updateNode, freshAdd } from '../../state/actions';
+import { isCoarse } from '../../shared/useDevice';
 import { elementsMatching } from '../../core/webLinks';
 
 const KEY = 'cm-code-card-open';
 const FN = ['function', 'method', 'constructor'];
 /** Kinds that get a card, and the fields it edits. */
-const FIELDS: Record<string, { key: 'name' | 'condition' | 'value' | 'header' | 'args' | 'text'; label: [string, string] }[]> = {
+type FieldKey = 'name' | 'condition' | 'value' | 'header' | 'args' | 'text' | 'selector' | 'prop' | 'val';
+type Field = { key: FieldKey; label: [string, string] };
+const FIELDS: Record<string, Field[]> = {
   if: [{ key: 'condition', label: ['الشرط', 'Condition'] }],
   elif: [{ key: 'condition', label: ['الشرط', 'Condition'] }],
   while: [{ key: 'condition', label: ['الشرط', 'Condition'] }],
@@ -22,7 +25,7 @@ const FIELDS: Record<string, { key: 'name' | 'condition' | 'value' | 'header' | 
   variable: [{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'value', label: ['القيمة', 'Value'] }],
   constant: [{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'value', label: ['القيمة', 'Value'] }],
   field: [{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'value', label: ['القيمة', 'Value'] }],
-  assign: [{ key: 'value', label: ['القيمة الجديدة', 'New value'] }],
+  assign: [{ key: 'text', label: ['الكود', 'Code'] }],
   return: [{ key: 'value', label: ['القيمة المرجعة', 'Returned value'] }],
   call: [{ key: 'args', label: ['المعطيات', 'Arguments'] }],
   io: [{ key: 'args', label: ['ما يُطبع', 'What is printed'] }],
@@ -30,8 +33,24 @@ const FIELDS: Record<string, { key: 'name' | 'condition' | 'value' | 'header' | 
   class: [{ key: 'name', label: ['اسم الصنف', 'Class name'] }],
   struct: [{ key: 'name', label: ['الاسم', 'Name'] }],
   interface: [{ key: 'name', label: ['الاسم', 'Name'] }],
+  rule: [{ key: 'selector', label: ['المحدد', 'Selector'] }],
 };
-export const hasCodeCard = (kind: string) => FN.includes(kind) || !!FIELDS[kind] || kind === 'rule';
+/** A CSS declaration `color: red;` is edited as a property and its value. */
+const cssDecl = (n: { kind: string; props: NodeProps }, lang: string) => {
+  if (lang !== 'css' || n.kind !== 'statement') return null;
+  const m = (n.props.text || '').trim().match(/^([\w-]+)\s*:\s*([\s\S]*?)\s*;?$/);
+  return m ? { prop: m[1], val: m[2] } : null;
+};
+const fieldsOf = (n: { kind: string; props: NodeProps }, lang: string): Field[] =>
+  cssDecl(n, lang) ? [{ key: 'prop', label: ['الخاصية', 'Property'] }, { key: 'val', label: ['القيمة', 'Value'] }] : FIELDS[n.kind] || [];
+const origOf = (n: { kind: string; name?: string; props: NodeProps }, lang: string, key: FieldKey): string => {
+  const d = cssDecl(n, lang);
+  if (d && (key === 'prop' || key === 'val')) return d[key];
+  if (key === 'name') return n.name || '';
+  if (key === 'selector') return n.props.selector || n.name || '';
+  return String((n.props as Record<string, unknown>)[key] ?? '');
+};
+export const hasCodeCard = (kind: string) => FN.includes(kind) || !!FIELDS[kind];
 
 type Row = Param & { orig?: number; callValue?: string };
 
@@ -49,20 +68,32 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
   const lang = useApp((s) => (s.project?.mode === 'design' ? s.project.targetLang : s.analyses[s.project?.activeFile || '']?.language)) || 'python';
   const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(KEY); return v === null ? !phone : v === '1'; } catch { return !phone; } });
   const isFn = !!node && FN.includes(node.kind);
-  const sig = JSON.stringify([refId, node?.name, node?.props.params, node?.props.returnType, node?.props.condition, node?.props.value, node?.props.header, node?.props.args, node?.props.text]);
+  const sig = JSON.stringify([refId, node?.name, node?.props.isStatic, node?.props.params, node?.props.returnType, node?.props.condition, node?.props.value, node?.props.header, node?.props.args, node?.props.text]);
   const [name, setName] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [ret, setRet] = useState('');
+  const [stat, setStat] = useState(false);
   const [vals, setVals] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!node) return;
     setName(node.name || '');
     setRows((node.props.params || []).map((p, i) => ({ ...p, orig: i })));
     setRet(node.props.returnType || '');
+    setStat(!!node.props.isStatic);
     const v: Record<string, string> = {};
-    for (const f of FIELDS[node.kind] || []) v[f.key] = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? '');
+    for (const f of fieldsOf(node, lang)) v[f.key] = origOf(node, lang, f.key);
     setVals(v);
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a topic just added from the add panel: its first field is ready to type in (its name, condition or value)
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (freshAdd.ref !== refId || Date.now() - freshAdd.at > 5000) return;
+    freshAdd.ref = '';
+    // touch screens: the card opens to be filled, without bringing up the keyboard over it
+    if (isCoarse()) { setOpen(true); return; }
+    if (!open) return;
+    requestAnimationFrame(() => { const el = boxRef.current?.querySelector<HTMLInputElement>('[data-first]') || boxRef.current?.querySelector<HTMLInputElement>('input:not([type=checkbox]):not([type=color]), textarea'); if (el) { el.focus(); el.select(); } });
+  }, [refId]); // eslint-disable-line react-hooks/exhaustive-deps
   const uses = useMemo(() => {
     if (!root || !node?.name || !isFn) return 0;
     let c = 0;
@@ -73,24 +104,29 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
 
   const typed = lang !== 'javascript';
   const hasReturn = isFn && node.kind !== 'constructor' && typed;
+  // `static` (a method called without an object, like the ones main() calls) where the language has it
+  const hasStatic = node.kind === 'method' && ['java', 'csharp', 'cpp', 'javascript'].includes(lang);
   const origParams = node.props.params || [];
   const paramsChanged = JSON.stringify(rows.map(({ name: n, type, default: d }) => ({ n: n.trim(), type: type?.trim() || undefined, d: d?.trim() || undefined })))
     !== JSON.stringify(origParams.map(({ name: n, type, default: d }) => ({ n, type: type || undefined, d: d || undefined })));
   const dirty = isFn
-    ? (node.kind !== 'constructor' && name.trim() !== (node.name || '')) || paramsChanged || (hasReturn && ret.trim() !== (node.props.returnType || ''))
-    : (FIELDS[node.kind] || []).some((f) => (vals[f.key] ?? '') !== (f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? '')));
+    ? (node.kind !== 'constructor' && name.trim() !== (node.name || '')) || paramsChanged || (hasReturn && ret.trim() !== (node.props.returnType || '')) || (hasStatic && stat !== !!node.props.isStatic)
+    : fieldsOf(node, lang).some((f) => (vals[f.key] ?? '') !== origOf(node, lang, f.key));
 
   const toggle = () => { setOpen(!open); try { localStorage.setItem(KEY, open ? '0' : '1'); } catch { /* storage unavailable */ } };
-  const reset = () => { setName(node.name || ''); setRows(origParams.map((p, i) => ({ ...p, orig: i }))); setRet(node.props.returnType || ''); };
+  const reset = () => {
+    setName(node.name || ''); setRows(origParams.map((p, i) => ({ ...p, orig: i }))); setRet(node.props.returnType || ''); setStat(!!node.props.isStatic);
+    const v: Record<string, string> = {}; for (const f of fieldsOf(node, lang)) v[f.key] = origOf(node, lang, f.key); setVals(v);
+  };
   const setRow = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= rows.length) return; const r = [...rows]; [r[i], r[j]] = [r[j], r[i]]; setRows(r); };
 
   const save = async () => {
     if (design) {
-      if (isFn) updateNode(refId, { name: name.trim() || node.name, props: { params: rows.filter((r) => r.name.trim()).map(({ name: n, type, default: d }) => ({ name: n.trim(), type: type?.trim() || undefined, default: d?.trim() || undefined })), returnType: ret.trim() || undefined } });
+      if (isFn) updateNode(refId, { name: name.trim() || node.name, props: { params: rows.filter((r) => r.name.trim()).map(({ name: n, type, default: d }) => ({ name: n.trim(), type: type?.trim() || undefined, default: d?.trim() || undefined })), returnType: ret.trim() || undefined, ...(hasStatic ? { isStatic: stat } : {}) } });
       else {
         const props: Partial<NodeProps> = {};
-        for (const f of FIELDS[node.kind] || []) if (f.key !== 'name') (props as Record<string, string>)[f.key] = vals[f.key];
+        for (const f of fieldsOf(node, lang)) if (f.key !== 'name') (props as Record<string, string>)[f.key] = vals[f.key];
         updateNode(refId, { ...(vals.name !== undefined ? { name: vals.name } : {}), props });
       }
       return;
@@ -108,20 +144,27 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
         }
       }
       if (hasReturn && ret.trim() !== (node.props.returnType || '')) ops.push({ type: 'set', id: refId, field: 'returnType', value: ret.trim() });
+      if (hasStatic && stat !== !!node.props.isStatic) ops.push({ type: 'set', id: refId, field: 'static', value: stat ? '1' : '' });
       if (node.kind !== 'constructor' && name.trim() && name.trim() !== node.name) ops.push({ type: 'rename', id: refId, name: name.trim() });
+    } else if (cssDecl(node, lang)) {
+      ops.push({ type: 'set', id: refId, field: 'text', value: `${(vals.prop || '').trim()}: ${(vals.val || '').trim()};` });
     } else {
-      for (const f of FIELDS[node.kind] || []) {
+      for (const f of fieldsOf(node, lang)) {
         const v = vals[f.key] ?? '';
-        const before = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? '');
-        if (v === before) continue;
+        if (v === origOf(node, lang, f.key)) continue;
         if (f.key === 'name') ops.push({ type: 'rename', id: refId, name: v.trim() });
-        else ops.unshift({ type: 'set', id: refId, field: f.key, value: v });
+        else ops.unshift({ type: 'set', id: refId, field: f.key as 'value', value: v });
       }
     }
     await performEdits(ops);
   };
 
-  const key = (e: React.KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); save(); } };
+  // Enter saves and hands the keyboard back to the map: Tab / Enter then go on adding code
+  const key = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); save(); (e.currentTarget as HTMLElement).closest<HTMLElement>('.mm-canvas')?.focus({ preventScroll: true }); }
+    else if (e.key === 'Escape') { e.preventDefault(); reset(); (e.currentTarget as HTMLElement).closest<HTMLElement>('.mm-canvas')?.focus({ preventScroll: true }); }
+  };
   const reordered = rows.some((r, i) => r.orig !== undefined && r.orig !== i && rows.filter((x) => x.orig !== undefined).indexOf(r) !== r.orig);
   const body = node.children.filter((c) => !c.props.inline && c.kind !== 'comment');
   const inp = 'field h-8 min-w-0 font-mono text-[12px] max-md:h-10 max-md:text-[16px]';
@@ -136,7 +179,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
         {open ? <ChevronUp size={14} className={isFn && node.kind !== 'constructor' ? '' : 'ms-auto'} /> : <ChevronDown size={14} className={isFn && node.kind !== 'constructor' ? '' : 'ms-auto'} />}
       </button>
       {open && (
-        <div className="mm-scroll max-h-[min(42vh,max(120px,calc(var(--mm-h,100vh)-250px)))] space-y-3 overflow-auto border-t border-line px-3 pb-3 pt-2.5" onKeyDown={key}>
+        <div ref={boxRef} className="mm-scroll max-h-[min(42vh,max(120px,calc(var(--mm-h,100vh)-250px)))] space-y-3 overflow-auto border-t border-line px-3 pb-3 pt-2.5" onKeyDown={key}>
           {isFn && <>
             {node.kind !== 'constructor' && (
               <label className="block"><span className="label">{t('الاسم', 'Name')}</span>
@@ -171,6 +214,11 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
               <button className="tap-target mt-1.5 flex items-center gap-1.5 text-brand" onClick={() => setRows([...rows, { name: '', type: '', default: '' }])}><Plus size={14} />{t('إضافة معامل', 'Add parameter')}</button>
               {reordered && uses > 0 && <p className="mt-1 text-[11.5px] text-saffron">{t('تغيير الترتيب لا يعيد ترتيب المعطيات في الاستدعاءات.', 'Reordering does not reorder the arguments of existing calls.')}</p>}
             </div>
+            {hasStatic && (
+              <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[var(--brand)]" checked={stat} onChange={(e) => setStat(e.target.checked)} />
+                <span><span className="font-mono">static</span> <span className="text-muted">— {t('تُستدعى بدون كائن (مثل الدوال التي تستدعيها main)', 'called without an object (like the methods main() calls)')}</span></span>
+              </label>
+            )}
             {hasReturn && (
               <label className="block"><span className="label">{t('نوع القيمة المرجعة', 'Return type')}</span>
                 <input className={`${inp} w-full`} value={ret} placeholder={lang === 'python' || lang === 'kotlin' ? t('(بدون)', '(none)') : 'void'} onChange={(e) => setRet(e.target.value)} aria-label={t('نوع القيمة المرجعة', 'Return type')} />
@@ -188,17 +236,23 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
             </div>
           </>}
           {node.kind === 'rule' && <RuleUses selector={node.props.selector || node.name || ''} />}
-          {!isFn && (FIELDS[node.kind] || []).map((f) => (
+          {!isFn && fieldsOf(node, lang).map((f) => (
             <label key={f.key} className="block"><span className="label">{t(...f.label)}</span>
-              {f.key === 'text'
+              {f.key === 'text' && node.kind === 'statement'
                 ? <textarea className="field min-h-[60px] w-full font-mono text-[12px] max-md:text-[16px]" value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} />
-                : <input className={`${inp} w-full`} value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} />}
+                : <span className="flex items-center gap-1.5">
+                    <input className={`${inp} w-full`} value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} data-first={f.key === 'val' ? '' : undefined} />
+                    {f.key === 'val' && /colou?r|background|border|fill|stroke|shadow/.test(vals.prop || '') && (
+                      <input type="color" className="h-8 w-9 shrink-0 cursor-pointer rounded border border-line bg-transparent p-0.5" value={/^#[0-9a-f]{6}$/i.test((vals.val || '').trim()) ? vals.val.trim() : /^#[0-9a-f]{3}$/i.test((vals.val || '').trim()) ? '#' + vals.val.trim().slice(1).split('').map((c) => c + c).join('') : '#000000'}
+                        onChange={(e) => setVals({ ...vals, val: e.target.value })} aria-label={t('اختيار لون', 'Pick a colour')} />
+                    )}
+                  </span>}
             </label>
           ))}
           {!isFn && onAddInside && ['if', 'elif', 'while', 'for', 'class', 'struct', 'interface', 'switch'].includes(node.kind) && <button className="tap-target flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخله', 'Add code inside')}</button>}
           {dirty && (
             <div className="flex justify-end gap-1.5">
-              <button className="btn h-8" onClick={() => { reset(); const v: Record<string, string> = {}; for (const f of FIELDS[node.kind] || []) v[f.key] = f.key === 'name' ? node.name || '' : String((node.props as Record<string, unknown>)[f.key] ?? ''); setVals(v); }}>{t('تراجع', 'Reset')}</button>
+              <button className="btn h-8" onClick={reset}>{t('تراجع', 'Reset')}</button>
               <button className="btn btn-primary h-8" onClick={save}><Check size={14} />{t('حفظ في الكود', design ? 'Save' : 'Save to code')}</button>
             </div>
           )}

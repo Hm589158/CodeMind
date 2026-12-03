@@ -184,8 +184,10 @@ export const useApp = create<AppState>((set, get) => ({
           let best = Infinity;
           walk(r.root, (x) => {
             const xr = x.ranges?.node?.start.row;
-            if (x.kind !== old.kind || xr === undefined) return;
-            const d = Math.abs(xr - target) * 2 + (x.props.tag !== old.props.tag ? 5 : 0) + ((x.props.text || '') !== (old.props.text || '') ? 1 : 0);
+            // a Python `x = 1` renamed to a name used before becomes an assignment: still the same topic
+            const VA = ['variable', 'assign'];
+            if ((x.kind !== old.kind && !(VA.includes(x.kind) && VA.includes(old.kind))) || xr === undefined) return;
+            const d = Math.abs(xr - target) * 2 + (x.kind !== old.kind ? 1 : 0) + (x.props.tag !== old.props.tag ? 5 : 0) + ((x.props.text || '') !== (old.props.text || '') ? 1 : 0);
             if (d < best && Math.abs(xr - target) <= 3) { best = d; match = x.id; }
           });
         }

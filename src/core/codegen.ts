@@ -63,6 +63,8 @@ function isPy(l: string) { return l === 'python'; }
 export function expr(e: string | undefined, lang: string, _selfName = 'this'): string {
   if (e === undefined || e === null) return '';
   let s = String(e).trim();
+  // Kotlin `(x).trim().toInt()` → Number((x).trim()) (on the whole text: the parentheses may hold strings)
+  if (lang === 'javascript' && SRC === 'kotlin') for (let i = 0; i < 3; i++) s = s.replace(/(\((?:[^()]|\([^()]*\))*\)|[\w.]+(?:\(\))?)((?:\.trim\(\))?)\.to(?:Int|Double|Long|Float)(?:OrNull)?\(\)/g, 'Number($1$2)');
   s = outsideStrings(s, (x) => {
     let y = x;
     if (SRC === 'javascript') y = jsIdioms(y, lang, LISTS);
@@ -71,6 +73,7 @@ export function expr(e: string | undefined, lang: string, _selfName = 'this'): s
       y = typedIdioms(y, SRC, lang);
       if (SBS.size) y = y.replace(/\b([A-Za-z_]\w*)\.(toString|ToString)\(\)/g, (m, v) => (SBS.has(v) ? v : m));
     }
+    if (lang === 'javascript' && SRC && SRC !== 'javascript') y = readsToJs(y, SRC);
     if (isPy(lang)) {
       y = y.replace(/&&/g, ' and ').replace(/\|\|/g, ' or ').replace(/!(?!=)/g, 'not ')
         .replace(/===/g, '==').replace(/!==/g, '!=')
@@ -98,6 +101,21 @@ export function expr(e: string | undefined, lang: string, _selfName = 'this'): s
   if (!isPy(lang) && /^'[^']*'$/.test(s) && lang !== 'javascript') s = `"${s.slice(1, -1).replace(/"/g, '\\"')}"`;
   if (lang === 'java' || lang === 'cpp' || lang === 'kotlin' || lang === 'csharp') s = s.replace(/'((?:[^'\\]|\\.){2,})'/g, (_m, a) => `"${a}"`);
   return s;
+}
+
+/**
+ * Reading what the user types, in each language, as JavaScript (the Run button runs translated programs):
+ * scanner.nextLine(), Console.ReadLine(), readLine() ?: "", input() → prompt(); number parsing → Number().
+ */
+function readsToJs(y: string, src: string): string {
+  if (src === 'java') y = y.replace(/\b\w+\.next(?:Int|Double|Long|Float)\(\)/g, 'Number(prompt())').replace(/\b\w+\.next(?:Line)?\(\)/g, 'prompt()')
+    .replace(/\b(?:Integer\.parseInt|Long\.parseLong|Double\.parseDouble|Float\.parseFloat)\(/g, 'Number(');
+  if (src === 'csharp') y = y.replace(/\bConsole\.ReadLine\(\)/g, 'prompt()').replace(/\b(?:int|long|double|float|decimal)\.Parse\(/g, 'Number(').replace(/\bConvert\.To(?:Int32|Int64|Double)\(/g, 'Number(');
+  if (src === 'kotlin') {
+    y = y.replace(/\b(?:readLine|readln|readlnOrNull)\(\)/g, 'prompt()').replace(/\?:/g, '??');
+  }
+  if (src === 'python') y = y.replace(/\binput\(/g, 'prompt(').replace(/\b(?:int|float)\((?=\s*prompt\()/g, 'Number(');
+  return y;
 }
 
 /** Python built-ins used in maps that came from Python code, written the target language's way. */
@@ -248,6 +266,8 @@ let IFACES = new Set<string>(); // interfaces of the program
 let CLASS_NODES = new Map<string, CNode>();
 /** variables of a dynamic language that start as whole numbers but later receive decimals (total = 0; total += avg) */
 let FLOAT_VARS = new Set<string>();
+/** C++ source: declared type of each variable (what `cin >> x` reads) */
+let CPP_TYPES = new Map<string, string>();
 const IMPLICIT_THIS_LANGS = ['java', 'kotlin', 'csharp', 'cpp'];
 function qualifyFields(s: string): string {
   if (!IMPLICIT || !IMPLICIT.names.size) return s;
@@ -325,6 +345,11 @@ export function normalizeForeign(v: string, src?: string): string {
   if ((m = s.match(/^new\s+List\s*<[^>]*>\s*(?:\(\s*\))?\s*\{([\s\S]*)\}$/))) return list(m[1]);
   if ((m = s.match(/^(?:mutableListOf|listOf|arrayListOf|arrayOf|intArrayOf)\s*(?:<[^>]*>)?\(([\s\S]*)\)$/))) return list(m[1]);
   if ((m = s.match(/^(?:vector<[^>]*>\s*)?\{([\s\S]*)\}$/)) && src === 'cpp') return list(m[1]);
+  // the same literals inside a larger expression, e.g. a call's argument: total(new int[] {3, 4, 5})
+  s = s.replace(/\bnew\s+\w+(?:<[^>]*>)?\s*\[\s*\]\s*\{([^{}]*)\}/g, (_, x: string) => list(x)).replace(/\bnew\s*\[\s*\]\s*\{([^{}]*)\}/g, (_, x: string) => list(x));
+  if (src === 'kotlin') s = s.replace(/\b(?:mutableListOf|listOf|arrayListOf|arrayOf|intArrayOf)\s*(?:<[^>]*>)?\(([^()]*)\)/g, (_, x: string) => list(x));
+  if (src === 'java') s = s.replace(/\b(?:List\.of|Arrays\.asList)\(([^()]*)\)/g, (_, x: string) => list(x));
+  if (src === 'cpp') s = s.replace(/([(,]\s*)(?:std::)?(?:vector<[^>]*>\s*)?\{([^{}]*)\}/g, (_, pre: string, x: string) => pre + list(x)); // f({1, 2})
   s = s.replace(/\bstd::/g, '');
   if (src === 'python') s = s.replace(/\bself\./g, 'this.');
   return s;
@@ -498,6 +523,8 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'variable': case 'constant': case 'field': {
       const name = n.name || 'x';
+      // a Java Scanner has no counterpart: its reads become the target's own input
+      if (SRC === 'java' && L !== 'java' && /^new\s+(?:java\.util\.)?Scanner\s*\(/.test((P.value || '').trim())) return out;
       let at = SBS.has(name) ? 'str' : abstractType(P.dataType) || inferFromValue(P.value);
       if (at === 'int' && FLOAT_VARS.has(name)) at = 'float'; // only set for dynamic source languages
       let v = P.value !== undefined && P.value !== '' ? value(P.value, L, ctx.self) : undefined;
@@ -561,6 +588,14 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
     }
     case 'io': {
       if (P.direction === 'in') {
+        // C++ `cin >> a >> b`: the variables, declared before, receive what is typed
+        if (SRC === 'cpp' && L !== 'cpp' && (n.name === 'cin' || P.callee === 'cin') && P.args) {
+          for (const v of splitTopLevel(P.args.replace(/\s*>>\s*/g, ', ')).map((x) => x.trim()).filter(Boolean)) {
+            const num = ['int', 'float'].includes(CPP_TYPES.get(v) || '');
+            out.push(...lines(ctx, depth, L === 'python' ? `${v} = ${num ? 'int(input())' : 'input()'}` : `${v} = ${num ? 'Number(prompt())' : 'prompt()'}${semi}`));
+          }
+          return out;
+        }
         const name = n.name && !/^(input|prompt|scanf|readline|readLine|cin|Console\.ReadLine)$/.test(n.name) ? n.name : (P.value || 'value');
         const t = abstractType(P.dataType) || 'str';
         const pr = P.prompt ? value(P.prompt, L) : '""';
@@ -597,6 +632,10 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       return out;
     }
     case 'call': {
+      if (SRC === 'cpp' && L !== 'cpp' && /^(?:std::)?getline$/.test(P.callee || n.name || '')) {
+        const v = splitTopLevel(P.args || '')[1]?.trim();
+        if (v) { out.push(...lines(ctx, depth, L === 'python' ? `${v} = input()` : `${v} = prompt()${semi}`)); return out; }
+      }
       if (SBS.size) { const ap = appendChain(P.text || `${P.callee || n.name}(${P.args || ''})`, SBS, L); if (ap) { out.push(...lines(ctx, depth, value(ap, L, ctx.self) + semi)); return out; } }
       if (n.origin === 'code' && P.text && ctx.sourceLang === L) { out.push(...lines(ctx, depth, P.text.replace(/;?\s*$/, semi))); return out; }
       let callee = ctorCalls(expr(SRC && SRC !== L ? normalizeForeign(P.callee || n.name || 'f', SRC) : P.callee || n.name || 'f', L, ctx.self), L);
@@ -1135,12 +1174,16 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   const { imports, classes, functions, consts, statements } = topLevel(prepared);
   MAIN_RENAME = ['java', 'csharp', 'kotlin', 'cpp'].includes(L) && functions.some((f) => /^main$/i.test(f.name || ''));
   if (MAIN_RENAME) for (const f of functions) if (/^main$/i.test(f.name || '')) f.name = 'appMain';
-  if (opts.sourceLang && opts.sourceLang !== L) for (const i of imports) ctx.issues.push({ severity: 'warning', nodeId: i.id, message: `Import "${i.props.module || i.name}" from ${opts.sourceLang} has no automatic equivalent and was skipped` });
+  // the standard library (iostream, java.util.Scanner, System…) is covered by the translation itself: only other imports are worth a note
+  const STD_LIB = /^(<?(iostream|string|vector|cmath|algorithm|map|unordered_map|set|sstream|iomanip|cstdlib|cstdio|fstream|numeric|utility|memory|stdexcept)>?|java\.(util|io|lang|math)(\.[\w*]+)*|System(\.[\w.]+)?|kotlin(\.[\w*]+)*|math|random|sys|os|re|typing|dataclasses)$/;
+  if (opts.sourceLang && opts.sourceLang !== L) for (const i of imports.filter((x) => !STD_LIB.test((x.props.module || x.name || '').trim()))) ctx.issues.push({ severity: 'warning', nodeId: i.id, message: `Import "${i.props.module || i.name}" from ${opts.sourceLang} has no automatic equivalent and was skipped` });
   const importsOut = opts.sourceLang && opts.sourceLang !== L ? [] : imports;
   CLASSES = new Set(classes.map((c) => c.name || '').filter(Boolean));
   IFACES = new Set(classes.filter((c) => c.kind === 'interface').map((c) => c.name || ''));
   CLASS_NODES = new Map(classes.map((c) => [c.name || '', c]));
   FLOAT_VARS = new Set<string>();
+  CPP_TYPES = new Map<string, string>();
+  if (opts.sourceLang === 'cpp') walk(root, (x) => { if (x.kind === 'variable' && x.name && x.props.dataType) CPP_TYPES.set(x.name, abstractType(x.props.dataType) || ''); });
   if (opts.sourceLang === 'python' || opts.sourceLang === 'javascript') {
     const floatFns = new Set<string>();
     const vars = new Map<string, string>(); // variable → the value it was given
@@ -1151,6 +1194,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
     const floaty = (v: string) => /\d\.\d|\//.test(v) || [...floatFns].some((f) => new RegExp(`\\b${f}\\s*\\(`).test(v))
       || [...vars].some(([nm, val]) => new RegExp(`\\b${nm}\\b`).test(v) && (/\d\.\d|\//.test(val) || [...floatFns].some((f) => new RegExp(`\\b${f}\\s*\\(`).test(val))));
     walk(prepared, (x) => { if ((x.kind === 'assign' || x.kind === 'variable') && x.name && x.props.value && floaty(x.props.value)) FLOAT_VARS.add(x.name); });
+
   }
   if (opts.sourceLang === 'javascript' && L !== 'javascript') {
     // JS private names (#x) become _x; mention them in every text property too

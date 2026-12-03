@@ -25,6 +25,8 @@ export interface NodeProps {
   params?: Param[];
   returnType?: string;
   dataType?: string;
+  /** the type was guessed from the value (not written in the code): kept for translation, not shown on the topic */
+  typeInferred?: boolean;
   value?: string;
   op?: string;               // assignment operator: = += -= ...
   condition?: string;

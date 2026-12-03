@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Plus, Trash2, Check, Palette, Zap, Tag, FileCode2 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -9,7 +9,8 @@ import {
   elementRef, selectorsFor, rulesFor, setRuleDecls, addRule, jsRefsFor, eventSnippet, newId, setAttrAt, ensureLinked, linkedFiles,
   CSS_PROPS, EVENTS, type Decl, type CssRule,
 } from '../../core/webLinks';
-import { setElementAttrs, performEdit, updateNode, applyFileEdits } from '../../state/actions';
+import { setElementAttrs, performEdit, updateNode, applyFileEdits, freshAdd } from '../../state/actions';
+import { isCoarse } from '../../shared/useDevice';
 
 const KEY = 'cm-attr-card-open';
 const NO_FILES: { path: string; content: string; lang: string }[] = [];
@@ -70,6 +71,14 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
   const [text, setText] = useState('');
   const sig = `${refId}|${node.props.attrs || ''}|${node.props.content ?? node.props.text ?? ''}`;
   useEffect(() => { setRows(parseAttrs(node.props.attrs)); setText(node.props.content ?? node.props.text ?? ''); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // an element just added from the list (a heading, a paragraph, a list item…): its text is ready to type over
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (freshAdd.ref !== refId || Date.now() - freshAdd.at > 5000) return;
+    freshAdd.ref = '';
+    if (isCoarse()) return;
+    requestAnimationFrame(() => { const el = textRef.current; if (el) { el.focus(); el.select(); } });
+  }, [refId]);
   const tag = node.props.tag || node.name || 'element';
   const hasKids = node.children.some((c) => c.kind === 'element');
   const raw = /^(script|style)$/i.test(tag);
@@ -104,7 +113,12 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
       {!hasKids && !VOID && !raw && (
         <label className="mt-3 block">
           <span className="mb-1 block text-muted">{t('النص', 'Text')}</span>
-          <textarea className="field min-h-[34px] w-full py-1.5 text-[12.5px] max-md:text-[16px]" rows={text.includes('\n') ? 3 : 1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()} aria-label={t('نص العنصر', 'Element text')} />
+          <textarea className="field min-h-[34px] w-full py-1.5 text-[12.5px] max-md:text-[16px]" rows={text.includes('\n') ? 3 : 1} ref={textRef} value={text} onChange={(e) => setText(e.target.value)} aria-label={t('نص العنصر', 'Element text')}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              // Enter saves (Shift+Enter starts a new line) and hands the keyboard back to the map
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (dirty) save(); e.currentTarget.closest<HTMLElement>('.mm-canvas')?.focus({ preventScroll: true }); }
+            }} />
         </label>
       )}
       {raw && <pre className="mono mt-3 max-h-32 overflow-auto rounded-lg bg-canvas p-2 text-[11.5px]">{node.props.content || ''}</pre>}

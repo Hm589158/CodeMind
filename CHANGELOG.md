@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9 — Writing a program from the map
+A developer's session in every language (a small project built only from the map: Python, JavaScript, Java, Kotlin, C#, C++, HTML, CSS) turned up 30 problems; all are fixed.
+- **Type straight away:** a topic added from the add panel is selected and its card opens with the first field ready to type in (on a phone the card opens without raising the keyboard). `Enter` saves and returns to the map, so `Tab`/`Enter` keep adding; `Esc` cancels. The card no longer covers the selected topic.
+- **New in the add panel:** *Main entry point* (Java, C#, Kotlin, C++, offered while the file has none), *Read input* next to *Print (output)*, and a *static* checkbox in the method card (Java, C#, C++, JavaScript).
+- **Correct code in typed languages:** an assignment changes the variable (`sum += p;`), never declares a new one; a Java class at the top of a file is a plain `class`; C# `for`/`foreach` follows the loop header; what new code uses comes with its `using`/`#include`/`import` line; C++ adds `std::` when the file has no `using namespace std`; Java input uses one `Scanner`.
+- **Python:** the first line added to a block replaces its `pass`; editing a `for` header keeps `range(...)`'s parenthesis.
+- **Run** reads what you type in Java, C#, Kotlin and C++ programs (Scanner, `Console.ReadLine`, `readLine`, `cin`/`getline`), and handles nested array literals; standard-library imports no longer show translation notes.
+- **CSS and HTML:** a rule's card edits its selector; a declaration is edited as property + value, with a colour picker for colours; rules are separated by a blank line. The first *Heading* on a page is an `<h1>`; an element's text is ready to type and `Enter` saves it.
+- **The map shows what the code says:** a type the analyser guessed is no longer shown as if written; a call inside a statement is not repeated as its own topic (detail level 5 shows it); a new topic hidden by the detail level raises the level so it can be seen; assignments are edited as their code.
+
 ## 2.8.1 — The same topic was added again
 - After adding with a + button next to a topic, selecting its parent again added the same topic again, every time. The add request stayed stored and was replayed whenever the topic toolbar reappeared; it is now acted on once.
 

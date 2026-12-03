@@ -51,6 +51,13 @@ From **My projects**:
 
 **Adding code in a code map:** the + button opens a list of what can be added *there* — in that language and at that place (methods and fields in a class, `else` under an `if`, `case` in a switch, head elements in `<head>`, list items in a list, properties in a CSS rule…). What you pick becomes the default: from then on + and the + handles add it straight away. The arrow next to + opens the list to choose something else; "Always ask" goes back to opening the list. You can also just type code: `Enter` adds it.
 
+**Writing a program from the map:** a topic added from the list is selected and its card opens with the first field ready to type in (class name, variable name, condition, selector…). `Enter` saves and returns to the map, so `Tab` / `Enter` keep adding; `Esc` cancels. Useful picks:
+- **Main entry point** (Java, C#, Kotlin, C++) — offered until the file has one; put the program's statements under it.
+- **Print (output)** and **Read input** — reading input asks for it when you press Run (Java uses one `Scanner` for the file).
+- **static** in a method's card (Java, C#, C++, JavaScript) — a method called from `main` must be static.
+- The `using`, `#include` and `import` lines the new code needs are added for you.
+- In CSS, a rule's card edits its selector, and a property is edited as name + value (with a colour picker for colours).
+
 On phones the panels (outline, details, explain, assistant, checks) open from the bottom navigation as sheets; tap outside a sheet to close it. CodeMind can be installed on the home screen from the browser's share/install menu.
 
 **Layouts:** balanced (branches around the centre), branches right, branches left, org chart, tree (an indented outline, like a file tree), top-down tree (a compact tree from the top, oval topics, straight lines). Both trees are also in the view menu next to Mind map. In the tree, the + on the right adds a subtopic and the + below adds a sibling.
