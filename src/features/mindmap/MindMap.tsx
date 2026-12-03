@@ -118,7 +118,12 @@ export function MindMap({ onInspect }: MindMapProps) {
     const k = Math.max(MIN_K, Math.min(maxK, (W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)));
     // on touch screens a big map is not shrunk below a size fingers can still use: it is shown from its centre topic
     const minTouch = 0.42;
-    if (isCoarse() && k < minTouch) { view.current = { k: minTouch, x: W / 2, y: H / 2 }; apply(animate); return; }
+    if (isCoarse() && k < minTouch) {
+      // centre on the map as far as possible while keeping the centre topic (at 0,0) on screen
+      const x = W / 2 - (b.x + b.w / 2) * minTouch, y = H / 2 - (b.y + b.h / 2) * minTouch;
+      view.current = { k: minTouch, x: Math.min(Math.max(x, 60), W - 60), y: Math.min(Math.max(y, 80), H - 80) };
+      apply(animate); return;
+    }
     view.current = { k, x: W / 2 - (b.x + b.w / 2) * k, y: H / 2 - (b.y + b.h / 2) * k };
     apply(animate);
   }, [apply]);
