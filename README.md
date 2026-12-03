@@ -138,3 +138,14 @@ docs/                      plan, status, user guide, test report, screenshots
 - [Usability test report](docs/USABILITY_REPORT.md)
 - [Polish plan](docs/POLISH_PLAN.md) and [polish report](docs/POLISH_REPORT.md)
 - [Changelog](CHANGELOG.md)
+
+## License
+
+CodeMind is [source-available](LICENSE). You can use it, modify it, and share
+copies for free with the license and copyright notice intact. Selling copies,
+including CodeMind in a paid offering, or charging for hosted access requires
+the copyright holder’s written permission. You can use CodeMind in your
+business and sell your own work created with it, subject to the license terms.
+
+Versions previously released under the MIT License remain available under
+their original terms.

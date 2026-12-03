@@ -1,16 +1,29 @@
-MIT License
+CodeMind Source-Available License
 
 Copyright (c) 2026 Hm58
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is granted to anyone who obtains a copy of CodeMind and its
+associated documentation (the "Software") to use, copy, modify, and
+redistribute the Software, including modified versions, subject to these terms:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Include this license and the above copyright notice with any copy or
+   substantial portion of the Software that you redistribute.
+
+2. Without prior written permission from the copyright holder, you may not:
+   (a) sell, rent, or license the Software for a fee;
+   (b) distribute the Software as part of a paid product or offering; or
+   (c) charge for hosted access to the Software or offer it as part of a
+       paid hosted service.
+   These restrictions also apply to modified, renamed, or rebranded versions
+   of the Software.
+
+You may use the Software internally in a business. These terms do not
+restrict selling code, mind maps, or other work you create with the Software,
+provided the work does not itself include a copy or substantial portion of
+the Software.
+
+This license does not revoke rights already granted under an earlier license.
+Third-party components remain subject to their own licenses.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
