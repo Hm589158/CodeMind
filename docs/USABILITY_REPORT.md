@@ -183,3 +183,16 @@ The user tried 2.6 on their phone and found no + buttons around a selected topic
 | 80 | No way to see the map as an indented outline | Tree layout, with + buttons and double-tap zones that follow it (right = subtopic, below = sibling) |
 
 Regression tests: `tests/mindmap.test.ts` (no overlaps in the tree; every topic below its parent and indented) and three new checks in `e2e/touch.mjs`.
+
+## Round 9: a tap added a subtopic
+
+The user reported that tapping a topic sometimes added a subtopic straight away, and asked for a second tree drawn from the top (from a picture).
+
+| # | Problem | Fix |
+|---|---|---|
+| 81 | **Tapping a topic added a subtopic.** Selecting a topic near the edge slides the map; a click that arrives late (some phones send it ~300 ms after the tap) hit the + button now under the finger. Reproduced in 2 of 15 taps near the edges | A + button acts only when the press started on it (or from the keyboard) |
+| 82 | A tap that just missed a small topic counted as a tap on the empty canvas, so two such taps added a topic | Taps within 8 px of a topic are never taken as "add here" |
+| 83 | In a dense map seen from far away on a phone, the + buttons had no room and were not shown, or sat on top of the neighbouring topics | The map zooms in on the tapped topic just enough for the buttons to fit; in top-down layouts the subtopic + sits beside the fold button |
+| 84 | No compact top-down tree | Top-down tree layout |
+
+Regression tests: `tests/mindmap.test.ts` (top-down tree: no overlaps, children below and centred) and two new checks in `e2e/touch.mjs`, including a late click after each tap.

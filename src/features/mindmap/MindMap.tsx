@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
-  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, MoreHorizontal, Layers, Check,
+  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -11,7 +11,7 @@ import { KIND_ICON, ioIcon } from '../../shared/kinds';
 import { addChild, addSibling, deleteNodes, moveNode, copyNodes, pasteNodes, duplicateNode, toggleCollapse, collapseAll, commitLabel, addRelation, removeRelation } from '../../state/actions';
 import { askText, askConfirm } from '../../shared/ui/dialogs';
 import { exportTarget } from '../canvas/registry';
-import { buildTree, layoutTree, branchPath, relationPath, subtreeBounds, type MapLayout, type MapNode, type Pt } from './layout';
+import { boxedLayout, buildTree, layoutTree, branchPath, relationPath, subtreeBounds, type MapLayout, type MapNode, type Pt } from './layout';
 import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono, textOn } from './theme';
 import { NodeToolbar } from './NodeToolbar';
 import { EditBox } from './EditBox';
@@ -51,7 +51,7 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   const laid = useMemo(() => {
     if (!graph) return null;
-    const tree = buildTree(graph, { boxedAll: layout === 'down' });
+    const tree = buildTree(graph, { boxedAll: boxedLayout(layout) });
     return tree ? layoutTree(tree, layout) : null;
   }, [graph, layout, fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -271,6 +271,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
   const lastSeed = useRef(0);
+  const handleDown = useRef<{ key: string; t: number } | null>(null);
   const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean }>({ n: 0, mode: 'child' });
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
   const phone = usePhone();
@@ -298,7 +299,21 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   const selected = s.selected;
   const selNode = selected ? laid?.list.find((n) => n.ref === selected) || null : null;
-  useEffect(() => { if (selNode) centerOn(selNode.id); }, [selNode?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!selNode) return;
+    // on a touch screen, a topic too small for its + handles is zoomed in on, just enough for them to fit
+    const v = view.current, at = (id: string) => byId.get(id)!;
+    if (isCoarse() && laid && handleSpots(selNode, laid.list, at, layout, v.k).missing) {
+      for (let k = v.k * 1.15; k <= 1.3; k *= 1.15) {
+        if (handleSpots(selNode, laid.list, at, layout, k).missing) continue;
+        const sx = selNode.x * v.k + v.x, sy = selNode.y * v.k + v.y;
+        view.current = { k, x: sx - selNode.x * k, y: sy - selNode.y * k };
+        apply(true);
+        break;
+      }
+    }
+    centerOn(selNode.id);
+  }, [selNode?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // start editing nodes created by Tab / Enter once they appear in the layout
   useEffect(() => {
@@ -386,6 +401,8 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (!laid) return null;
     const w = toWorld(cx, cy), k = view.current.k;
     let best: { node: MapNode; mode: 'child' | 'sibling'; d: number } | null = null;
+    // a tap that only just misses a topic was meant for that topic, not for adding
+    if (laid.list.some((m) => Math.abs(w.x - m.x) * k < (m.w * k) / 2 + 8 && Math.abs(w.y - m.y) * k < (m.h * k) / 2 + 8)) return null;
     for (const m of laid.list) {
       const dx = (w.x - m.x) * k, dy = (w.y - m.y) * k, hw = (m.w * k) / 2, hh = (m.h * k) / 2;
       // in the tree a subtopic grows to the right (indented) and a sibling goes below
@@ -690,37 +707,25 @@ export function MindMap({ onInspect }: MindMapProps) {
         )))}
         {selNode && !editing && !drag && !lifted && present === null && multi.size <= 1 && (() => {
           // Mindomo-style handles: + below the selected topic adds a subtopic, + beside it a sibling (a subtopic for the centre topic)
-          const p = pos(selNode.id), inv = 1 / zoom;
-          const hasKids = selNode.children.length > 0 || selNode.hidden > 0;
-          const gapOuter = (hasKids ? 40 : 23) * inv, gapInner = 23 * inv;
-          const outerRight = selNode.side !== -1;
-          // a handle never sits on another topic (stacked code topics leave no room below)
-          const r = 6 * inv; // the centre of the handle stays clear of other topics
-          const free = (x: number, y: number) => !(laid?.list || []).some((o) => o.id !== selNode.id && Math.abs(pos(o.id).x - x) < pos(o.id).w / 2 + r && Math.abs(pos(o.id).y - y) < pos(o.id).h / 2 + r);
-          const handle = (key: string, x: number, y: number, kind: 'child' | 'sibling', on: () => void) => free(x, y) && (
+          const inv = 1 / zoom;
+          const childLabel = t('إضافة فكرة فرعية', 'Add a subtopic'), sibLabel = t('إضافة فكرة شقيقة', 'Add a sibling topic');
+          const addKid = () => addChildTopic(selNode.ref, true), addSib = () => addSiblingTopic(selNode.ref, true);
+          return handleSpots(selNode, laid?.list || [], pos, layout, zoom).spots.map(({ key, x, y, kind }) => (
             <button key={key} className={`mm-ui mm-handle absolute mm-handle-${kind} mm-handle-at-${key}`} style={{ left: x, top: y, transform: `translate(-50%, -50%) scale(${inv})` }}
-              onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); on(); }}
+              onPointerDown={() => { handleDown.current = { key, t: Date.now() }; }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                // only a press that started on this button adds (or the keyboard: detail 0); the late click some phones send
+                // after the tap that selected the topic would otherwise land here once the map has slid to show the topic
+                const d = handleDown.current; handleDown.current = null;
+                if (e.detail !== 0 && (!d || d.key !== key || Date.now() - d.t > 1500)) return;
+                if (kind === 'child') addKid(); else addSib();
+              }}
               aria-label={kind === 'child' ? childLabel : sibLabel} title={kind === 'child' ? childLabel : sibLabel}>
               {kind === 'child' ? <ChildIcon /> : <SiblingIcon />}<span className="mm-handle-plus" aria-hidden>+</span>
             </button>
-          );
-          const childLabel = t('إضافة فكرة فرعية', 'Add a subtopic'), sibLabel = t('إضافة فكرة شقيقة', 'Add a sibling topic');
-          const addKid = () => addChildTopic(selNode.ref, true), addSib = () => addSiblingTopic(selNode.ref, true);
-          if (layout === 'tree') {
-            // tree: a subtopic is indented to the right, a sibling goes on the next row
-            const lx = p.x - p.w / 2 + 16 * inv, by = p.y + p.h / 2 + 22 * inv;
-            return <>
-              {handle('right', p.x + p.w / 2 + gapOuter, p.y, 'child', addKid)}
-              {selNode.depth > 0 && (free(lx, by) ? handle('below', lx, by, 'sibling', addSib) : handle('left', p.x - p.w / 2 - 22 * inv, p.y + p.h / 2, 'sibling', addSib))}
-            </>;
-          }
-          if (selNode.depth === 0) return handle('below', p.x, p.y + p.h / 2 + 26 * inv, 'child', addKid);
-          const belowY = p.y + p.h / 2 + 22 * inv, cornerX = p.x + (outerRight ? 1 : -1) * (p.w / 2 - 16 * inv);
-          return <>
-            {free(p.x, belowY) ? handle('below', p.x, belowY, 'child', addKid) : handle('below', cornerX, belowY, 'child', addKid)}
-            {handle('left', p.x - p.w / 2 - (outerRight ? gapInner : gapOuter), p.y, 'sibling', addSib)}
-            {handle('right', p.x + p.w / 2 + (outerRight ? gapOuter : gapInner), p.y, 'sibling', addSib)}
-          </>;
+          ));
         })()}
         {dragNode && drag && (
           <div className="mm-drag pointer-events-none absolute z-30 rounded-lg px-3 py-1.5 text-[13px] font-medium text-white shadow-xl" style={{ left: drag.x + 8, top: drag.y + 8, background: dragNode.color }}>{dragNode.label}</div>
@@ -840,6 +845,7 @@ const LAYOUTS: [MapLayout, typeof GitFork, string, string][] = [
   ['left', ArrowLeftFromLine, 'فروع لليسار', 'Branches left'],
   ['down', Network, 'هيكل تنظيمي', 'Org chart'],
   ['tree', ListTree, 'شجرة', 'Tree'],
+  ['tree-down', Workflow, 'شجرة عرضية', 'Top-down tree'],
 ];
 const LEVELS: [string, string][] = [['نظرة عامة', 'Overview'], ['الهيكل', 'Structure'], ['المنطق', 'Logic'], ['تفصيلي', 'Detailed'], ['شامل', 'Everything']];
 
@@ -855,6 +861,47 @@ function BarPop({ open, onToggle, label, icon, children, end }: { open: boolean;
 
 // ------------------------------------------------------------------ topic
 
+interface HandleSpot { key: string; kind: 'child' | 'sibling'; x: number; y: number }
+
+/**
+ * Where the + handles of the selected topic go at zoom k (map coordinates). Each handle takes the first of its spots
+ * that is clear of other topics and of the handles already placed. `missing` is true when the subtopic handle, or
+ * every sibling handle, found no room (a dense map seen from far away).
+ */
+function handleSpots(sel: MapNode, list: MapNode[], pos: (id: string) => Pt, layout: MapLayout, k: number): { spots: HandleSpot[]; missing: boolean } {
+  const p = pos(sel.id), inv = 1 / k;
+  const hasKids = sel.children.length > 0 || sel.hidden > 0;
+  const gapOuter = (hasKids ? 40 : 23) * inv, gapInner = 23 * inv;
+  const outerRight = sel.side !== -1;
+  const r = 12 * inv; // a handle (36 px) may tuck at most 6 px under another topic
+  const free = (x: number, y: number) => !list.some((o) => { if (o.id === sel.id) return false; const q = pos(o.id); return Math.abs(q.x - x) < q.w / 2 + r && Math.abs(q.y - y) < q.h / 2 + r; });
+  const spots: HandleSpot[] = [];
+  const put = (key: string, kind: HandleSpot['kind'], cands: [number, number][]) => {
+    const c = cands.find(([x, y]) => free(x, y) && spots.every((h) => Math.hypot(h.x - x, h.y - y) > 34 * inv));
+    if (c) spots.push({ key, kind, x: c[0], y: c[1] });
+  };
+  const bottom = p.y + p.h / 2, l = p.x - p.w / 2, rgt = p.x + p.w / 2;
+  if (layout === 'tree') {
+    // tree: a subtopic is indented to the right, a sibling goes on the next row
+    put('right', 'child', [[rgt + gapOuter, p.y]]);
+    if (sel.depth > 0) { put('below', 'sibling', [[l + 16 * inv, bottom + 22 * inv]]); if (!spots.some((h) => h.kind === 'sibling')) put('left', 'sibling', [[l - 22 * inv, bottom]]); }
+  } else {
+    const o = outerRight ? 1 : -1;
+    // top-down layouts draw the fold button under the middle of a topic with subtopics: the handle goes beside it
+    const foldBelow = (layout === 'down' || layout === 'tree-down') && hasKids && sel.depth > 0;
+    const cx = Math.max(p.w / 2 - 16 * inv, (foldBelow ? 30 : 0) * inv);
+    const corners: [number, number][] = [[p.x + o * cx, bottom + 22 * inv], [p.x - o * cx, bottom + 22 * inv]];
+    const middle: [number, number] = [p.x, bottom + (sel.depth === 0 ? 26 : 22) * inv];
+    put('below', 'child', foldBelow ? corners : [middle, ...corners]);
+    if (sel.depth > 0) {
+      put('left', 'sibling', [[l - (outerRight ? gapInner : gapOuter), p.y]]);
+      put('right', 'sibling', [[rgt + (outerRight ? gapOuter : gapInner), p.y]]);
+    }
+  }
+  const missing = !spots.some((h) => h.kind === 'child') || (sel.depth > 0 && !spots.some((h) => h.kind === 'sibling'));
+  return { spots, missing };
+}
+
 interface TopicProps {
   n: MapNode; p: Pt; layout: MapLayout; rtl: boolean;
   selected: boolean; multi: boolean; match: boolean; fresh: boolean; trace: boolean; appear: boolean; dim: boolean; drop: boolean; ghost: boolean; lifted: boolean; editing: boolean;
@@ -869,11 +916,11 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
   const Icon = n.kind === 'io' ? ioIcon(undefined) : KIND_ICON[n.kind];
   const line = n.depth === 2 ? 2.6 : 2;
   const shape = n.ui?.shape;
-  const radius = shape === 'rect' ? 4 : shape === 'pill' || shape === 'circle' ? 999 : root ? 18 : main ? 12 : 9;
+  const radius = shape === 'rect' ? 4 : shape === 'pill' || shape === 'circle' || (!shape && layout === 'tree-down') ? 999 : root ? 18 : main ? 12 : 9;
   const bg = root ? 'var(--root-bg)' : main ? n.color : n.boxed ? `color-mix(in srgb, ${n.color} 13%, var(--surface))` : 'transparent';
   const fg = root ? '#fff' : main ? textOn(n.color) : 'var(--text)';
   const hasKids = n.children.length > 0 || n.hidden > 0;
-  const outer = layout === 'down' ? 'bottom' : layout === 'tree' ? 'right' : n.side === 1 ? 'right' : 'left';
+  const outer = layout === 'down' || layout === 'tree-down' ? 'bottom' : layout === 'tree' ? 'right' : n.side === 1 ? 'right' : 'left';
   const cls = ['mm-topic', root ? 'mm-root' : '', selected ? 'is-sel' : '', multi ? 'is-multi' : '', match ? 'is-match' : '', fresh ? 'node-fresh' : '', trace ? 'node-trace' : '', appear ? 'mm-appear' : '', drop ? 'is-drop' : '', lifted ? 'is-lifted' : ''].join(' ');
   return (
     <div
@@ -890,7 +937,7 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
     >
       <div className="flex h-full items-start gap-1.5" style={{ visibility: editing ? 'hidden' : undefined }}>
         {n.icon && Icon && <Icon size={16} className="mt-[2px] shrink-0" style={{ color: root || main ? fg : n.color, opacity: root || main ? 0.9 : 1 }} aria-hidden />}
-        <span className="min-w-0 flex-1 whitespace-pre-wrap" dir="auto" style={{ overflowWrap: 'anywhere' }}>{n.label}</span>
+        <span className="min-w-0 flex-1 whitespace-pre-wrap" dir="auto" style={{ overflowWrap: 'anywhere', textAlign: layout === 'tree-down' ? 'center' : undefined }}>{n.label}</span>
         {n.ui?.icon && <span className="shrink-0 text-[15px] leading-5">{n.ui.icon}</span>}
         {n.ui?.note && <span className="mt-[7px] h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: root || main ? fg : n.color }} role="img" aria-label="note" />}
       </div>

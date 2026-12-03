@@ -316,22 +316,25 @@ export function Workspace({ id }: { id: string }) {
 }
 
 /** Switch between the mind map and the other views of the same code. */
+type TreeLayout = 'tree' | 'tree-down';
+
 function DiagramPicker() {
   const t = useT();
   const s = useApp();
   const [open, setOpen] = useState(false);
   const ref = useClickAway(open, () => setOpen(false));
-  const tree = s.diagram === 'mindmap' && s.project?.mapLayout === 'tree';
-  const cur = tree ? { ar: 'شجرة', en: 'Tree' } : DIAGRAMS.find((d) => d.id === s.diagram) || DIAGRAMS[0];
-  // the tree is the mind map drawn as an indented outline, so it is offered next to the mind map
-  const items: { id: string; ar: string; en: string; layout?: 'tree' }[] = [];
-  for (const d of DIAGRAMS) {
-    items.push(d);
-    if (d.id === 'mindmap') items.push({ id: 'mindmap', ar: 'شجرة', en: 'Tree', layout: 'tree' });
-  }
-  const pick = (id: string, layout?: 'tree') => {
+  // the trees are the mind map drawn another way, so they are offered next to the mind map
+  const TREES: { id: string; ar: string; en: string; layout: TreeLayout }[] = [
+    { id: 'mindmap', ar: 'شجرة', en: 'Tree', layout: 'tree' },
+    { id: 'mindmap', ar: 'شجرة عرضية', en: 'Top-down tree', layout: 'tree-down' },
+  ];
+  const curTree = s.diagram === 'mindmap' ? TREES.find((x) => x.layout === s.project?.mapLayout) : undefined;
+  const cur = curTree || DIAGRAMS.find((d) => d.id === s.diagram) || DIAGRAMS[0];
+  const items: { id: string; ar: string; en: string; layout?: TreeLayout }[] = [];
+  for (const d of DIAGRAMS) { items.push(d); if (d.id === 'mindmap') items.push(...TREES); }
+  const pick = (id: string, layout?: TreeLayout) => {
     useApp.setState({ diagram: id as DiagramId });
-    if (id === 'mindmap' && s.project && (layout === 'tree') !== (s.project.mapLayout === 'tree')) s.patchProject({ mapLayout: layout || 'balanced' });
+    if (id === 'mindmap' && s.project && (layout || undefined) !== curTree?.layout) s.patchProject({ mapLayout: layout || 'balanced' });
     setOpen(false);
   };
   return (
@@ -342,7 +345,7 @@ function DiagramPicker() {
       {open && (
         <div className="menu top-11 slide-in" role="menu">
           {items.map((d) => {
-            const on = s.diagram === d.id && (d.id !== 'mindmap' || !!d.layout === tree);
+            const on = s.diagram === d.id && (d.id !== 'mindmap' || d.layout === curTree?.layout);
             return (
               <button key={d.id + (d.layout || '')} className="menu-item" role="menuitemradio" aria-checked={on} onClick={() => pick(d.id, d.layout)}>
                 <span className="flex-1">{t(d.ar, d.en)}</span>{on && <Check size={15} className="text-brand" />}

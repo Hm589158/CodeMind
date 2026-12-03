@@ -2,7 +2,10 @@ import type { Graph } from '../../core/diagrams';
 import type { UIProps } from '../../core/types';
 import { BRANCH_COLORS, measureLabel, nodeStyle } from './theme';
 
-export type MapLayout = 'balanced' | 'right' | 'left' | 'down' | 'tree';
+export type MapLayout = 'balanced' | 'right' | 'left' | 'down' | 'tree' | 'tree-down';
+
+/** Layouts that draw every topic as a box (no underlined topics). */
+export const boxedLayout = (m: MapLayout) => m === 'down' || m === 'tree-down';
 
 export interface MapNode {
   id: string;
@@ -64,6 +67,8 @@ export function buildTree(g: Graph, opts: { boxedAll?: boolean } = {}): MapNode 
 const H_GAP = (d: number) => (d === 0 ? 64 : d === 1 ? 40 : 30);
 const V_GAP = (d: number) => (d === 0 ? 22 : d === 1 ? 12 : 6);
 const DOWN_V = 56, DOWN_H = 18;
+/** gaps of the top-down tree: tighter than the org chart */
+const TD_V = 34, TD_H = 12;
 
 function measureH(n: MapNode): number {
   if (!n.children.length) { n.sub = n.h; return n.sub; }
@@ -86,22 +91,22 @@ function placeH(n: MapNode, kids: MapNode[], side: 1 | -1) {
   }
 }
 
-function measureW(n: MapNode): number {
+function measureW(n: MapNode, gh = DOWN_H): number {
   if (!n.children.length) { n.sub = n.w; return n.sub; }
-  const sum = n.children.reduce((a, c) => a + measureW(c), 0) + DOWN_H * (n.children.length - 1);
+  const sum = n.children.reduce((a, c) => a + measureW(c, gh), 0) + gh * (n.children.length - 1);
   n.sub = Math.max(n.w, sum);
   return n.sub;
 }
 
-function placeDown(n: MapNode) {
-  const total = n.children.reduce((a, c) => a + c.sub, 0) + DOWN_H * Math.max(0, n.children.length - 1);
+function placeDown(n: MapNode, gv = DOWN_V, gh = DOWN_H) {
+  const total = n.children.reduce((a, c) => a + c.sub, 0) + gh * Math.max(0, n.children.length - 1);
   let x = n.x - total / 2;
   for (const c of n.children) {
     c.side = 1;
     c.x = x + c.sub / 2;
-    c.y = n.y + n.h / 2 + DOWN_V + c.h / 2;
-    placeDown(c);
-    x += c.sub + DOWN_H;
+    c.y = n.y + n.h / 2 + gv + c.h / 2;
+    placeDown(c, gv, gh);
+    x += c.sub + gh;
   }
 }
 
@@ -129,6 +134,9 @@ export function layoutTree(root: MapNode, mode: MapLayout): Laid {
   } else if (mode === 'down') {
     measureW(root);
     placeDown(root);
+  } else if (mode === 'tree-down') {
+    measureW(root, TD_H);
+    placeDown(root, TD_V, TD_H);
   } else {
     root.children.forEach(measureH);
     if (mode === 'balanced' && root.children.length > 1) {
@@ -166,6 +174,13 @@ export function branchPath(p: Pt, pd: number, c: Pt, cd: number, side: 1 | -1, m
     const x0 = p.x - p.w / 2 + Math.min(14, p.w / 2), y1 = p.y + p.h / 2;
     const x2 = c.x - c.w / 2 + (childBoxed ? 1 : 0), y2 = childBoxed ? c.y : c.y + c.h / 2 - 1;
     return `M${x0 - t / 2},${y1} L${x0 + t / 2},${y1} L${x0 + t / 2},${y2 - t / 2} L${x2},${y2 - t / 2} L${x2},${y2 + t / 2} L${x0 - t / 2},${y2 + t / 2} Z`;
+  }
+  if (mode === 'tree-down') {
+    // straight line from the bottom of the parent to the top of the child
+    const t = pd === 0 ? 2.2 : 1.6;
+    const x1 = p.x, y1 = p.y + p.h / 2 - 2, x2 = c.x, y2 = c.y - c.h / 2 + 2;
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = (-(y2 - y1) / len) * t / 2, ny = ((x2 - x1) / len) * t / 2;
+    return `M${x1 + nx},${y1 + ny} L${x2 + nx},${y2 + ny} L${x2 - nx},${y2 - ny} L${x1 - nx},${y1 - ny} Z`;
   }
   if (mode === 'down') {
     const x1 = p.x, y1 = p.y + (pd === 0 ? 0 : p.h / 2);

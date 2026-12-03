@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8 — Top-down tree, no accidental subtopics
+- **Top-down tree:** a compact tree drawn from the top, with oval topics and straight lines, every parent centred above its children. In the view menu (next to Mind map and Tree) and in the layout menu of the map bar.
+- **Tapping a topic no longer adds a subtopic.** Selecting a topic near the edge slides the map to show it; some phones send the tap's click a moment later, and it landed on the + button that had just appeared under the finger. A + button now acts only when the press started on it.
+- A tap that just misses a topic is no longer taken as a double-tap on the empty space next to it (which adds a topic).
+- **+ buttons in dense maps:** on a touch screen, a topic too small for its + buttons is zoomed in on just enough for them to fit, instead of the buttons going missing. In the top-down layouts the subtopic + sits beside the fold button, not under it.
+
 ## 2.7 — Tree layout, clearer + buttons, updates that arrive
 - **Tree layout:** the map drawn as an indented outline, like a file tree — every topic below its parent, joined by elbow lines. Pick it in the view menu (next to Mind map) or in the layout menu of the map bar. In the tree, the + on the right adds a subtopic and the + below a sibling; double-tap to the right of a topic or just below it does the same.
 - **+ buttons that say what they add:** the buttons around the selected topic (and Subtopic / Sibling in the topic toolbar) show a small picture of what they create — a box indented under the topic for a subtopic, a box next to it on the same branch for a sibling — with a + badge.

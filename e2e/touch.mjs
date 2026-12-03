@@ -119,7 +119,7 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('code map: adding under a topic that cannot hold code works on a phone', await p.locator('.mm-topic', { hasText: 'print("added")' }).count() === 1);
   // tree layout: picked from the view menu, children are indented below; + right adds a subtopic, + below a sibling
   await p.locator('.mm-picker button').first().tap(); await w(300);
-  await p.getByRole('menuitemradio', { name: 'Tree' }).tap(); await w(1000);
+  await p.getByRole('menuitemradio', { name: 'Tree', exact: true }).tap(); await w(1000);
   const rootB = await p.locator('.mm-topic').first().boundingBox(), kidB = await p.locator('.mm-topic', { hasText: 'import math' }).boundingBox();
   ok('tree: topics are indented below the root', !!rootB && !!kidB && kidB.y > rootB.y + rootB.height - 2 && kidB.x > rootB.x);
   await p.locator('.mm-topic', { hasText: 'import math' }).tap(); await w(500);
@@ -131,6 +131,25 @@ fs.mkdirSync(OUT, { recursive: true });
   if (await box.count()) { await box.fill('import os'); await p.keyboard.press('Enter'); } else { await p.keyboard.type('import os'); await p.keyboard.press('Enter'); }
   await w(1500);
   ok('tree: the sibling + adds a topic', (await p.locator('.mm-topic').count()) > nTopics);
+  // top-down tree: children centred under their parent; a tap then a late click (some phones send it ~300 ms later,
+  // after the map slid to show the topic) must not add anything
+  await p.locator('.mm-picker button').first().tap(); await w(300);
+  await p.getByRole('menuitemradio', { name: 'Top-down tree', exact: true }).tap(); await w(1000);
+  {
+    const boxes = await p.locator('.mm-topic').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+    ok('top-down tree: every topic is below the root', boxes.slice(1).every((b) => b.y > boxes[0].y + boxes[0].height - 2));
+    let added = 0;
+    for (let i = 0; i < 6; i++) {
+      const tops = await p.locator('.mm-topic').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }).filter(([x, y]) => x > 20 && x < 370 && y > 130 && y < 520));
+      const [x, y] = tops[(i * 5) % tops.length];
+      const n0 = await p.locator('.mm-topic').count();
+      await p.touchscreen.tap(x, y); await w(350);
+      await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y })), [x, y]);
+      await w(600);
+      if ((await p.locator('.mm-topic').count()) > n0 || (await p.locator('textarea.mm-edit, [aria-label="New element"]').count())) { added++; await p.keyboard.press('Escape'); await w(300); }
+    }
+    ok('a tap on a topic never adds one (late click after the map moved)', added === 0, `${added} added`);
+  }
   // dashboard header
   await p.goto(BASE + '#/dashboard'); await w(1200);
   const hdr = await p.evaluate(() => document.querySelector('header').scrollWidth <= window.innerWidth);
