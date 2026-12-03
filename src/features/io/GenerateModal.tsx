@@ -127,7 +127,7 @@ export function GenerateModal({ onClose }: { onClose: () => void }) {
           <div className="flex border-b border-line bg-panel2" role="tablist">{res?.files.map((f, i) => <button key={f.path} role="tab" aria-selected={tab === i} className="tab mono" onClick={() => setTab(i)}>{f.path}</button>)}</div>
           <div className="min-h-0 flex-1">
             {showPreview && res
-              ? <iframe title={t('معاينة الصفحة', 'Page preview')} sandbox="allow-scripts allow-modals" className="h-full min-h-[50vh] w-full border-0 bg-white"
+              ? <iframe title={t('معاينة الصفحة', 'Page preview')} sandbox="allow-scripts allow-modals allow-forms" className="h-full min-h-[50vh] w-full border-0 bg-white"
                   srcDoc={buildPreview(res.files.map((f) => ({ path: f.path, content: f.content, lang: langFromFilename(f.path)?.id || lang })), { path: res.mainPath, content: res.main, lang: 'html' }).html} />
               : file && <CodeEditor key={file.path + lang} value={file.content} lang={langFromFilename(file.path)?.id || lang} dark={s.settings.theme === 'dark'} readOnly />}
           </div>

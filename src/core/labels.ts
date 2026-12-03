@@ -45,7 +45,7 @@ export function labelOf(n: CNode): string {
     case 'call': return `${cut(p.callee || n.name, 36)}(${cut(p.args, 30)})`;
     case 'io': return `${cut(p.callee || n.name, 28)}(${cut(p.args || p.prompt, 34)})`;
     case 'statement': return cut(p.text, 60);
-    case 'comment': return `# ${cut(p.text, 50)}`;
+    case 'comment': return p.html ? `<!-- ${cut(p.text, 50)} -->` : `# ${cut(p.text, 50)}`;
     case 'element': {
       // every attribute is shown (id and class are already part of the name: tag#id.class)
       const inName = /[#.]/.test(n.name || '');

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5 — HTML developer pass
+- Nothing lost on the map: entities, text around inline tags, comments, style and script content.
+- New HTML files start with the page skeleton; the HTML example is a working site (page, stylesheet, script).
+- Building from the map: inside empty elements and `<body>`, plain text becomes `<p>`/`<li>`/`<option>`…, text is escaped, the add panel offers HTML elements and CSS properties.
+- Form `submit` handlers run in the preview; the element card uses the stylesheet/script the page links.
+- Typing right after Tab no longer loses text; on phones, fitting the map keeps it large enough to tap.
+
 ## 2.4 — Polish
 - **Faster start:** the first download is 113 KB (gzipped) instead of 424 KB; on a slow phone the first paint comes after 1.3 s instead of 2.9 s. The code editor, its languages and the ZIP library load only when needed.
 - **Accessible:** zero issues in an automated accessibility audit (axe-core) of all 28 screens in light and dark themes — readable contrast everywhere (status colours, muted text, map topics, the code editor), named dialogs, page landmarks and headings, keyboard access to code views. Map topics choose black or white text for the best contrast on their colour.

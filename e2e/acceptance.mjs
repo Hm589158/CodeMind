@@ -197,7 +197,15 @@ try {
   await pg.waitForSelector('.mm-topic', { timeout: 15000 });
   await pg.getByRole('button', { name: /^(Preview|معاينة)$/ }).first().click();
   await wait(1000);
-  step('HTML project: language chosen up front, map of elements and live preview', (await pg.locator('header').innerText()).includes('HTML') && (await pg.frameLocator('main iframe').locator('h1').innerText()) === 'Hello');
+  {
+    // the example is a small site: page, stylesheet and script linked together and working in the preview
+    const fr = pg.frameLocator('main iframe');
+    const h1 = await fr.locator('h1').innerText();
+    const bg = await fr.locator('.site-header').evaluate((e) => getComputedStyle(e).backgroundColor);
+    await fr.locator('#name').fill('Sara'); await fr.locator('button.buy').click(); await wait(400);
+    const msg = await fr.locator('#message').innerText();
+    step('HTML project: language chosen up front, map of elements and live preview (page + CSS + JS)', (await pg.locator('header').innerText()).includes('HTML') && h1 === 'Sweet Bakery' && bg === 'rgb(194, 65, 12)' && msg.includes('Thank you, Sara'), `${h1} | ${bg} | ${msg}`);
+  }
 
   // 12. export PNG
   await pg.goto(BASE + '#/templates');
@@ -403,6 +411,41 @@ try {
     const bg = await btn.evaluate((e) => getComputedStyle(e).backgroundColor);
     await btn.click(); await wait(300);
     step('element card links HTML, CSS and JavaScript (preview shows the style and runs the handler)', bg === 'rgb(224, 122, 47)' && (await btn.innerText()) === 'Done!', bg);
+  }
+
+  // 13m. an HTML developer's session: page skeleton, list items from plain text, escaped text, a submit handler in the preview
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1500);
+  {
+    const ed6 = pg.locator('.cm-content').first();
+    const skeleton = (await ed6.innerText()).includes('<!DOCTYPE html>') && (await ed6.innerText()).includes('<body>');
+    await pg.getByRole('button', { name: 'Fit to screen' }).last().click(); await wait(400);
+    await pg.locator('[data-key]', { hasText: /^<body>/ }).first().click(); await wait(400);
+    await pg.keyboard.press('Tab'); await wait(300);
+    await pg.keyboard.type('<form id="f"></form>'); await pg.keyboard.press('Enter'); await wait(1500);
+    await pg.locator('[data-key]', { hasText: /<form/ }).first().click(); await wait(400);
+    await pg.keyboard.press('Tab'); await wait(300);
+    await pg.keyboard.type('<button>Send</button>'); await pg.keyboard.press('Enter'); await wait(1500);
+    await pg.locator('[data-key]', { hasText: /<body>/ }).first().click(); await wait(400);
+    await pg.keyboard.press('Tab'); await wait(300);
+    await pg.keyboard.type('<ul></ul>'); await pg.keyboard.press('Enter'); await wait(1500);
+    await pg.locator('[data-key]', { hasText: /<ul>/ }).first().click(); await wait(400);
+    await pg.keyboard.press('Tab'); await wait(300);
+    await pg.keyboard.type('Tea & cake'); await pg.keyboard.press('Enter'); await wait(1500);
+    const html = await ed6.innerText();
+    await pg.locator('[data-key]', { hasText: /<form/ }).first().click(); await wait(500);
+    await pg.getByRole('tab', { name: /Behaviour/ }).click(); await wait(200);
+    await pg.getByRole('textbox', { name: 'Event code' }).fill("document.body.dataset.sent = 'yes';");
+    await pg.getByRole('button', { name: /Add to script.js/ }).click(); await wait(1500);
+    await pg.getByRole('button', { name: /^Preview/ }).first().click(); await wait(1500);
+    const fr = pg.frameLocator('main iframe');
+    await fr.locator('button').click(); await wait(500);
+    const sent = await fr.locator('body').getAttribute('data-sent');
+    step('HTML developer: skeleton, elements and list items from the map, escaped text, submit handler runs in the preview',
+      skeleton && /<form id="f">\s*<button>Send<\/button>\s*<\/form>/.test(html) && html.includes('<li>Tea &amp; cake</li>') && sent === 'yes', `${skeleton} | ${sent} | ${html.replace(/\n/g, ' ').slice(180, 420)}`);
   }
 
   // 14. dashboard lists the projects

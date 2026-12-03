@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X } from 'lucide-react';
 import { useApp } from '../../state/store';
 import { useT } from '../../shared/i18n';
-import { addChild, addAfter, deleteNodes } from '../../state/actions';
+import { addChild, addAfter, deleteNodes, htmlTextTag } from '../../state/actions';
 import { nodeFromLabel } from '../../core/formats';
 import { langFromFilename } from '../../core/languages';
 import { KIND_NAME, KindIcon, PALETTE } from '../../shared/kinds';
@@ -25,6 +25,19 @@ interface Props {
   /** Phones: show only the essential actions; the rest live in the actions menu. */
   compact?: boolean; onMore?: () => void;
 }
+
+/** Ready-made elements offered in the add panel of HTML and CSS files. */
+const HTML_PICKS: [string, string, string][] = [
+  ['فقرة', 'Paragraph', '<p>Text</p>'], ['عنوان', 'Heading', '<h2>Title</h2>'], ['رابط', 'Link', '<a href="#">Link</a>'],
+  ['صورة', 'Image', '<img src="image.jpg" alt="">'], ['زر', 'Button', '<button type="button">Button</button>'], ['قائمة', 'List', '<ul></ul>'],
+  ['عنصر قائمة', 'List item', '<li>Item</li>'], ['قسم', 'Section', '<section></section>'], ['حاوية', 'Container', '<div></div>'],
+  ['نموذج', 'Form', '<form></form>'], ['حقل إدخال', 'Input', '<input type="text" name="name">'], ['تسمية', 'Label', '<label for="name">Name</label>'],
+];
+const CSS_PICKS: [string, string, string][] = [
+  ['قاعدة جديدة', 'New rule', '.new-class'], ['اللون', 'Colour', 'color: #1f2937'], ['الخلفية', 'Background', 'background: #ffffff'],
+  ['حجم الخط', 'Font size', 'font-size: 1rem'], ['الحشو', 'Padding', 'padding: 1rem'], ['الهامش', 'Margin', 'margin: 0 auto'],
+  ['زوايا مستديرة', 'Rounded corners', 'border-radius: 8px'], ['صف مرن', 'Flex row', 'display: flex'], ['تباعد', 'Gap', 'gap: 1rem'],
+];
 
 /** Floating contextual toolbar shown above the selected topic. */
 export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore, insertSignal }: Props) {
@@ -68,12 +81,18 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
                   />
                   <span className="mt-1 flex items-center gap-1.5 px-1 text-[11.5px] text-muted">
                     {detected
-                      ? <><span>{t('سيصبح:', 'Becomes:')}</span><KindIcon kind={detected} /><b className="text-text">{detected === 'note' ? t('تعليق', 'a comment') : t(...(KIND_NAME[detected] || [detected, detected]))}</b><span className="ms-auto">{mode === 'sibling' ? t('بعد هذا العنصر', 'after this one') : t('داخل هذا العنصر', 'inside / after this one')}</span></>
+                      ? <><span>{t('سيصبح:', 'Becomes:')}</span><KindIcon kind={detected} /><b className="text-text">{detected === 'note' ? (lang === 'html' ? (() => { const tg = htmlTextTag(n.ref, mode); return tg === 'p' ? t('فقرة <p>', 'a paragraph <p>') : t(`عنصر <${tg}>`, `an item <${tg}>`); })() : t('تعليق', 'a comment')) : t(...(KIND_NAME[detected] || [detected, detected]))}</b><span className="ms-auto">{mode === 'sibling' ? t('بعد هذا العنصر', 'after this one') : t('داخل هذا العنصر', 'inside / after this one')}</span></>
                       : t('Enter للإضافة — أو اختر نوعًا:', 'Enter to add — or pick a kind:')}
                   </span>
                 </form>
               )}
-              {PALETTE.map((kind: Kind) => (
+              {!design && (lang === 'html' || lang === 'css') && (lang === 'html' ? HTML_PICKS : CSS_PICKS).map(([ar, en, snip]) => (
+                <button key={en} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-start text-[12.5px] hover:bg-hover" title={snip}
+                  onClick={() => { const nd = nodeFromLabel(snip); const ex = { name: nd.name, props: nd.props, children: nd.children }; if (mode === 'sibling' && !isRoot) addAfter(n.ref, nd.kind, ex); else addChild(n.ref, nd.kind, ex); setPop(null); }}>
+                  <span className="w-[1.6rem] shrink-0 font-mono text-[11px] text-brand">{snip.match(/^<(\w+)/)?.[1] || (snip.startsWith('.') ? '{ }' : ':')}</span>{t(ar, en)}
+                </button>
+              ))}
+              {(design || (lang !== 'html' && lang !== 'css')) && PALETTE.map((kind: Kind) => (
                 <button key={kind} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-start text-[12.5px] hover:bg-hover" onClick={() => { if (mode === 'sibling' && !isRoot && !design) addAfter(n.ref, kind); else addChild(n.ref, kind); setPop(null); }}>
                   <KindIcon kind={kind} />{t(...(KIND_NAME[kind] || [kind, kind]))}
                 </button>

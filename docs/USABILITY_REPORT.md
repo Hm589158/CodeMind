@@ -126,3 +126,27 @@ Problems found and fixed while building and testing them (desktop and phone, inc
 | 50 | Phones: small text buttons and links (Add parameter, All templates, footer links, outline arrows) were hard to tap | Finger-sized targets on touch screens |
 
 Results: **130 unit tests, 38 desktop browser steps and 29 phone/touch steps — all passing.** The phone exploratory pass (every page and workflow on a 320 px iPhone SE) reports nothing too wide, off screen or too small to tap.
+
+## Round 6: an HTML developer builds a small site
+
+Playing an HTML developer: writing a page by hand (meta tags, navigation, a form, a table, comments, entities, inline `<style>` and `<script>`, SVG), building one from the map, editing text and attributes, linking CSS and JavaScript, previewing, exporting, generating a page from an idea map, and doing the same on a phone.
+
+| # | Problem | Fix |
+|---|---|---|
+| 51 | Entities disappeared from the map (`Bakery &amp; Café` showed as "Bakery Café", `&copy;` vanished) | Entities are decoded on topics (`Bakery & Café`, `© 2026`) and kept as written in the code |
+| 52 | Text around inline tags was joined wrongly (`Fresh bread <em>every</em> morning` → "Fresh bread morning") | The element's text is read in order, inline elements included |
+| 53 | HTML comments were not on the map; `<style>` and `<script>` gave no hint of their content | Comments are topics (`<!-- Site header -->`); style and script topics show their first line |
+| 54 | A new "empty" HTML file was completely blank | It starts with the standard page skeleton (doctype, head with charset/viewport/title, body) |
+| 55 | Adding a child to an empty element (`<li>` into `<ul></ul>`) did nothing, and adding at the top of a page put the code after `</html>` | Code goes between the element's tags; the top level of a page means inside `<body>` |
+| 56 | Plain text typed as a new topic was dropped | It becomes a paragraph — or the item its container expects (`<li>` in a list, `<option>` in a select, `<td>` in a table row); the add box says which |
+| 57 | `<` and `&` in typed text were written into the HTML unescaped | Escaped (`&lt;`, `&amp;`); tags and entities the author wrote stay as they are |
+| 58 | The HTML example linked `style.css` and `app.js` that did not exist | The example is a small working site: page, stylesheet and script, all open as tabs |
+| 59 | Adding behaviour created `script.js` and a second `<script>` tag although the page already linked `app.js` | The card uses the stylesheet / script the page links, creating it if it is missing |
+| 60 | **Form `submit` handlers never ran in the preview** (the sandbox blocked forms, so the event was never fired) | The preview allows forms (still isolated from the app) |
+| 61 | A script made only of top-level calls showed an empty map (just its file name) | The detail level rises automatically until something is shown |
+| 62 | **Typing right after Tab lost the text** in idea maps (fast keyboard users: the old editor was gone, the new one not there yet) | Keys typed in that moment are kept and handed to the new topic's editor |
+| 63 | In HTML and CSS files the add panel offered Function, Class, Variable… | It offers HTML elements (paragraph, heading, link, image, button, list, section, form, input…) or CSS rules and properties |
+| 64 | On phones, "Fit to screen" shrank a whole page's map to 20%, too small to tap | Fitting stops at a size fingers can use, centred on the main topic |
+| 65 | HTML comments added from the map were written without `-->` (CSS without `*/`) | Written as `<!-- … -->` and `/* … */` |
+
+Regression tests: `tests/web.test.ts` (entities, inline text, comments, style/script hints, adding inside empty elements and `<body>`, escaping, the example site) and a desktop browser step replaying the developer's session (skeleton, elements and list items from the map, escaped text, a submit handler running in the preview); the HTML example's page + CSS + JS is checked in the preview.

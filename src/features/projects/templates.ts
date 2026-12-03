@@ -274,3 +274,14 @@ export function ideaMap(id: string, lang: 'ar' | 'en'): CNode {
 
 const raw = import.meta.glob('../../../examples/code/*', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 export const CODE_SAMPLES: { file: string; content: string }[] = Object.entries(raw).map(([k, v]) => ({ file: k.split('/').pop()!, content: v })).sort((a, b) => a.file.localeCompare(b.file));
+
+const webRaw = import.meta.glob('../../../examples/web/*', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+/** The HTML example: a small site whose page, stylesheet and script are linked together. */
+export const WEB_EXAMPLE: { path: string; content: string; lang: string }[] = ['index.html', 'style.css', 'app.js']
+  .map((f) => ({ path: f, content: webRaw[`../../../examples/web/${f}`] || '', lang: f.endsWith('.html') ? 'html' : f.endsWith('.css') ? 'css' : 'javascript' }));
+
+/** What an "empty" file starts with: HTML pages get the standard skeleton. */
+export function starterContent(lang: string, title = 'My page'): string {
+  if (lang === 'html') return `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${title}</title>\n</head>\n<body>\n\n</body>\n</html>\n`;
+  return '';
+}

@@ -1,0 +1,56 @@
+:root {
+  --brand: #c2410c;
+  --bg: #fff7ed;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: var(--bg);
+  color: #1f2937;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.5rem;
+  background: var(--brand);
+  color: white;
+}
+
+.site-header a {
+  color: white;
+  margin-left: 1rem;
+}
+
+main {
+  max-width: 40rem;
+  margin: 1.5rem auto;
+  padding: 0 1rem;
+}
+
+.card {
+  background: white;
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.price {
+  float: right;
+  font-weight: bold;
+}
+
+.buy {
+  background: var(--brand);
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.5rem 1rem;
+}
+
+footer {
+  text-align: center;
+  padding: 1rem;
+}

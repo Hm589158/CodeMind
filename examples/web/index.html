@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sweet Bakery</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Site header -->
+  <header class="site-header">
+    <h1>Sweet Bakery</h1>
+    <nav>
+      <a href="#menu">Menu</a>
+      <a href="#order">Order</a>
+    </nav>
+  </header>
+  <main>
+    <section id="menu" class="card">
+      <h2>Today&rsquo;s menu</h2>
+      <ul class="menu">
+        <li>Croissant <span class="price">2 &euro;</span></li>
+        <li>Cheesecake <span class="price">4 &euro;</span></li>
+      </ul>
+    </section>
+    <section id="order" class="card">
+      <h2>Order</h2>
+      <form id="order-form">
+        <label for="name">Your name</label>
+        <input id="name" name="name" required>
+        <button type="submit" class="buy">Order now</button>
+      </form>
+      <p id="message" hidden></p>
+    </section>
+  </main>
+  <footer>&copy; 2026 Sweet Bakery</footer>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { LangDot } from '../../shared/ui/LanguagePicker';
 import { PROGRAMMING, WEB, langName } from '../../shared/langMeta';
 import { langFromFilename, LANG_BY_ID } from '../../core/languages';
 import { createProject } from '../../state/actions';
-import { CODE_SAMPLES } from './templates';
+import { CODE_SAMPLES, WEB_EXAMPLE, starterContent } from './templates';
 
 /** "Map from code": choose the language first, then start empty or from an example. */
 export function NewCodeModal({ onClose }: { onClose: () => void }) {
@@ -18,8 +18,9 @@ export function NewCodeModal({ onClose }: { onClose: () => void }) {
   const start = (example: boolean) => {
     onClose();
     const name = `${langName(lang)} ${t('مشروع', 'project')}`;
-    if (example && sample) createProject({ name, mode: 'code', files: [{ path: sample.file, content: sample.content, lang }] });
-    else createProject({ name, mode: 'code', lang, content: '' });
+    if (example && lang === 'html') createProject({ name, mode: 'code', files: WEB_EXAMPLE.map((f) => ({ ...f })) });
+    else if (example && sample) createProject({ name, mode: 'code', files: [{ path: sample.file, content: sample.content, lang }] });
+    else createProject({ name, mode: 'code', lang, content: starterContent(lang) });
   };
   const cell = (id: string) => (
     <button key={id} role="radio" aria-checked={lang === id} onClick={() => setLang(id)} onDoubleClick={() => start(true)}

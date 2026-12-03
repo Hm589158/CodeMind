@@ -99,7 +99,30 @@ function mutateMap(fn: (root: CNode) => void, history = true) {
   S().setMap(root, history);
 }
 
-export function addChild(parentId: string, kind: Kind, extra: Partial<CNode> = {}) {
+/** The tag plain text becomes when added inside (child) or after (sibling) a topic of an HTML file. */
+export function htmlTextTag(refId: string, mode: 'child' | 'sibling'): string {
+  const root = currentRoot(S()); if (!root) return 'p';
+  const n = findNode(root, refId);
+  const host = mode === 'sibling' || (n && !canHoldCode(n)) ? findParent(root, refId) : n;
+  return asHtml('note', { name: 'x' }, host?.id)[1].props?.tag || 'p';
+}
+
+/** In an HTML file, plain text typed as a new topic becomes a paragraph — or the item its container expects (<li>, <option>, <td>…). */
+function asHtml(kind: Kind, extra: Partial<CNode>, hostId?: string): [Kind, Partial<CNode>] {
+  if (isDesign() || activeAnalysis()?.language !== 'html' || kind !== 'note') return [kind, extra];
+  const text = (extra.name || extra.props?.description || '').trim();
+  const root = currentRoot(S());
+  const host = root && hostId ? findNode(root, hostId) : null;
+  const ITEM: Record<string, string> = { ul: 'li', ol: 'li', menu: 'li', select: 'option', datalist: 'option', optgroup: 'option', tr: 'td', thead: 'tr', tbody: 'tr', dl: 'dt', head: 'title' };
+  const tag = ITEM[(host?.props.tag || '').toLowerCase()] || 'p';
+  return ['element', { name: tag, props: { tag, text, content: text } }];
+}
+
+export function addChild(parentId: string, kind0: Kind, extra0: Partial<CNode> = {}) {
+  const r0 = currentRoot(S()); const p0 = r0 && findNode(r0, parentId);
+  // a child of a topic that cannot hold code goes next to it: the container that matters is that topic's parent
+  const hostId = p0 && !isDesign() && !canHoldCode(p0) ? findParent(r0!, parentId)?.id : parentId;
+  const [kind, extra] = asHtml(kind0, extra0, hostId);
   const node = blankNode(kind, extra);
   if (isDesign()) {
     mutateMap((r) => {
@@ -158,7 +181,9 @@ export function canHoldCode(n: CNode): boolean {
 }
 
 /** Add code right after a topic (Enter in a code map). */
-export function addAfter(id: string, kind: Kind, extra: Partial<CNode> = {}) {
+export function addAfter(id: string, kind0: Kind, extra0: Partial<CNode> = {}) {
+  const r0 = currentRoot(S());
+  const [kind, extra] = asHtml(kind0, extra0, r0 ? findParent(r0, id)?.id : undefined);
   const root = currentRoot(S()); if (!root) return;
   let anchor: CNode | null = findNode(root, id);
   while (anchor && anchor.props.inline) anchor = findParent(root, anchor.id);
@@ -336,7 +361,7 @@ export function sourceLangOf(root: CNode | null): string | undefined {
 
 export async function createProject(opts: { name?: string; mode: 'code' | 'design'; lang?: string; content?: string; map?: CNode; files?: ProjectFile[] }) {
   const p = blankProject(opts.name || trNow('مشروع جديد', 'New project'), opts.mode, opts.lang || S().settings.defaultTarget, opts.content || '');
-  if (opts.files?.length) { p.files = opts.files; p.activeFile = opts.files[0].path; p.openFiles = [opts.files[0].path]; p.mode = 'code'; }
+  if (opts.files?.length) { p.files = opts.files; p.activeFile = opts.files[0].path; p.openFiles = opts.files.slice(0, 4).map((f) => f.path); p.mode = 'code'; }
   if (opts.map) { p.map = opts.map; p.mode = 'design'; }
   await storage.saveProject(p);
   await S().openProject(p);

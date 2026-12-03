@@ -1,3 +1,4 @@
+import { escapeHtmlText } from './htmlAttrs';
 import type { CNode, Kind } from './types';
 import { walk } from './types';
 import type { GenIssue, GenResult } from './codegen';
@@ -65,7 +66,8 @@ function htmlFromElements(root: CNode, title: string): string {
       const tag = n.props.tag || 'div';
       const attrs = n.props.attrs ? ' ' + n.props.attrs : '';
       const kids = n.children.filter((c) => c.kind !== 'rule' && c.kind !== 'comment' && !c.props.inline);
-      const content = tag === 'script' || tag === 'style' ? (n.props.content || '') : n.props.content ? esc(n.props.content) : n.props.text ? esc(n.props.text) : '';
+      // an element's own text is written when it has no child elements (with them, the text is theirs)
+      const content = tag === 'script' || tag === 'style' ? (n.props.content || '') : kids.length ? '' : n.props.content ? escapeHtmlText(n.props.content) : n.props.text ? escapeHtmlText(n.props.text) : '';
       if (VOID.has(tag)) { out.push(`${pad}<${tag}${attrs}>`); return; }
       if (!kids.length && !content.includes('\n')) { out.push(`${pad}<${tag}${attrs}>${content}</${tag}>`); return; }
       out.push(`${pad}<${tag}${attrs}>`);

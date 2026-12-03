@@ -1,6 +1,7 @@
 import type { Node as TSNode } from 'web-tree-sitter';
 import type { CNode, FileAnalysis, Range } from './types';
 import { RETURN_TYPES } from './params';
+import { escapeHtmlText } from './htmlAttrs';
 import { findNode, findParent, walk } from './types';
 import { LANG_BY_ID } from './languages';
 import { parse } from './parser';
@@ -110,7 +111,12 @@ function splitArgs(s: string): string[] {
 function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode): string | null {
   const target = langId;
   if (node.props.text && node.kind === 'statement') return node.props.text;
-  if (node.kind === 'comment') return `${LANG_BY_ID[langId]?.comment || '//'} ${node.props.text || node.name || ''}`;
+  if (node.kind === 'comment') {
+    const text = node.props.text || node.name || '';
+    if (langId === 'html') return `<!-- ${text} -->`;
+    if (langId === 'css') return `/* ${text} */`;
+    return `${LANG_BY_ID[langId]?.comment || '//'} ${text}`;
+  }
   if (!(GEN_TARGETS as readonly string[]).includes(target)) return null;
   return genSnippet(node, target, 0, unit, inClass);
 }
@@ -179,7 +185,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         const inner = close ? orig.slice(open[0].length, orig.length - close[0].length) : '';
         const nested = /<[A-Za-z]/.test(inner);
         if (nested && text !== (n.props.text || '').trim()) warnings.push('Only the tag was changed: this element contains other elements, edit their text on their own topics.');
-        const newInner = nested || !close ? inner : text;
+        const newInner = nested || !close ? inner : escapeHtmlText(text);
         changes.push({ start: R.node.start.index, end: R.node.end.index, text: `<${tag}${open[2]}>${close ? newInner + `</${tag}>` : ''}` });
         break;
       }
@@ -336,6 +342,33 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         const decl = ['function', 'method', 'class', 'constructor', 'struct', 'interface'].includes(child.kind) || ['function', 'method', 'class', 'struct', 'interface'].includes(anchor.kind);
         changes.push({ start: at, end: at, text: '\n' + (decl ? '\n' : '') + reindent(snip, ind) });
         break;
+      }
+      if (langId === 'html') {
+        // HTML: the page's top level means inside <body>; an element without children gets the code between its tags
+        let host = parent;
+        if (parent.kind === 'file' || parent.kind === 'program') {
+          let body: CNode | undefined;
+          walk(root, (x) => { if (!body && x.kind === 'element' && x.props.tag === 'body') body = x; });
+          if (body) host = body;
+        }
+        const hr = host.ranges?.node;
+        if (host.kind === 'element' && hr && !host.children.some((c) => c.kind === 'element' || c.kind === 'comment')) {
+          const txt = code.slice(hr.start.index, hr.end.index);
+          const open = txt.match(/^<[^>]*>/), close = txt.match(/<\/\s*[\w-]+\s*>$/);
+          if (open && close) {
+            const ind = lineIndent(code, hr.start.index);
+            const at = hr.start.index + open[0].length, end = hr.end.index - close[0].length;
+            const inner = code.slice(at, end);
+            const text = inner.trim() ? `\n${ind}${unit}${inner.trim()}` : '';
+            changes.push({ start: at, end, text: `${text}\n${reindent(snip, ind + unit)}\n${ind}` });
+            break;
+          }
+        }
+        if (host !== parent) {
+          const last = host.children[host.children.length - 1];
+          const lr = last?.ranges?.node;
+          if (lr) { const ind = lineIndent(code, lr.start.index); const at = lineEnd(code, lr.end.index); changes.push({ start: at, end: at, text: '\n' + reindent(snip, ind) }); break; }
+        }
       }
       const kids = stmtKids(parent).filter((k) => !(parent.kind === 'class' && k.kind === 'comment'));
       if (parent.kind === 'file' || parent.kind === 'program') {

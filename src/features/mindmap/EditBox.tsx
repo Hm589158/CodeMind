@@ -7,13 +7,13 @@ import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, isMono } from './theme';
 import type { MapNode, Pt } from './layout';
 
 /** In-place editor of a topic's text, with a hint of what the text becomes (an idea, or a code element). */
-export function EditBox({ n, p, text, onDone, onTab, hint }: { n: MapNode; p: Pt; text: string; onDone: (t: string | null) => void; onTab: (t: string) => void; hint?: boolean }) {
+export function EditBox({ n, p, text, onDone, onTab, hint, caretEnd }: { n: MapNode; p: Pt; text: string; onDone: (t: string | null) => void; onTab: (t: string) => void; hint?: boolean; caretEnd?: boolean }) {
   const t = useT();
   const st = nodeStyle(n.depth, n.boxed);
   const [v, setV] = useState(text);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
-  useEffect(() => { const el = ref.current; if (el) { el.focus(); if (text.length > 1) el.select(); else el.setSelectionRange(el.value.length, el.value.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const el = ref.current; if (el) { el.focus(); if (text.length > 1 && !caretEnd) el.select(); else el.setSelectionRange(el.value.length, el.value.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const finish = (val: string | null) => { if (done.current) return; done.current = true; onDone(val); };
   const lines = Math.max(1, v.split('\n').length);
   const w = Math.max(p.w, Math.min(420, v.length * (st.font * 0.62) + st.padX * 2 + 24));

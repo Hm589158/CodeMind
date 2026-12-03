@@ -45,6 +45,8 @@ export interface NodeProps {
   isConst?: boolean;
   isStatic?: boolean;
   isAbstract?: boolean;
+  /** an HTML comment (<!-- … -->) */
+  html?: boolean;
   accessor?: 'get' | 'set';  // js getter / setter
   isAsync?: boolean;
   direction?: 'in' | 'out';

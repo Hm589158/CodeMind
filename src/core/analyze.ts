@@ -340,10 +340,11 @@ function visitChildren(ts: TSNode, parent: CNode, ctx: Ctx, stmt: boolean) {
     const c = kids[i];
     if (COMMENT_TYPES.has(c.type)) {
       if (stmt) {
-        const txt = c.text.replace(/^(\/\/+|#+|\/\*+|--|%)\s?|\*+\/$/g, '').trim();
+        const txt = c.text.replace(/^(<!--|\/\/+|#+|\/\*+|--|%)\s?|(\*+\/|-->)$/g, '').trim();
         ctx.pending.push(txt);
         const cm = mk(ctx, parent, 'comment', undefined, c);
         cm.props.text = txt;
+        if (ctx.spec.id === 'html') cm.props.html = true;
       }
       continue;
     }
@@ -711,10 +712,26 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       const attrs = st ? st.namedChildren.filter((c) => !!c && c.type === 'attribute').map((c) => c!.text).join(' ') : '';
       if (attrs) ir.props.attrs = attrs;
       const raw = n.namedChildren.find((c) => !!c && c.type === 'raw_text');
-      if (raw) ir.props.content = raw.text;                                     // <script> / <style> body
-      const txt = n.namedChildren.filter((c) => !!c && c.type === 'text').map((c) => c!.text.trim()).join(' ').trim();
-      if (txt) { ir.props.text = firstLine(txt, 60); ir.props.content = txt; }
-      for (const c of named(n)) if (/element/.test(c.type)) visitNode(c, ir, ctx, true);
+      if (raw) {
+        // <script> / <style>: the code, and its first line as a hint on the topic
+        ir.props.content = raw.text;
+        const first = raw.text.split('\n').map((l) => l.trim()).find(Boolean);
+        if (first) ir.props.text = firstLine(first, 50);
+      }
+      // the element's own text, in order, with entities decoded and inline elements (<em>, <a>…) read as text
+      const txt = htmlText(n).replace(/\s+/g, ' ').trim();
+      if (txt) ir.props.text = firstLine(txt, 60);
+      const st0 = n.namedChildren.find((c) => !!c && /start_tag|self_closing_tag/.test(c.type));
+      const et0 = n.namedChildren.find((c) => !!c && c.type === 'end_tag');
+      if (!raw && st0 && et0 && !named(n).some((c) => /element/.test(c.type))) {
+        const inner = n.text.slice(st0.endIndex - n.startIndex, et0.startIndex - n.startIndex).trim();
+        if (inner) ir.props.content = inner; // the source text, entities included, so nothing is lost when it is edited
+      }
+      for (const c of n.namedChildren) {
+        if (!c) continue;
+        if (/element/.test(c.type)) visitNode(c, ir, ctx, true);
+        else if (c.type === 'comment') { const cm = mk(ctx, ir, 'comment', undefined, c); cm.props.text = c.text.replace(/^<!--\s?|\s?-->$/g, '').trim(); cm.props.html = true; }
+      }
       return;
     }
     case 'rule': {
@@ -953,6 +970,44 @@ function collectDiagnostics(tree: Tree, max = 50): Diagnostic[] {
 }
 
 /** `cout << a << " " << b` → "a, b" (printed with spaces); `cout << "n=" << n` → one concatenation, so no space is added. */
+const ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', trade: '™', euro: '€', pound: '£', yen: '¥', cent: '¢',
+  hellip: '…', mdash: '—', ndash: '–', laquo: '«', raquo: '»', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', deg: '°', times: '×', divide: '÷',
+  middot: '·', bull: '•', larr: '←', rarr: '→', uarr: '↑', darr: '↓', hearts: '♥', check: '✓', sect: '§', para: '¶', plusmn: '±', frac12: '½',
+  aacute: 'á', agrave: 'à', acirc: 'â', auml: 'ä', atilde: 'ã', aring: 'å', aelig: 'æ', ccedil: 'ç', eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë',
+  iacute: 'í', igrave: 'ì', icirc: 'î', iuml: 'ï', ntilde: 'ñ', oacute: 'ó', ograve: 'ò', ocirc: 'ô', ouml: 'ö', otilde: 'õ', oslash: 'ø',
+  uacute: 'ú', ugrave: 'ù', ucirc: 'û', uuml: 'ü', yacute: 'ý', szlig: 'ß', Eacute: 'É', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', Ccedil: 'Ç', Ntilde: 'Ñ',
+};
+const INLINE_TAGS = /^(a|abbr|b|bdi|bdo|cite|code|data|dfn|em|i|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var)$/i;
+const decodeEntities = (t: string) => t.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) =>
+  e.startsWith('#x') ? String.fromCodePoint(parseInt(e.slice(2), 16)) : e.startsWith('#') ? String.fromCodePoint(parseInt(e.slice(1), 10)) : ENTITIES[e] ?? m);
+
+/** Text of an HTML element in reading order: its text (from the source, spaces included), decoded entities, and the text of inline elements inside it. */
+function htmlText(n: TSNode): string {
+  const src = n.text, base = n.startIndex;
+  const kids = n.namedChildren.filter((c): c is TSNode => !!c);
+  const st = kids.find((c) => /start_tag/.test(c.type));
+  const et = kids.find((c) => c.type === 'end_tag');
+  let pos = st ? st.endIndex : n.startIndex;
+  const stop = et ? et.startIndex : n.endIndex;
+  let out = '';
+  for (const c of kids) {
+    if (c === st || c === et || c.startIndex < pos) continue;
+    if (c.startIndex >= stop) break;
+    if (/element$/.test(c.type)) {
+      out += decodeEntities(src.slice(pos - base, c.startIndex - base));
+      const tag = c.namedChildren.find((x) => !!x && /start_tag/.test(x.type))?.namedChildren.find((x) => !!x && x.type === 'tag_name')?.text || '';
+      out += c.type === 'element' && INLINE_TAGS.test(tag) ? htmlText(c) : ' ';
+      pos = c.endIndex;
+    } else if (c.type === 'comment') {
+      out += decodeEntities(src.slice(pos - base, c.startIndex - base));
+      pos = c.endIndex;
+    }
+  }
+  out += decodeEntities(src.slice(pos - base, stop - base));
+  return out;
+}
+
 function cppStreamArgs(text: string, input: boolean): string {
   const pieces = text.replace(/^(std::)?(cout|cin|cerr)\s*(<<|>>)\s*/, '').replace(/;\s*$/, '').split(/\s*(?:<<|>>)\s*/)
     .filter((x) => !/^(std::)?endl$|^'\\n'$|^"\\n"$/.test(x.trim()));

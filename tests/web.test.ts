@@ -152,3 +152,48 @@ describe('HTML attributes on the map', () => {
     expect(serializeAttrs(list)).toBe('charset="utf-8" defer data-x="a b" width="10"');
   });
 });
+
+describe('HTML as an HTML developer writes it', () => {
+  const find = (r: CNode, f: (n: CNode) => boolean) => { let x: CNode | undefined; walk(r, (n) => { if (!x && f(n)) x = n; }); return x!; };
+  const PAGE = '<!DOCTYPE html>\n<html>\n<head>\n  <title>Bakery &amp; Caf&eacute;</title>\n  <style>\n    body { margin: 0; }\n  </style>\n</head>\n<body>\n  <!-- Site header -->\n  <h1>Fresh bread <em>every</em> morning</h1>\n  <ul class="menu"></ul>\n  <footer>&copy; 2026</footer>\n</body>\n</html>\n';
+
+  it('nothing is lost on the map: entities, text around inline tags, comments, style content', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const label = (tag: string) => find(a.root, (n) => n.props.tag === tag).label;
+    expect(label('title')).toBe('<title> Bakery & Café');
+    expect(label('h1')).toBe('<h1> Fresh bread every morning');
+    expect(label('footer')).toBe('<footer> © 2026');
+    expect(label('style')).toBe('<style> body { margin: 0; }');
+    expect(find(a.root, (n) => n.kind === 'comment').props.text).toBe('Site header');
+    expect(find(a.root, (n) => n.props.tag === 'title').props.content).toBe('Bakery &amp; Caf&eacute;'); // the source is kept for editing
+  });
+
+  it('adds inside an empty element, and the top level of a page means inside <body>', async () => {
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const ul = find(a.root, (n) => n.props.tag === 'ul');
+    const r = await applyEdit(PAGE, a, { type: 'add', parentId: ul.id, node: nodeFromLabel('<li>Bread</li>') });
+    expect(r.code).toContain('  <ul class="menu">\n    <li>Bread</li>\n  </ul>');
+    const r2 = await applyEdit(PAGE, a, { type: 'add', parentId: a.root.id, node: nodeFromLabel('<p>Open daily</p>') });
+    expect(r2.code).toMatch(/<footer>&copy; 2026<\/footer>\n\s*<p>Open daily<\/p>\n<\/body>/);
+    expect(await valid(r2.code, 'html')).toEqual([]);
+  });
+
+  it('text typed into an element is escaped, tags and entities the author wrote are kept', async () => {
+    const { escapeHtmlText } = await import('../src/core/htmlAttrs');
+    expect(escapeHtmlText('Prices < 5 € & more')).toBe('Prices &lt; 5 € &amp; more');
+    expect(escapeHtmlText('Fish &amp; chips <b>now</b>')).toBe('Fish &amp; chips <b>now</b>');
+    expect(escapeHtmlText(escapeHtmlText('a < b & c'))).toBe('a &lt; b &amp; c');
+    const a = await analyzeCode(PAGE, 'html', 'index.html');
+    const h1 = find(a.root, (n) => n.props.tag === 'footer');
+    const r = await applyEdit(PAGE, a, { type: 'set', id: h1.id, field: 'element', value: '<footer> Prices < 5 € & more' });
+    expect(r.code).toContain('<footer>Prices &lt; 5 € &amp; more</footer>');
+  });
+
+  it('the HTML example is a small site whose page links its stylesheet and script', async () => {
+    const page = fs.readFileSync('examples/web/index.html', 'utf8');
+    expect(page).toContain('href="style.css"');
+    expect(page).toContain('src="app.js"');
+    expect(fs.existsSync('examples/web/style.css') && fs.existsSync('examples/web/app.js')).toBe(true);
+    expect(await valid(page, 'html')).toEqual([]);
+  });
+});

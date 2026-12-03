@@ -56,6 +56,12 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   const byId = useMemo(() => new Map((laid?.list || []).map((n) => [n.id, n])), [laid]);
 
+  // a code map that would show only the file's name (e.g. a script made of top-level calls) shows more detail
+  useEffect(() => {
+    if (design || !root || !laid || laid.list.length > 1 || !root.children.length || s.level >= 5) return;
+    useApp.setState({ level: s.level + 1 });
+  }, [laid, design, root, s.level]);
+
   // ---------------------------------------------------------------- animated positions
   const [frame, setFrame] = useState<Map<string, Pt>>(new Map());
   const prevFrame = useRef<Map<string, Pt>>(new Map());
@@ -110,6 +116,9 @@ export function MindMap({ onInspect }: MindMapProps) {
     const el = wrap.current; if (!el) return;
     const W = el.clientWidth, H = el.clientHeight;
     const k = Math.max(MIN_K, Math.min(maxK, (W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)));
+    // on touch screens a big map is not shrunk below a size fingers can still use: it is shown from its centre topic
+    const minTouch = 0.42;
+    if (isCoarse() && k < minTouch) { view.current = { k: minTouch, x: W / 2, y: H / 2 }; apply(animate); return; }
     view.current = { k, x: W / 2 - (b.x + b.w / 2) * k, y: H / 2 - (b.y + b.h / 2) * k };
     apply(animate);
   }, [apply]);
@@ -227,7 +236,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   }, [laid]);
 
   // ---------------------------------------------------------------- interaction state
-  const [editing, setEditing] = useState<{ id: string; text: string; fresh?: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string; fresh?: boolean; caretEnd?: boolean } | null>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; over: string | null } | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
@@ -235,6 +244,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const [mini, setMini] = useState(false);
   const [present, setPresent] = useState<number | null>(null);
   const pendingEdit = useRef<string | null>(null);
+  const typedAhead = useRef('');
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
   const lastSeed = useRef(0);
@@ -272,7 +282,8 @@ export function MindMap({ onInspect }: MindMapProps) {
     const id = pendingEdit.current;
     if (!id || !laid) return;
     const n = laid.list.find((x) => x.ref === id);
-    if (n) { pendingEdit.current = null; setEditing({ id: n.ref, text: '', fresh: true }); centerOn(n.id); }
+    // what was typed while the new topic was being created is not lost
+    if (n) { pendingEdit.current = null; setEditing({ id: n.ref, text: typedAhead.current, fresh: true, caretEnd: true }); typedAhead.current = ''; centerOn(n.id); }
   }, [laid, centerOn]);
 
   useEffect(() => { if (editing && isCoarse()) { const n = laid?.list.find((x) => x.ref === editing.id); if (n) centerOn(n.id, true, 0.42); } }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -505,6 +516,12 @@ export function MindMap({ onInspect }: MindMapProps) {
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
     const mod = e.ctrlKey || e.metaKey;
+    if (pendingEdit.current && !mod && !e.altKey && (e.key.length === 1 || e.key === 'Backspace')) {
+      // a topic is being created (Tab / Enter): keep the keys for its editor
+      e.preventDefault();
+      typedAhead.current = e.key === 'Backspace' ? typedAhead.current.slice(0, -1) : typedAhead.current + e.key;
+      return;
+    }
     const st = useApp.getState();
     const sel = st.selected;
     if (present !== null) {
@@ -623,7 +640,7 @@ export function MindMap({ onInspect }: MindMapProps) {
           if (txt !== null) commitLabel(editNode.ref, txt, { fresh: editing.fresh });
           else if (editing.fresh) useApp.getState().undo(); // Esc on a topic that was just created cancels its creation
           wrap.current?.focus({ preventScroll: true });
-        }} onTab={(txt) => { setEditing(null); commitLabel(editNode.ref, txt, { fresh: editing.fresh }); setTimeout(() => addChildTopic(editNode.ref), 0); }} />}
+        }} onTab={(txt) => { setEditing(null); commitLabel(editNode.ref, txt, { fresh: editing.fresh }); wrap.current?.focus({ preventScroll: true }); typedAhead.current = ''; pendingEdit.current = pendingEdit.current || '…'; setTimeout(() => { if (pendingEdit.current === '…') pendingEdit.current = null; addChildTopic(editNode.ref); }, 0); }} caretEnd={editing.caretEnd} />}
       </div>
 
       {/* ------------------------------------------------ floating chrome */}

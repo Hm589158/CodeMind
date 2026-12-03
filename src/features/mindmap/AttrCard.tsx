@@ -148,7 +148,7 @@ function Style({ node, page }: { node: CNode; page: PFile }) {
   const [newSel, setNewSel] = useState(selectorsFor(el)[0]);
   const [newClass, setNewClass] = useState('');
   useEffect(() => { setNewSel(selectorsFor(el)[0]); }, [node.props.attrs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const target = css.find((f) => linkedCss.includes(f.path))?.path || css[0]?.path || dir(page.path) + 'style.css';
+  const target = css.find((f) => linkedCss.includes(f.path))?.path || linkedCss[0] || css[0]?.path || dir(page.path) + 'style.css'; // a stylesheet the page links but that does not exist yet is created
   const href = target.startsWith(dir(page.path)) ? target.slice(dir(page.path).length) : target;
 
   const create = () => {
@@ -255,7 +255,7 @@ function Behaviour({ node, page }: { node: CNode; page: PFile }) {
   const refs = js.flatMap((f) => jsRefsFor(f.content, el).map((r) => ({ file: f.path, ...r })));
   const [event, setEvent] = useState(/^(input|textarea|select)$/.test(el.tag) ? 'input' : el.tag === 'form' ? 'submit' : 'click');
   const [code, setCode] = useState('');
-  const target = js.find((f) => linkedJs.includes(f.path))?.path || js[0]?.path || dir(page.path) + 'script.js';
+  const target = js.find((f) => linkedJs.includes(f.path))?.path || linkedJs[0] || js[0]?.path || dir(page.path) + 'script.js';
   const src = target.startsWith(dir(page.path)) ? target.slice(dir(page.path).length) : target;
   const add = () => {
     const at = startOf(node);
