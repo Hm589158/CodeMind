@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X, ChevronDown, Check } from 'lucide-react';
+import { MoreHorizontal, Plus, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X, ChevronDown, Check } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { addChild, addAfter, deleteNodes, htmlTextTag, insertPlace } from '../../state/actions';
@@ -11,6 +11,7 @@ import { addOptions, cssPicks, htmlPicks, type Pick } from '../../core/addOption
 import type { UIProps } from '../../core/types';
 import { BRANCH_COLORS } from './theme';
 import { AttrCard } from './AttrCard';
+import { ChildIcon, SiblingIcon } from './AddIcons';
 import { CodeCard, hasCodeCard } from './CodeCard';
 import type { MapNode } from './layout';
 
@@ -146,7 +147,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
             </div>
   );
   const style = (ui: UIProps) => useApp.getState().setStyle(n.ref, ui);
-  const Btn = ({ icon: I, label, on, active, danger }: { icon: typeof Plus; label: string; on: () => void; active?: boolean; danger?: boolean }) => (
+  const Btn = ({ icon: I, label, on, active, danger }: { icon: typeof Plus | ComponentType<{ size?: number }>; label: string; on: () => void; active?: boolean; danger?: boolean }) => (
     <button className={`icon-btn ${active ? 'bg-brand-soft text-brand' : ''} ${danger ? 'hover:text-danger' : ''}`} title={label} aria-label={label} onClick={on}><I size={16} /></button>
   );
   return (
@@ -157,13 +158,13 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       <div className="pill mm-scroll flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
         <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ borderInlineStart: `3px solid ${n.color}` }} dir="auto">{n.label}</span>
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
-        {design ? <Btn icon={Plus} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <>
+        {design ? <Btn icon={ChildIcon} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <>
           {childDefault
             ? <button className="icon-btn w-auto gap-1 px-2 text-[12px] font-medium" title={`${t('إضافة', 'Add')} ${childDefault.label}`} aria-label={`${t('إضافة', 'Add')} ${childDefault.label}`} onClick={() => { childDefault.add('child'); setPop(null); }}><Plus size={15} aria-hidden />{childDefault.icon}</button>
             : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
           {childDefault && <button className={`icon-btn w-6 pointer-coarse:w-8 ${pop === 'insert' ? 'bg-brand-soft text-brand' : ''}`} title={`${t('اختر ما تضيفه', 'Choose what to add')} (Tab)`} aria-label={`${t('اختر ما تضيفه', 'Choose what to add')} (Tab)`} aria-expanded={pop === 'insert'} onClick={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }}><ChevronDown size={15} /></button>}
         </>}
-        {design && !isRoot && <Btn icon={CornerDownRight} label={`${t('فكرة شقيقة', 'Sibling topic')} (Enter)`} on={onAddSibling} />}
+        {design && !isRoot && <Btn icon={SiblingIcon} label={`${t('فكرة شقيقة', 'Sibling topic')} (Enter)`} on={onAddSibling} />}
         {design && !compact && <Btn icon={Shapes} label={t('إدراج عنصر برمجي', 'Insert code element')} on={() => setPop(pop === 'insert' ? null : 'insert')} active={pop === 'insert'} />}
         <Btn icon={Pencil} label={`${t('تحرير النص', 'Edit text')} (F2)`} on={onEdit} />
         <span className="mx-0.5 h-5 w-px bg-line" />

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7 — Tree layout, clearer + buttons, updates that arrive
+- **Tree layout:** the map drawn as an indented outline, like a file tree — every topic below its parent, joined by elbow lines. Pick it in the view menu (next to Mind map) or in the layout menu of the map bar. In the tree, the + on the right adds a subtopic and the + below a sibling; double-tap to the right of a topic or just below it does the same.
+- **+ buttons that say what they add:** the buttons around the selected topic (and Subtopic / Sibling in the topic toolbar) show a small picture of what they create — a box indented under the topic for a subtopic, a box next to it on the same branch for a sibling — with a + badge.
+- **Updates arrive on their own:** a phone that kept an old version of the site (the old version waited until every tab was closed, which phones rarely do) now switches to the new one; the open tab offers to reload. The version is shown in the ⋯ menu and in Settings (number · commit · date) so you can check which one you have.
+
 ## 2.6 — Adding and touch control
 - **+ handles** around the selected topic: + below adds a subtopic, + beside it a sibling (as in Mindomo); they never cover another topic.
 - **The add panel offers only what fits** the language and the place: class members inside a class, `else`/`catch`/`case` only where they belong, no Switch or constants in Python, no statements at the top of Java/C# files, head elements inside `<head>`, list items inside lists, CSS properties only inside a rule. Every option is tested to give valid code in all six languages (checked with Python's own parser and Node for JavaScript).

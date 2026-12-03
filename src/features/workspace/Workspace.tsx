@@ -192,6 +192,7 @@ export function Workspace({ id }: { id: string }) {
                 <button className="menu-item" onClick={() => s.setSettings({ lang: s.settings.lang === 'ar' ? 'en' : 'ar' })}><Languages size={16} />{s.settings.lang === 'ar' ? 'English' : 'العربية'}</button>
                 <button className="menu-item hidden [@media(pointer:fine)]:flex" onClick={() => setModal('keys')}><Keyboard size={16} />{t('اختصارات لوحة المفاتيح', 'Keyboard shortcuts')}<span className="kbd ms-auto">Ctrl /</span></button>
                 <a className="menu-item" href="#/settings"><Cog size={16} />{t('الإعدادات', 'Settings')}</a>
+                <p className="px-3 pb-1 pt-1.5 text-[11px] text-muted" dir="ltr">CodeMind {__APP_VERSION__}</p>
               </div>
             )}
           </div>
@@ -320,7 +321,19 @@ function DiagramPicker() {
   const s = useApp();
   const [open, setOpen] = useState(false);
   const ref = useClickAway(open, () => setOpen(false));
-  const cur = DIAGRAMS.find((d) => d.id === s.diagram) || DIAGRAMS[0];
+  const tree = s.diagram === 'mindmap' && s.project?.mapLayout === 'tree';
+  const cur = tree ? { ar: 'شجرة', en: 'Tree' } : DIAGRAMS.find((d) => d.id === s.diagram) || DIAGRAMS[0];
+  // the tree is the mind map drawn as an indented outline, so it is offered next to the mind map
+  const items: { id: string; ar: string; en: string; layout?: 'tree' }[] = [];
+  for (const d of DIAGRAMS) {
+    items.push(d);
+    if (d.id === 'mindmap') items.push({ id: 'mindmap', ar: 'شجرة', en: 'Tree', layout: 'tree' });
+  }
+  const pick = (id: string, layout?: 'tree') => {
+    useApp.setState({ diagram: id as DiagramId });
+    if (id === 'mindmap' && s.project && (layout === 'tree') !== (s.project.mapLayout === 'tree')) s.patchProject({ mapLayout: layout || 'balanced' });
+    setOpen(false);
+  };
   return (
     <div ref={ref} className="mm-ui mm-picker no-print absolute start-3 top-3 z-20">
       <button className="pill flex h-9 items-center gap-2 px-3 text-[13px] font-medium" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -328,11 +341,14 @@ function DiagramPicker() {
       </button>
       {open && (
         <div className="menu top-11 slide-in" role="menu">
-          {DIAGRAMS.map((d) => (
-            <button key={d.id} className="menu-item" role="menuitemradio" aria-checked={s.diagram === d.id} onClick={() => { useApp.setState({ diagram: d.id as DiagramId }); setOpen(false); }}>
-              <span className="flex-1">{t(d.ar, d.en)}</span>{s.diagram === d.id && <Check size={15} className="text-brand" />}
-            </button>
-          ))}
+          {items.map((d) => {
+            const on = s.diagram === d.id && (d.id !== 'mindmap' || !!d.layout === tree);
+            return (
+              <button key={d.id + (d.layout || '')} className="menu-item" role="menuitemradio" aria-checked={on} onClick={() => pick(d.id, d.layout)}>
+                <span className="flex-1">{t(d.ar, d.en)}</span>{on && <Check size={15} className="text-brand" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

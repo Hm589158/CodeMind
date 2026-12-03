@@ -172,3 +172,14 @@ The user asked for visible Mindomo-style adding (beside = sibling, below = subto
 
 Regression tests: `tests/addOptions.test.ts` (every offered option in every place, six languages, plus HTML and CSS picks) and `e2e/smooth.mjs` (29 checks).
 
+## Round 8: the + buttons were not there
+
+The user tried 2.6 on their phone and found no + buttons around a selected topic, asked for buttons that show what they add, and asked for a tree layout.
+
+| # | Problem | Fix |
+|---|---|---|
+| 78 | **A phone kept running an old version of the site:** the new version waited until every tab of the site was closed, which phones rarely do, so 2.6 (with the + buttons) never reached it | The new version takes over at once and the open tab offers to reload; the version is shown in the ⋯ menu and in Settings |
+| 79 | A plain + did not say whether it adds a subtopic or a sibling | Each button shows a small picture of what it creates, with a + badge |
+| 80 | No way to see the map as an indented outline | Tree layout, with + buttons and double-tap zones that follow it (right = subtopic, below = sibling) |
+
+Regression tests: `tests/mindmap.test.ts` (no overlaps in the tree; every topic below its parent and indented) and three new checks in `e2e/touch.mjs`.

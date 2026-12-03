@@ -237,6 +237,7 @@ export function SettingsPage() {
       </section>
       <h2 className="mb-2 mt-6 font-semibold">{t('التطبيق والبيانات', 'App & data')}</h2>
       <section className="rounded-xl border border-line bg-panel px-4">
+        <Row plain label={t('الإصدار', 'Version')} hint={t('يتحدّث الموقع تلقائيًا عند نشر إصدار جديد', 'The site updates itself when a new version is published')}><span className="font-mono text-[12.5px]" dir="ltr">{__APP_VERSION__}</span></Row>
         <Row plain label={t('تثبيت كتطبيق (PWA)', 'Install as app (PWA)')} hint={t('اختياري. الموقع يعمل كاملًا من المتصفح بدون تثبيت.', 'Optional. The site works fully in the browser without installing.')}>
           {installEvt?.prompt ? <button className="btn" onClick={() => installEvt.prompt!()}>{t('تثبيت', 'Install')}</button> : <span className="text-[12.5px] text-muted">{t('غير متاح الآن (مثبت مسبقًا أو المتصفح لا يدعم ذلك من هذا العنوان).', 'Not available now (already installed or not supported from this address).')}</span>}
         </Row>

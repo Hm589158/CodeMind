@@ -24,6 +24,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol ==
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
     setInterval(check, 30 * 60 * 1000);
   }).catch(() => { /* not available on this host */ });
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  // the new version has taken over: the page reloads when the user chooses (their work is saved first)
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) useApp.setState({ updateReady: () => location.reload() }); });
 }

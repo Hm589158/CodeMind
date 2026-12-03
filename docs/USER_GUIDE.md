@@ -53,7 +53,11 @@ From **My projects**:
 
 On phones the panels (outline, details, explain, assistant, checks) open from the bottom navigation as sheets; tap outside a sheet to close it. CodeMind can be installed on the home screen from the browser's share/install menu.
 
-**Layouts:** balanced (branches around the centre), branches right, branches left, org chart.
+**Layouts:** balanced (branches around the centre), branches right, branches left, org chart, tree (an indented outline, like a file tree — also in the view menu next to Mind map). In the tree, the + on the right adds a subtopic and the + below adds a sibling.
+
+**The + buttons** show what they add: a box indented under the topic = subtopic, a box next to it on the same branch = sibling.
+
+**Which version do I have?** The ⋯ menu and Settings → App & data show the version (number · commit · date). The site updates itself when a new version is published; an open tab offers to reload.
 
 **Presentation:** the presentation button goes full screen and steps through the central topic and then each main branch (arrow keys or space; `Esc` to exit).
 

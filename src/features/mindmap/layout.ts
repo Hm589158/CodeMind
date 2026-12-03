@@ -2,7 +2,7 @@ import type { Graph } from '../../core/diagrams';
 import type { UIProps } from '../../core/types';
 import { BRANCH_COLORS, measureLabel, nodeStyle } from './theme';
 
-export type MapLayout = 'balanced' | 'right' | 'left' | 'down';
+export type MapLayout = 'balanced' | 'right' | 'left' | 'down' | 'tree';
 
 export interface MapNode {
   id: string;
@@ -105,11 +105,28 @@ function placeDown(n: MapNode) {
   }
 }
 
+/** Tree (outline) layout: every topic sits below its parent, indented to the right, like a file tree. */
+const TREE_INDENT = 30;
+function placeTree(n: MapNode, cursor: number): number {
+  const left = n.x - n.w / 2;
+  let y = cursor;
+  for (const c of n.children) {
+    c.side = 1;
+    c.x = left + TREE_INDENT + c.w / 2;
+    c.y = y + c.h / 2;
+    y = placeTree(c, y + c.h + (n.depth === 0 ? 10 : 6));
+    y += n.depth === 0 ? 8 : 0;
+  }
+  return y;
+}
+
 export interface Laid { root: MapNode; list: MapNode[]; bounds: { x: number; y: number; w: number; h: number } }
 
 export function layoutTree(root: MapNode, mode: MapLayout): Laid {
   root.x = 0; root.y = 0; root.side = 1;
-  if (mode === 'down') {
+  if (mode === 'tree') {
+    placeTree(root, root.h / 2 + 18);
+  } else if (mode === 'down') {
     measureW(root);
     placeDown(root);
   } else {
@@ -143,6 +160,13 @@ export interface Pt { x: number; y: number; w: number; h: number }
 export function branchPath(p: Pt, pd: number, c: Pt, cd: number, side: 1 | -1, mode: MapLayout, childBoxed: boolean, parentBoxed: boolean): string {
   const w0 = pd === 0 ? 9 : pd === 1 ? 3.2 : 2.2;
   const w1 = cd === 1 ? 3.4 : cd === 2 ? 2.6 : 2;
+  if (mode === 'tree') {
+    // elbow: down from under the parent's left side, then right into the child
+    const t = pd === 0 ? 2.6 : 1.8;
+    const x0 = p.x - p.w / 2 + Math.min(14, p.w / 2), y1 = p.y + p.h / 2;
+    const x2 = c.x - c.w / 2 + (childBoxed ? 1 : 0), y2 = childBoxed ? c.y : c.y + c.h / 2 - 1;
+    return `M${x0 - t / 2},${y1} L${x0 + t / 2},${y1} L${x0 + t / 2},${y2 - t / 2} L${x2},${y2 - t / 2} L${x2},${y2 + t / 2} L${x0 - t / 2},${y2 + t / 2} Z`;
+  }
   if (mode === 'down') {
     const x1 = p.x, y1 = p.y + (pd === 0 ? 0 : p.h / 2);
     const x2 = c.x, y2 = c.y - c.h / 2;

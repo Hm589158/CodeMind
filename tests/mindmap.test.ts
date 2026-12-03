@@ -13,7 +13,7 @@ async function sampleTree() {
 }
 
 describe('mind map layout', () => {
-  for (const mode of ['balanced', 'right', 'left', 'down'] as MapLayout[]) {
+  for (const mode of ['balanced', 'right', 'left', 'down', 'tree'] as MapLayout[]) {
     it(`${mode}: no two topics overlap`, async () => {
       const t = buildTree(await sampleTree(), { boxedAll: mode === 'down' })!;
       const { list } = layoutTree(t, mode);
@@ -32,6 +32,13 @@ describe('mind map layout', () => {
       for (const n of list) if (n !== root) expect(Math.sign(n.x - root.x)).toBe(sign);
     }
   });
+  it('tree: every topic sits below its parent and indented to its right', async () => {
+    const { list } = layoutTree(buildTree(await sampleTree())!, 'tree');
+    for (const n of list) if (n.parent) {
+      expect(n.y).toBeGreaterThan(n.parent.y);
+      expect(n.x - n.w / 2).toBeGreaterThan(n.parent.x - n.parent.w / 2);
+    }
+  });
   it('each main branch gets its own colour, inherited by its sub-topics', () => {
     const g = mindmap(fromIndentedText('A\n  a1\nB\n  b1\nC', 'Root'), 5, new Set());
     const t = buildTree(g)!;
@@ -40,11 +47,13 @@ describe('mind map layout', () => {
     for (const c of t.children) for (const k of c.children) expect(k.color).toBe(c.color);
   });
   it('produces closed, finite branch shapes', async () => {
-    const { list } = layoutTree(buildTree(await sampleTree())!, 'balanced');
-    for (const n of list) if (n.parent) {
-      const d = branchPath(n.parent, n.parent.depth, n, n.depth, n.side, 'balanced', n.boxed, n.parent.boxed);
-      expect(d.endsWith('Z')).toBe(true);
-      expect(d).not.toMatch(/NaN|Infinity/);
+    for (const mode of ['balanced', 'down', 'tree'] as MapLayout[]) {
+      const { list } = layoutTree(buildTree(await sampleTree())!, mode);
+      for (const n of list) if (n.parent) {
+        const d = branchPath(n.parent, n.parent.depth, n, n.depth, n.side, mode, n.boxed, n.parent.boxed);
+        expect(d.endsWith('Z')).toBe(true);
+        expect(d).not.toMatch(/NaN|Infinity/);
+      }
     }
   });
   it('lays out thousands of topics quickly', () => {

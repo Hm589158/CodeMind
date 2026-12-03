@@ -117,6 +117,20 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('code map: the add panel is fully on screen', !!panel && panel.y >= 0 && panel.y + panel.height <= vh);
   await p.getByRole('textbox', { name: 'New element' }).fill('print("added")'); await p.keyboard.press('Enter'); await w(1500);
   ok('code map: adding under a topic that cannot hold code works on a phone', await p.locator('.mm-topic', { hasText: 'print("added")' }).count() === 1);
+  // tree layout: picked from the view menu, children are indented below; + right adds a subtopic, + below a sibling
+  await p.locator('.mm-picker button').first().tap(); await w(300);
+  await p.getByRole('menuitemradio', { name: 'Tree' }).tap(); await w(1000);
+  const rootB = await p.locator('.mm-topic').first().boundingBox(), kidB = await p.locator('.mm-topic', { hasText: 'import math' }).boundingBox();
+  ok('tree: topics are indented below the root', !!rootB && !!kidB && kidB.y > rootB.y + rootB.height - 2 && kidB.x > rootB.x);
+  await p.locator('.mm-topic', { hasText: 'import math' }).tap(); await w(500);
+  const at = await p.locator('.mm-handle').evaluateAll((els) => els.map((e) => e.className.match(/mm-handle-(child|sibling) mm-handle-at-(\w+)/)?.slice(1).join('@')));
+  ok('tree: subtopic + on the right, sibling + below', at.includes('child@right') && at.some((x) => x?.startsWith('sibling@')), at.join(', '));
+  const nTopics = await p.locator('.mm-topic').count();
+  await p.locator('.mm-handle-sibling').tap(); await w(600);
+  const box = p.getByRole('textbox', { name: 'New element' });
+  if (await box.count()) { await box.fill('import os'); await p.keyboard.press('Enter'); } else { await p.keyboard.type('import os'); await p.keyboard.press('Enter'); }
+  await w(1500);
+  ok('tree: the sibling + adds a topic', (await p.locator('.mm-topic').count()) > nTopics);
   // dashboard header
   await p.goto(BASE + '#/dashboard'); await w(1200);
   const hdr = await p.evaluate(() => document.querySelector('header').scrollWidth <= window.innerWidth);

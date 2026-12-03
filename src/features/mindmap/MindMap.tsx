@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
-  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, MoreHorizontal, Layers, Check,
+  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, MoreHorizontal, Layers, Check,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -15,6 +15,7 @@ import { buildTree, layoutTree, branchPath, relationPath, subtreeBounds, type Ma
 import { nodeStyle, fontSize, MONO_FONT, SANS_FONT, loadMapFonts, isMono, textOn } from './theme';
 import { NodeToolbar } from './NodeToolbar';
 import { EditBox } from './EditBox';
+import { ChildIcon, SiblingIcon } from './AddIcons';
 import { MiniMap } from './MiniMap';
 import { TopicMenu } from './TopicMenu';
 import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
@@ -144,7 +145,12 @@ export function MindMap({ onInspect }: MindMapProps) {
     const el = wrap.current; if (!el || !laid) return;
     fitBox(laid.bounds, false);
     const minK = el.clientWidth < 640 ? 0.55 : 0.72;
-    if (view.current.k < minK) {
+    if (view.current.k < minK && layout === 'tree') {
+      // a tall tree is read from the top: start at its root, top-left
+      const b = laid.bounds;
+      view.current = { k: minK, x: Math.max(16, (el.clientWidth - b.w * minK) / 2) - b.x * minK, y: 72 - b.y * minK };
+      apply(false);
+    } else if (view.current.k < minK) {
       const k = minK, r = laid.root;
       const W = el.clientWidth, H = el.clientHeight, b = laid.bounds;
       // centre on the root, shifted so that as much of the map as possible is visible
@@ -152,7 +158,7 @@ export function MindMap({ onInspect }: MindMapProps) {
       view.current = { k, x: W / 2 - (b.w * k < W ? b.x + b.w / 2 : cx) * k, y: H / 2 - (b.h * k < H ? b.y + b.h / 2 : r.y) * k };
       apply(false);
     }
-  }, [laid, fitBox, apply]);
+  }, [laid, fitBox, apply, layout]);
 
   const zoomAt = useCallback((factor: number, cx?: number, cy?: number) => {
     const el = wrap.current; if (!el) return;
@@ -382,8 +388,10 @@ export function MindMap({ onInspect }: MindMapProps) {
     let best: { node: MapNode; mode: 'child' | 'sibling'; d: number } | null = null;
     for (const m of laid.list) {
       const dx = (w.x - m.x) * k, dy = (w.y - m.y) * k, hw = (m.w * k) / 2, hh = (m.h * k) / 2;
-      if (Math.abs(dx) <= hw + 10 && dy > hh && dy < hh + 48) { const d = dy - hh; if (!best || d < best.d) best = { node: m, mode: 'child', d }; }
-      else if (Math.abs(dy) <= hh + 8 && Math.abs(dx) > hw && Math.abs(dx) < hw + 64) { const d = Math.abs(dx) - hw; if (!best || d < best.d) best = { node: m, mode: 'sibling', d }; }
+      // in the tree a subtopic grows to the right (indented) and a sibling goes below
+      const tree = layout === 'tree';
+      if (Math.abs(dx) <= hw + 10 && dy > hh && dy < hh + 48) { const d = dy - hh; if (!best || d < best.d) best = { node: m, mode: tree ? 'sibling' : 'child', d }; }
+      else if (Math.abs(dy) <= hh + 8 && Math.abs(dx) > hw && Math.abs(dx) < hw + 64 && (!tree || dx > 0)) { const d = Math.abs(dx) - hw; if (!best || d < best.d) best = { node: m, mode: tree ? 'child' : 'sibling', d }; }
     }
     return best && { node: best.node, mode: best.mode };
   };
@@ -684,23 +692,34 @@ export function MindMap({ onInspect }: MindMapProps) {
           // Mindomo-style handles: + below the selected topic adds a subtopic, + beside it a sibling (a subtopic for the centre topic)
           const p = pos(selNode.id), inv = 1 / zoom;
           const hasKids = selNode.children.length > 0 || selNode.hidden > 0;
-          const gapOuter = (hasKids ? 34 : 18) * inv, gapInner = 18 * inv;
+          const gapOuter = (hasKids ? 40 : 23) * inv, gapInner = 23 * inv;
           const outerRight = selNode.side !== -1;
           // a handle never sits on another topic (stacked code topics leave no room below)
           const r = 6 * inv; // the centre of the handle stays clear of other topics
           const free = (x: number, y: number) => !(laid?.list || []).some((o) => o.id !== selNode.id && Math.abs(pos(o.id).x - x) < pos(o.id).w / 2 + r && Math.abs(pos(o.id).y - y) < pos(o.id).h / 2 + r);
-          const handle = (key: string, x: number, y: number, label: string, on: () => void) => free(x, y) && (
-            <button key={key} className="mm-ui mm-handle absolute" style={{ left: x, top: y, transform: `translate(-50%, -50%) scale(${inv})` }}
+          const handle = (key: string, x: number, y: number, kind: 'child' | 'sibling', on: () => void) => free(x, y) && (
+            <button key={key} className={`mm-ui mm-handle absolute mm-handle-${kind} mm-handle-at-${key}`} style={{ left: x, top: y, transform: `translate(-50%, -50%) scale(${inv})` }}
               onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); on(); }}
-              aria-label={label} title={label}><Plus size={14} strokeWidth={2.6} aria-hidden /></button>
+              aria-label={kind === 'child' ? childLabel : sibLabel} title={kind === 'child' ? childLabel : sibLabel}>
+              {kind === 'child' ? <ChildIcon /> : <SiblingIcon />}<span className="mm-handle-plus" aria-hidden>+</span>
+            </button>
           );
           const childLabel = t('إضافة فكرة فرعية', 'Add a subtopic'), sibLabel = t('إضافة فكرة شقيقة', 'Add a sibling topic');
-          if (selNode.depth === 0) return handle('below', p.x, p.y + p.h / 2 + 20 * inv, childLabel, () => addChildTopic(selNode.ref, true));
-          const belowY = p.y + p.h / 2 + 16 * inv, cornerX = p.x + (outerRight ? 1 : -1) * (p.w / 2 - 14 * inv);
+          const addKid = () => addChildTopic(selNode.ref, true), addSib = () => addSiblingTopic(selNode.ref, true);
+          if (layout === 'tree') {
+            // tree: a subtopic is indented to the right, a sibling goes on the next row
+            const lx = p.x - p.w / 2 + 16 * inv, by = p.y + p.h / 2 + 22 * inv;
+            return <>
+              {handle('right', p.x + p.w / 2 + gapOuter, p.y, 'child', addKid)}
+              {selNode.depth > 0 && (free(lx, by) ? handle('below', lx, by, 'sibling', addSib) : handle('left', p.x - p.w / 2 - 22 * inv, p.y + p.h / 2, 'sibling', addSib))}
+            </>;
+          }
+          if (selNode.depth === 0) return handle('below', p.x, p.y + p.h / 2 + 26 * inv, 'child', addKid);
+          const belowY = p.y + p.h / 2 + 22 * inv, cornerX = p.x + (outerRight ? 1 : -1) * (p.w / 2 - 16 * inv);
           return <>
-            {free(p.x, belowY) ? handle('below', p.x, belowY, childLabel, () => addChildTopic(selNode.ref, true)) : handle('below', cornerX, belowY, childLabel, () => addChildTopic(selNode.ref, true))}
-            {handle('left', p.x - p.w / 2 - (outerRight ? gapInner : gapOuter), p.y, sibLabel, () => addSiblingTopic(selNode.ref, true))}
-            {handle('right', p.x + p.w / 2 + (outerRight ? gapOuter : gapInner), p.y, sibLabel, () => addSiblingTopic(selNode.ref, true))}
+            {free(p.x, belowY) ? handle('below', p.x, belowY, 'child', addKid) : handle('below', cornerX, belowY, 'child', addKid)}
+            {handle('left', p.x - p.w / 2 - (outerRight ? gapInner : gapOuter), p.y, 'sibling', addSib)}
+            {handle('right', p.x + p.w / 2 + (outerRight ? gapOuter : gapInner), p.y, 'sibling', addSib)}
           </>;
         })()}
         {dragNode && drag && (
@@ -820,6 +839,7 @@ const LAYOUTS: [MapLayout, typeof GitFork, string, string][] = [
   ['right', ArrowRightFromLine, 'فروع لليمين', 'Branches right'],
   ['left', ArrowLeftFromLine, 'فروع لليسار', 'Branches left'],
   ['down', Network, 'هيكل تنظيمي', 'Org chart'],
+  ['tree', ListTree, 'شجرة', 'Tree'],
 ];
 const LEVELS: [string, string][] = [['نظرة عامة', 'Overview'], ['الهيكل', 'Structure'], ['المنطق', 'Logic'], ['تفصيلي', 'Detailed'], ['شامل', 'Everything']];
 
@@ -853,7 +873,7 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
   const bg = root ? 'var(--root-bg)' : main ? n.color : n.boxed ? `color-mix(in srgb, ${n.color} 13%, var(--surface))` : 'transparent';
   const fg = root ? '#fff' : main ? textOn(n.color) : 'var(--text)';
   const hasKids = n.children.length > 0 || n.hidden > 0;
-  const outer = layout === 'down' ? 'bottom' : n.side === 1 ? 'right' : 'left';
+  const outer = layout === 'down' ? 'bottom' : layout === 'tree' ? 'right' : n.side === 1 ? 'right' : 'left';
   const cls = ['mm-topic', root ? 'mm-root' : '', selected ? 'is-sel' : '', multi ? 'is-multi' : '', match ? 'is-match' : '', fresh ? 'node-fresh' : '', trace ? 'node-trace' : '', appear ? 'mm-appear' : '', drop ? 'is-drop' : '', lifted ? 'is-lifted' : ''].join(' ');
   return (
     <div
