@@ -1,7 +1,7 @@
-import { useApp, currentRoot, blankProject, type Project, type ProjectFile } from './store';
+import { useApp, currentRoot, blankProject, hasCurrentAnalysis, type Project, type ProjectFile } from './store';
 import { engine } from '../engine/client';
-import type { CNode, FileAnalysis, Kind, NodeProps } from '../core/types';
-import { newId, findNode, findParent, cloneWithNewIds, walk } from '../core/types';
+import type { CNode, FileAnalysis, Kind, NodeProps, TopicPlacement } from '../core/types';
+import { newId, findNode, findParent, cloneWithNewIds, walk, canHoldCode } from '../core/types';
 import type { EditOp, PatchResult } from '../core/sync';
 import { labelOf } from '../core/labels';
 import { blankNode as coreBlank } from '../core/blank';
@@ -29,15 +29,23 @@ export async function performEdit(op: EditOp): Promise<void> {
   const s = S(); const p = s.project; const a = activeAnalysis();
   if (!p || !a) return;
   const file = p.files.find((f) => f.path === p.activeFile)!;
+  const structural = op.type === 'move' || op.type === 'duplicate';
+  const staleEdit = () => s.log_('warn', trNow('تغيّر الكود. حدّث الخريطة وحاول مرة أخرى.', 'The code changed. Sync the map and try again.'));
+  if (structural && !hasCurrentAnalysis(a, file)) { staleEdit(); return; }
   try {
     const result = await engine.edit(file.content, a, op);
+    if (structural) {
+      const current = S().project;
+      if (current?.id !== p.id || current.activeFile !== file.path) return;
+      if (current.files.find((f) => f.path === file.path)?.content !== file.content) { staleEdit(); return; }
+    }
     for (const w of result.warnings) s.log_('warn', w);
     if (!result.changes.length) { if (!result.warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return; }
     // adding code is applied at once when the result is valid (Ctrl+Z undoes it); other edits are previewed as a diff
-    const precise = op.type === 'add' || (op.type === 'set' && ['attrs', 'element', 'selector'].includes(op.field));
+    const precise = op.type === 'add' || op.type === 'duplicate' || (op.type === 'set' && ['attrs', 'element', 'selector'].includes(op.field));
     if ((s.settings.autoApply || precise) && result.valid && !result.infoLoss) {
       applyPatch(file.path, result.code);
-      if (op.type === 'add' && result.addedAt !== undefined) selectAdded(file.path, result.addedAt, result.changes[0].text);
+      if (precise && result.addedAt !== undefined) selectAdded(file.path, result.addedAt, result.changes[0].text);
     } else s.setPending({ result, op, path: file.path });
   } catch (e) {
     s.log_('error', String((e as Error).message || e));
@@ -91,7 +99,7 @@ function selectAdded(path: string, from: number, text: string) {
     let hit: CNode | null = null;
     walk(a.root, (n) => {
       const r = n.ranges?.node; if (!r || n === a.root) return;
-      if (r.start.index >= from && r.start.index <= to && !n.props.inline) { hit = n; return false; }
+      if (r.start.index >= from && r.start.index < to && !n.props.inline) { hit = n; return false; }
     });
     if (!hit) return;
     done = true; unsub(); clearTimeout(timer);
@@ -195,13 +203,6 @@ export function setElementAttrs(id: string, attrs: string) {
   performEdit({ type: 'set', id, field: 'attrs', value: attrs });
 }
 
-/** Topics whose code can contain other code (blocks, classes, functions, elements, rules). */
-export function canHoldCode(n: CNode): boolean {
-  if (['file', 'program', 'module', 'class', 'struct', 'interface', 'function', 'method', 'constructor', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'finally', 'switch', 'case', 'rule'].includes(n.kind)) return true;
-  if (n.kind === 'element') return !/^(meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr|title|script|style)$/i.test(n.props.tag || '');
-  return false;
-}
-
 /** Where code added from this topic goes (inside it, or next to it): what the add panel needs to offer the right things. */
 export function insertPlace(ref: string, mode: 'child' | 'sibling'): Place | null {
   const root = currentRoot(S()); if (!root) return null;
@@ -272,19 +273,28 @@ export function updateNode(id: string, patch: { name?: string; props?: Partial<N
   if (pr.description !== undefined) S().setStyle(id, { note: pr.description });
 }
 
-export function moveNode(id: string, newParentId: string) {
-  if (id === newParentId) return;
+export function moveNode(id: string, targetId: string, placement: TopicPlacement = 'child') {
+  const root = currentRoot(S()); if (!root || id === targetId || id === root.id) return;
+  const node = findNode(root, id);
+  const parent = findParent(root, id);
+  const destination = placement === 'child' ? findNode(root, targetId) : findParent(root, targetId);
+  if (!node || !parent || !destination || findNode(node, destination.id)) return;
+  const from = parent.children.indexOf(node);
+  const siblings = destination.children.filter((child) => child.id !== id);
+  const at = placement === 'child' ? siblings.length : siblings.findIndex((child) => child.id === targetId) + Number(placement === 'after');
+  if (parent === destination && at === from) return;
   if (isDesign()) {
     mutateMap((r) => {
-      const n = findNode(r, id); const np = findNode(r, newParentId); if (!n || !np) return;
-      let inside = false; walk(n, (x) => { if (x.id === newParentId) inside = true; });
-      if (inside) return;
-      const op = findParent(r, id); if (op) op.children = op.children.filter((c) => c.id !== id);
-      np.children.push(n);
+      const oldParent = findNode(r, parent.id)!;
+      const newParent = findNode(r, destination.id)!;
+      const [moved] = oldParent.children.splice(from, 1);
+      newParent.children.splice(at, 0, moved);
+      if (placement === 'child' && newParent.ui?.collapsed) newParent.ui.collapsed = false;
     });
+    S().select(id);
     return;
   }
-  performEdit({ type: 'move', id, parentId: newParentId });
+  performEdit({ type: 'move', id, parentId: destination.id, sibling: placement === 'child' ? undefined : { id: targetId, position: placement } });
 }
 
 let clipboard: CNode[] = [];
@@ -297,7 +307,15 @@ export function pasteNodes(parentId: string) {
   const text = c.ranges?.node ? f.content.slice(c.ranges.node.start.index, c.ranges.node.end.index) : undefined;
   performEdit({ type: 'add', parentId, node: text ? { id: newId(), kind: 'statement', props: { text }, children: [], origin: 'map' } : cloneWithNewIds(c) });
 }
-export function duplicateNode(id: string) { copyNodes([id]); const root = currentRoot(S()); const par = root && findParent(root, id); if (par) pasteNodes(par.id); }
+export function duplicateNode(id: string) {
+  const root = currentRoot(S()); if (!root) return;
+  const parent = findParent(root, id); if (!parent) return;
+  if (!isDesign()) { performEdit({ type: 'duplicate', id }); return; }
+  const index = parent.children.findIndex((child) => child.id === id);
+  const copy = cloneWithNewIds(parent.children[index]);
+  mutateMap((r) => findNode(r, parent.id)!.children.splice(index + 1, 0, copy));
+  S().select(copy.id);
+}
 
 export function groupNodes(ids: string[]) {
   if (!isDesign() || ids.length < 2) { S().log_('warn', trNow('التجميع متاح في وضع التصميم لعقدتين أو أكثر.', 'Grouping works in design mode with 2+ nodes.')); return; }

@@ -45,7 +45,7 @@ function visibleAt(n: CNode, level: number, parent: CNode | null): boolean {
 }
 
 /** Mind map tree, filtered by detail level 1–5 and collapsed state. */
-export function mindmap(root: CNode, level: number, collapsed: Set<string>): Graph {
+export function mindmap(root: CNode, level: number, collapsed: Set<string>, showHtmlAttributes = true): Graph {
   const nodes: GNode[] = [];
   const edges: GEdge[] = [];
   const rec = (n: CNode, parentVisible: string | null, parent: CNode | null, depth: number) => {
@@ -53,7 +53,10 @@ export function mindmap(root: CNode, level: number, collapsed: Set<string>): Gra
     let myId = parentVisible;
     if (show) {
       const visibleKids = countVisible(n, level);
-      nodes.push({ id: n.id, label: n.label || labelOf(n), kind: n.kind, ref: n.id, depth, parent: parentVisible || undefined, collapsed: collapsed.has(n.id), childCount: visibleKids, ui: n.ui });
+      const label = !showHtmlAttributes && n.kind === 'element'
+        ? `<${n.props.tag || n.name?.split(/[#.]/)[0] || 'element'}>`
+        : n.label || labelOf(n);
+      nodes.push({ id: n.id, label, kind: n.kind, ref: n.id, depth, parent: parentVisible || undefined, collapsed: collapsed.has(n.id), childCount: visibleKids, ui: n.ui });
       if (parentVisible) edges.push(E(parentVisible, n.id, undefined, 'tree'));
       myId = n.id;
       if (collapsed.has(n.id)) return;

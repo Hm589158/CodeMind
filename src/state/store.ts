@@ -29,6 +29,7 @@ export interface Settings {
   lang: 'ar' | 'en'; theme: 'dark' | 'light'; editorTheme: 'auto' | 'one-dark' | 'light'; fontSize: number;
   autoApply: boolean; explainDepth: 0 | 1 | 2 | 3 | 4; apiBase: string; aiConsent: boolean; aiProvider: string; aiModel: string;
   ollamaUrl: string; defaultTarget: string; autosave: boolean;
+  showHtmlAttributes: boolean;
 }
 export interface LogEntry { ts: number; level: 'info' | 'warn' | 'error'; msg: string }
 export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string; note?: string }
@@ -37,6 +38,7 @@ export type Layout = 'horizontal' | 'vertical' | 'tree' | 'radial' | 'network' |
 const DEFAULT_SETTINGS: Settings = {
   lang: 'en', theme: 'light', editorTheme: 'auto', fontSize: 13.5, autoApply: false, explainDepth: 2,
   apiBase: '', aiConsent: false, aiProvider: 'anthropic', aiModel: '', ollamaUrl: 'http://localhost:11434', defaultTarget: 'python', autosave: true,
+  showHtmlAttributes: true,
 };
 
 interface Snap { files: ProjectFile[]; map: CNode | null }
@@ -88,7 +90,10 @@ interface AppState {
   setStyle(id: string, ui: UIProps): void;
 }
 
-const analyzedCode = new Map<string, string>(); // the text each analysis was made from
+const analyzedCode = new WeakMap<FileAnalysis, string>(); // the text each analysis was made from
+export function hasCurrentAnalysis(analysis: FileAnalysis, file: ProjectFile) {
+  return analyzedCode.get(analysis) === file.content;
+}
 let analyzeTimer: ReturnType<typeof setTimeout> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -133,6 +138,7 @@ export const useApp = create<AppState>((set, get) => ({
         const res = await engine.analyzeProject(files.map((f) => ({ path: f.path, content: f.content, lang: f.lang })));
         const map: Record<string, FileAnalysis> = {};
         for (const r of res) map[r.file] = r;
+        for (const f of files) if (map[f.path]) analyzedCode.set(map[f.path], f.content);
         set({ analyses: map });
         get().log_('info', `Analyzed ${res.length} file(s) in ${res.reduce((a, r) => a + r.stats.ms, 0).toFixed(0)} ms`);
       } catch (e) { get().log_('error', String(e)); }
@@ -170,8 +176,8 @@ export const useApp = create<AppState>((set, get) => ({
       if (prev) { const old = new Set<string>(); collectIds(prev.root, old); collectFresh(r.root, old, fresh); }
       // keep the selection on the same topic when its id changed (renamed, new class…): same kind on the same line
       let selected = get().selected;
-      const before = analyzedCode.get(f.path);
-      analyzedCode.set(f.path, f.content);
+      const before = prev && analyzedCode.get(prev);
+      analyzedCode.set(r, f.content);
       if (prev && selected && f.path === cur.activeFile && !findNode(r.root, selected)) {
         const old = findNode(prev.root, selected);
         const row = old?.ranges?.node?.start.row;

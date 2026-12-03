@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
-  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check,
+  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check, Tag,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { mindmap } from '../../core/diagrams';
-import { walk, findNode, type CNode } from '../../core/types';
+import { walk, findNode, canHoldCode, canRearrangeCode, type CNode, type TopicPlacement } from '../../core/types';
+import { labelOf } from '../../core/labels';
 import { KIND_ICON, ioIcon } from '../../shared/kinds';
 import { addChild, addSibling, deleteNodes, moveNode, copyNodes, pasteNodes, duplicateNode, toggleCollapse, collapseAll, commitLabel, addRelation, removeRelation } from '../../state/actions';
 import { askText, askConfirm } from '../../shared/ui/dialogs';
@@ -21,6 +22,7 @@ import { TopicMenu } from './TopicMenu';
 import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
 
 type View = { x: number; y: number; k: number };
+type DropTarget = { id: string; placement: TopicPlacement; edge: -1 | 1 };
 const MIN_K = 0.08, MAX_K = 2.5;
 const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -44,10 +46,19 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (!root) return null;
     const collapsed = new Set(p.collapsed);
     if (design) walk(root, (n) => { if (n.ui?.collapsed) collapsed.add(n.id); });
-    const g = mindmap(root, design ? 5 : s.level, collapsed);
+    const g = mindmap(root, design ? 5 : s.level, collapsed, s.settings.showHtmlAttributes);
     if (!design) for (const n of g.nodes) n.ui = { ...(n.ui || {}), ...(p.styles[n.id] || {}) };
     return g;
-  }, [root, p.collapsed, p.styles, s.level, design]);
+  }, [root, p.collapsed, p.styles, s.level, design, s.settings.showHtmlAttributes]);
+
+  const hasHtmlTopics = useMemo(() => {
+    let found = false;
+    if (root) walk(root, (n) => {
+      if (n.kind === 'element') found = true;
+      if (found) return false;
+    });
+    return found;
+  }, [root]);
 
   const laid = useMemo(() => {
     if (!graph) return null;
@@ -295,7 +306,7 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   // ---------------------------------------------------------------- interaction state
   const [editing, setEditing] = useState<{ id: string; text: string; fresh?: boolean; caretEnd?: boolean } | null>(null);
-  const [drag, setDrag] = useState<{ id: string; x: number; y: number; over: string | null } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; target: DropTarget | null } | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
   const [matchIdx, setMatchIdx] = useState(0);
@@ -411,7 +422,10 @@ export function MindMap({ onInspect }: MindMapProps) {
   }, [present]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- actions
-  const startEdit = (id: string, text?: string) => { const n = laid?.list.find((x) => x.ref === id); if (n) setEditing({ id, text: text ?? n.label }); };
+  const startEdit = (id: string, text?: string) => {
+    const n = root && findNode(root, id);
+    if (n && byId.has(id)) setEditing({ id, text: text ?? (n.label || labelOf(n)) });
+  };
   // code maps: the + handles and double-clicks add the default pick (if one is chosen), the keyboard opens a box to type in
   const addChildTopic = useCallback((parentRef: string, useDefault = false) => {
     if (design) { const n = addChild(parentRef, 'note'); if (n) { pendingEdit.current = n.id; pendingAt.current = Date.now(); } }
@@ -464,6 +478,45 @@ export function MindMap({ onInspect }: MindMapProps) {
   };
   const local = (cx: number, cy: number) => { const r = wrap.current!.getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
   const toWorld = (cx: number, cy: number) => { const l = local(cx, cy); return { x: (l.x - view.current.x) / view.current.k, y: (l.y - view.current.y) / view.current.k }; };
+  const horizontalOrder = layout === 'down' || layout === 'tree-down';
+  const dragPoint = (cx: number, cy: number) => {
+    const el = world.current!;
+    const rect = el.getBoundingClientRect();
+    // The viewport may still be animating or the topics may be between two layouts.
+    const k = new DOMMatrixReadOnly(getComputedStyle(el).transform).a;
+    return { x: (cx - rect.left) / k, y: (cy - rect.top) / k, k };
+  };
+  const dropAt = (source: MapNode, point: ReturnType<typeof dragPoint>): DropTarget | null => {
+    let nearest: MapNode | null = null;
+    let distance = 12 / point.k;
+    for (const node of laid?.list || []) {
+      const box = frame.get(node.id) || node;
+      const dx = Math.max(0, Math.abs(point.x - box.x) - box.w / 2);
+      const dy = Math.max(0, Math.abs(point.y - box.y) - box.h / 2);
+      const gap = Math.hypot(dx, dy);
+      if (gap < distance) { nearest = node; distance = gap; }
+    }
+    if (!nearest || !root) return null;
+    for (let node: MapNode | null = nearest; node; node = node.parent) {
+      if (node.id === source.id) return null;
+    }
+    const node = findNode(root, nearest.ref);
+    if (!node) return null;
+    const box = frame.get(nearest.id) || nearest;
+    const offset = horizontalOrder ? point.x - box.x : point.y - box.y;
+    const size = horizontalOrder ? box.w : box.h;
+    if ((design || canHoldCode(node)) && (nearest.depth === 0 || Math.abs(offset) < size / 4)) {
+      return { id: nearest.id, placement: 'child', edge: 1 };
+    }
+    if (!nearest.parent || (!design && !canRearrangeCode(node))) return null;
+    const edge = offset < 0 ? -1 : 1;
+    const reversed = layout === 'balanced' && nearest.depth === 1 && nearest.side === -1;
+    return { id: nearest.id, placement: (reversed ? -edge : edge) < 0 ? 'before' : 'after', edge };
+  };
+  const targetAt = (source: MapNode, cx: number, cy: number, point: ReturnType<typeof dragPoint>) => {
+    const el = document.elementFromPoint(cx, cy);
+    return el && wrap.current?.contains(el) && !el.closest('.mm-ui') ? dropAt(source, point) : null;
+  };
   const topicAt = (target: EventTarget | null) => { const el = (target as HTMLElement | null)?.closest?.('.mm-topic') as HTMLElement | null; return el ? byId.get(el.dataset.key || '') || null : null; };
   const capture = (id: number) => { try { wrap.current?.setPointerCapture(id); } catch { /* synthetic events */ } };
   const startPinch = () => {
@@ -508,7 +561,7 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (node && G.touch) {
       G.timer = setTimeout(() => {
         if (G.mode !== 'node' || G.moved) return;
-        G.armed = true; haptic(); setLifted(node.id); useApp.getState().select(node.ref);
+        G.armed = true; haptic(); setLifted(node.id);
       }, 430);
     }
   };
@@ -531,24 +584,25 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (!G.moved) return;
     if (G.mode === 'node') {
       if ((G.touch && !G.armed) || G.node?.depth === 0) G.mode = 'pan';
-      else G.mode = 'drag';
+      else {
+        const source = root && G.node && findNode(root, G.node.ref);
+        G.mode = present === null && source && (design || canRearrangeCode(source)) ? 'drag' : 'pan';
+        lastTap.current = { key: null, t: 0, x: 0, y: 0 };
+      }
     }
     if (G.mode === 'pan') {
       view.current = { ...view.current, x: G.start.vx + e.clientX - G.start.x, y: G.start.vy + e.clientY - G.start.y };
       apply(false);
       if (wrap.current) wrap.current.style.cursor = 'grabbing';
     } else if (G.mode === 'drag' && G.node) {
-      const n = G.node;
-      const banned = new Set<string>(); const rec = (x: MapNode) => { banned.add(x.id); x.children.forEach(rec); }; rec(n);
-      const w = toWorld(e.clientX, e.clientY);
-      const over = laid!.list.find((m) => !banned.has(m.id) && Math.abs(w.x - m.x) <= m.w / 2 + 8 && Math.abs(w.y - m.y) <= m.h / 2 + 8);
-      setDrag({ id: n.id, x: w.x, y: w.y, over: over?.id || null });
+      const point = dragPoint(e.clientX, e.clientY);
+      setDrag({ id: G.node.id, ...point, target: targetAt(G.node, e.clientX, e.clientY, point) });
     }
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     const G = g.current;
-    if (!G.pts.has(e.pointerId)) return;
+    if (!G.pts.has(e.pointerId) || (e.type === 'lostpointercapture' && e.target !== e.currentTarget)) return;
     G.pts.delete(e.pointerId);
     clearTimer();
     if (pendingBump.current && !G.pts.size) { pendingBump.current = false; bump(true); }
@@ -564,19 +618,19 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (G.onUi) { G.onUi = false; G.mode = 'none'; return; } // a tap on the button clicks it
     const mode = G.mode; const n = G.node; G.mode = 'none';
     setLifted(null);
-    if (e.type === 'pointercancel') { setDrag(null); return; }
+    if (e.type === 'pointercancel' || e.type === 'lostpointercapture') { setDrag(null); return; }
     if (mode === 'drag' && n) {
-      setDrag((d) => {
-        if (d?.over) { const target = byId.get(d.over); if (target && target.ref !== n.parent?.ref) moveNode(n.ref, target.ref); }
-        return null;
-      });
+      const drop = targetAt(n, e.clientX, e.clientY, dragPoint(e.clientX, e.clientY));
+      const target = drop && byId.get(drop.id);
+      setDrag(null);
+      if (target) moveNode(n.ref, target.ref, drop.placement);
       return;
     }
     const now = Date.now();
     const lt = lastTap.current;
     const near = Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 30;
     if (mode === 'node' && n) {
-      if (G.armed) { const l = local(e.clientX, e.clientY); setMenu({ ref: n.ref, x: l.x, y: l.y }); return; }
+      if (G.armed) { const l = local(e.clientX, e.clientY); useApp.getState().select(n.ref); setMenu({ ref: n.ref, x: l.x, y: l.y }); return; }
       if (lt.key === n.id && now - lt.t < 380 && near) { lastTap.current = { key: null, t: 0, x: 0, y: 0 }; startEdit(n.ref); return; }
       lastTap.current = { key: n.id, t: now, x: e.clientX, y: e.clientY };
       useApp.getState().select(n.ref, G.additive);
@@ -727,12 +781,14 @@ export function MindMap({ onInspect }: MindMapProps) {
   const relations = p.relations.filter((r) => byId.has(r.from) && byId.has(r.to));
   const editNode = editing ? laid.list.find((n) => n.ref === editing.id) : null;
   const dragNode = drag ? byId.get(drag.id) : null;
+  const drop = drag?.target;
+  const insertion = drop && drop.placement !== 'child' && byId.has(drop.id) ? pos(drop.id) : null;
 
   onKeyRef.current = onKey;
   return (
     <div
       ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onPointerDown}
-      onClickCapture={(e) => { if ((e.target as HTMLElement).closest('.mm-handle, .mm-fold, .mm-rel') && Date.now() - (g.current.gestureEnd || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={onContextMenu}
+      onClickCapture={(e) => { if ((e.target as HTMLElement).closest('.mm-handle, .mm-fold, .mm-rel') && Date.now() - (g.current.gestureEnd || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onLostPointerCapture={onPointerUp} onContextMenu={onContextMenu}
       className={`mm-canvas @container relative h-full w-full overflow-hidden outline-none ${connectFrom ? 'cursor-crosshair' : 'cursor-grab'}`}
       aria-label={t('الخريطة الذهنية', 'Mind map')} role="application"
     >
@@ -767,7 +823,7 @@ export function MindMap({ onInspect }: MindMapProps) {
             key={n.id} n={n} p={pos(n.id)} layout={layout} rtl={rtl}
             selected={selected === n.ref} multi={multi.size > 1 && multi.has(n.ref)} match={matchSet.has(n.id)}
             fresh={s.fresh.has(n.ref)} trace={traceRef === n.ref} appear={appeared.current.has(n.id)}
-            dim={!!inPresent && !inPresent.has(n.id)} drop={drag?.over === n.id} ghost={drag?.id === n.id} lifted={lifted === n.id}
+            dim={!!inPresent && !inPresent.has(n.id)} drop={drop?.id === n.id && drop.placement === 'child'} ghost={drag?.id === n.id} lifted={lifted === n.id}
             editing={editing?.id === n.ref} onFold={toggleCollapse}
           />
         )))}
@@ -793,6 +849,11 @@ export function MindMap({ onInspect }: MindMapProps) {
             </button>
           ));
         })()}
+        {insertion && drop && (
+          <div className="mm-drop-line pointer-events-none absolute z-20 rounded-full bg-brand-fill" aria-hidden style={horizontalOrder
+            ? { left: insertion.x + drop.edge * (insertion.w / 2 + 4), top: insertion.y - insertion.h / 2, width: 3 / zoom, height: insertion.h }
+            : { left: insertion.x - insertion.w / 2, top: insertion.y + drop.edge * (insertion.h / 2 + 3), width: insertion.w, height: 3 / zoom }} />
+        )}
         {dragNode && drag && (
           <div className="mm-drag pointer-events-none absolute z-30 rounded-lg px-3 py-1.5 text-[13px] font-medium text-white shadow-xl" style={{ left: drag.x + 8, top: drag.y + 8, background: dragNode.color }}>{dragNode.label}</div>
         )}
@@ -815,7 +876,7 @@ export function MindMap({ onInspect }: MindMapProps) {
           />
         ) : null;
       })()}
-      {selNode && !editing && !drag && !menu && present === null && (
+      {selNode && !editing && !drag && !lifted && !menu && present === null && (
           <NodeToolbar
             n={selNode} design={design} isRoot={selNode.depth === 0}
             onAddChild={() => addChildTopic(selNode.ref)} onAddSibling={() => addSiblingTopic(selNode.ref)} onEdit={() => startEdit(selNode.ref)}
@@ -884,6 +945,13 @@ export function MindMap({ onInspect }: MindMapProps) {
             </>}
             <button className="menu-item" onClick={() => { collapseAll(true); setBarPop(null); }}><FoldVertical size={17} />{t('طي الفروع', 'Fold branches')}</button>
             <button className="menu-item" onClick={() => { collapseAll(false); setBarPop(null); }}><UnfoldVertical size={17} />{t('فتح الفروع', 'Unfold branches')}</button>
+            {hasHtmlTopics && (
+              <button className="menu-item" aria-pressed={s.settings.showHtmlAttributes} onClick={() => {
+                useApp.getState().setSettings({ showHtmlAttributes: !s.settings.showHtmlAttributes }); setBarPop(null);
+              }}>
+                <Tag size={17} />{t('عرض سمات HTML على الخريطة', 'Show HTML attributes on the map')}{s.settings.showHtmlAttributes && <Check size={15} className="ms-auto text-brand" />}
+              </button>
+            )}
             <button className="menu-item" onClick={() => { setMini(!mini); setBarPop(null); }}><MapIcon size={17} />{t('الخريطة المصغرة', 'Mini map')}{mini && <Check size={15} className="ms-auto text-brand" />}</button>
           </BarPop>
         </div>
