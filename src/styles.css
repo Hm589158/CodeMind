@@ -85,6 +85,8 @@ body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--canvas); color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 code, pre, .mono { font-family: var(--font-mono); }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* the program's answer field in the output: its underline shows the focus, no box around the line */
+#program-answer:focus, #program-answer:focus-visible { outline: none; box-shadow: none; border-bottom-color: var(--brand); }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 ::selection { background: color-mix(in srgb, var(--brand) 30%, transparent); }

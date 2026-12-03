@@ -266,7 +266,7 @@ export function Workspace({ id }: { id: string }) {
             <>
               <div className="gutter-h shrink-0 bg-line" role="separator" aria-orientation="horizontal" onPointerDown={(e) => dragSplit(e, 'y')} />
               <div style={{ height: phone ? 'min(50dvh, 320px)' : v.bottom }} className="slide-in relative shrink-0 bg-surface">
-                <button className="icon-btn absolute end-2 top-1.5 z-10" onClick={() => s.setView({ bottomOpen: false })} aria-label={t('إغلاق', 'Close')}><X size={15} /></button>
+                <button className="icon-btn absolute end-2 top-1.5 z-10 bg-panel hover:bg-[var(--hover)]" onClick={() => s.setView({ bottomOpen: false })} aria-label={t('إغلاق', 'Close')}><X size={15} /></button>
                 <BottomPanel tab={consoleTab} setTab={setConsoleTab} onJump={(l) => { setJumpLine(l); if (viewMode === 'map') setViewMode('split'); }} />
               </div>
             </>

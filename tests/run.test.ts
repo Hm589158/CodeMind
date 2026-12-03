@@ -120,6 +120,17 @@ describe('JavaScript and translated programs run like a terminal', () => {
   it('without interaction, a missing answer is empty text (as before)', async () => {
     expect((await runJs('console.log("[" + prompt("q") + "]");', [], false)).stdout).toBe('q[]\n');
   });
+  it('Java: the calculator from a user (Scanner named input, nextDouble, next().charAt(0), close) prints as Java does', async () => {
+    const code = 'import java.util.Scanner;\n\npublic class Calculator {\n    public static void main(String[] args) {\n        Scanner input = new Scanner(System.in);\n        System.out.print("Enter first number: ");\n        double num1 = input.nextDouble();\n        System.out.print("Enter operator (+, -, *, /): ");\n        char op = input.next().charAt(0);\n        System.out.print("Enter second number: ");\n        double num2 = input.nextDouble();\n        if (op == \'+\') {\n            System.out.println(num1 + num2);\n        } else if (op == \'*\') {\n            System.out.println("Result: " + num1 * num2);\n        } else if (op == \'/\') {\n            if (num2 != 0) {\n                System.out.println(num1 / num2);\n            } else {\n                System.out.println("Cannot divide by zero");\n            }\n        } else {\n            System.out.println("Invalid operator");\n        }\n        input.close();\n    }\n}\n';
+    const a = await analyzeCode(code, 'java', 'Main.java');
+    const js = generate(a.root, { lang: 'javascript', sourceLang: 'java', tests: false }).main;
+    const run = async (ans: string[]) => { const r = await runJs(js, ans); expect(r.error).toBeUndefined(); return (r.stdout ?? '').split('\n').slice(3).join('\n'); };
+    expect(await run(['8', '+', '2'])).toBe('10.0\n');
+    expect(await run(['8', '*', '2.5'])).toBe('Result: 20.0\n');
+    expect(await run(['7', '/', '2'])).toBe('3.5\n');
+    expect(await run(['1', '/', '0'])).toBe('Cannot divide by zero\n');
+    expect(await run(['7', '%', '1'])).toBe('Invalid operator\n');
+  });
   for (const [lang, code, answers, want] of [
     ['java', 'import java.util.Scanner;\n\nclass Shop {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        while (true) {\n            System.out.print("Price (0 = done): ");\n            double p = Double.parseDouble(sc.nextLine());\n            if (p == 0) break;\n            System.out.printf("With tax: %.2f%n", p * 1.15);\n        }\n        System.out.println("Bye");\n    }\n}\n', ['10', '0'], 'Price (0 = done): 10\nWith tax: 11.50\nPrice (0 = done): 0\nBye\n'],
     ['csharp', 'using System;\n\nclass Shop {\n    static void Main(string[] args) {\n        Console.Write("Name: ");\n        string name = Console.ReadLine();\n        Console.Write("Age: ");\n        int age = int.Parse(Console.ReadLine());\n        Console.WriteLine("{0} is {1}", name, age);\n        Console.WriteLine($"Next year: {age + 1}");\n    }\n}\n', ['Sara', '20'], 'Name: Sara\nAge: 20\nSara is 20\nNext year: 21\n'],

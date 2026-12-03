@@ -1,5 +1,6 @@
 import type { LangSpec } from './spec';
 import type { SupportLevel } from '../types';
+import { dict } from '../types';
 import { python } from './python';
 import { javascript } from './javascript';
 import { java } from './java';
@@ -17,7 +18,10 @@ export * from './spec';
  */
 export const LANGUAGES: LangSpec[] = [python, javascript, java, kotlin, csharp, cpp, html, css];
 
-export const LANG_BY_ID: Record<string, LangSpec> = Object.fromEntries(LANGUAGES.map((l) => [l.id, l]));
+// node-type tables without inherited keys (a grammar node named `constructor` must not find Object's constructor)
+for (const l of LANGUAGES) l.types = dict(l.types);
+
+export const LANG_BY_ID: Record<string, LangSpec> = dict(Object.fromEntries(LANGUAGES.map((l) => [l.id, l])));
 
 export function langFromFilename(file: string): LangSpec | undefined {
   const ext = file.split('.').pop() || '';

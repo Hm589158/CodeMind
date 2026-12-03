@@ -1,6 +1,6 @@
 import type { Node as TSNode, Tree } from 'web-tree-sitter';
 import type { CNode, Diagnostic, Edge, FileAnalysis, Kind, Param, Range } from './types';
-import { walk } from './types';
+import { dict, walk } from './types';
 import { COMMENT_TYPES, IO_IN, IO_OUT, LANG_BY_ID, type LangSpec } from './languages';
 import { parse } from './parser';
 import { labelOf } from './labels';
@@ -983,14 +983,14 @@ function collectDiagnostics(tree: Tree, max = 50): Diagnostic[] {
 }
 
 /** `cout << a << " " << b` → "a, b" (printed with spaces); `cout << "n=" << n` → one concatenation, so no space is added. */
-const ENTITIES: Record<string, string> = {
+const ENTITIES: Record<string, string> = dict({
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', trade: '™', euro: '€', pound: '£', yen: '¥', cent: '¢',
   hellip: '…', mdash: '—', ndash: '–', laquo: '«', raquo: '»', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', deg: '°', times: '×', divide: '÷',
   middot: '·', bull: '•', larr: '←', rarr: '→', uarr: '↑', darr: '↓', hearts: '♥', check: '✓', sect: '§', para: '¶', plusmn: '±', frac12: '½',
   aacute: 'á', agrave: 'à', acirc: 'â', auml: 'ä', atilde: 'ã', aring: 'å', aelig: 'æ', ccedil: 'ç', eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë',
   iacute: 'í', igrave: 'ì', icirc: 'î', iuml: 'ï', ntilde: 'ñ', oacute: 'ó', ograve: 'ò', ocirc: 'ô', ouml: 'ö', otilde: 'õ', oslash: 'ø',
   uacute: 'ú', ugrave: 'ù', ucirc: 'û', uuml: 'ü', yacute: 'ý', szlig: 'ß', Eacute: 'É', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', Ccedil: 'Ç', Ntilde: 'Ñ',
-};
+});
 const INLINE_TAGS = /^(a|abbr|b|bdi|bdo|cite|code|data|dfn|em|i|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var)$/i;
 const decodeEntities = (t: string) => t.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) =>
   e.startsWith('#x') ? String.fromCodePoint(parseInt(e.slice(2), 16)) : e.startsWith('#') ? String.fromCodePoint(parseInt(e.slice(1), 10)) : ENTITIES[e] ?? m);

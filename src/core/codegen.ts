@@ -1,6 +1,6 @@
 import { convertInterpolation, convertJoin, convertFormat, appendChain, jsIdioms, pyIdioms, typedIdioms, pyMapFilter, foreignLeftovers, setProgramNames } from './idioms';
 import type { CNode, Kind, Param } from './types';
-import { walk } from './types';
+import { dict, walk } from './types';
 import { LANG_BY_ID } from './languages';
 import { generateWeb } from './codegen-web';
 
@@ -130,6 +130,24 @@ function mapCalls(s: string, head: RegExp, fn: (args: string[], m: RegExpExecArr
     out += s.slice(last, m.index) + r; last = j; re.lastIndex = j;
   }
   return out + s.slice(last);
+}
+
+/** Is this (JavaScript) expression a number computed with at least one double (Java/Kotlin types)? */
+function isDoubleExpr(e: string): boolean {
+  const t = e.trim();
+  if (!t || /["'`]/.test(t) || /[^\w\s.+\-*/%()]/.test(t)) return false;
+  const ids = t.match(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g) || [];
+  if (ids.some((id) => !NUM_TYPES.has(id) && id !== 'Math.PI' && id !== 'Math.E')) return false;
+  return ids.some((id) => NUM_TYPES.get(id) === 'float' || id.startsWith('Math.')) || /\d\.\d/.test(t);
+}
+/** Wrap the double parts of a printed value: a whole expression, or the pieces joined to a string with +. */
+function withDoubles(a: string): string {
+  if (isDoubleExpr(a)) return `__dbl(${a})`;
+  const ps = splitTopLevel(a, '+');
+  if (ps.length < 2 || !/^["'`]/.test(ps[0])) return a;
+  let changed = false;
+  const out = ps.map((p) => { if (isDoubleExpr(p)) { changed = true; return `__dbl(${p})`; } return p; });
+  return changed ? out.join(' + ') : a;
 }
 
 /** String.format / "…".format / "…".formatted / string.Format / $"…" in Java, Kotlin, C# and C++ → JavaScript. */
@@ -306,9 +324,10 @@ function concreteType(t: AType | undefined, lang: Target, value?: string, declar
     kotlin: { int: 'Int', float: 'Double', str: 'String', bool: 'Boolean', dict: 'MutableMap<String, Any>', void: 'Unit', any: 'Any' },
     csharp: { int: 'int', float: 'double', str: 'string', bool: 'bool', dict: 'Dictionary<string, object>', void: 'void', any: 'object' },
   };
-  return m[lang]?.[a] ?? a;
+  return (Object.hasOwn(m, lang) && Object.hasOwn(m[lang], a) ? m[lang][a] : undefined) ?? a;
 }
-function boxed(t: string) { return ({ int: 'Integer', double: 'Double', boolean: 'Boolean', char: 'Character', long: 'Long' } as Record<string, string>)[t] || t; }
+const BOXED = dict({ int: 'Integer', double: 'Double', boolean: 'Boolean', char: 'Character', long: 'Long' });
+function boxed(t: string) { return BOXED[t] || t; }
 
 function defaultValue(t: AType | undefined, lang: Target): string {
   const py = lang === 'python';
@@ -355,6 +374,9 @@ let CLASS_NODES = new Map<string, CNode>();
 let FLOAT_VARS = new Set<string>();
 /** C++ source: declared type of each variable (what `cin >> x` reads) */
 let CPP_TYPES = new Map<string, string>();
+/** Java / Kotlin source: number variables (int or float) and the Scanner variables, for running as JavaScript */
+let NUM_TYPES = new Map<string, string>();
+let SCANNERS = new Set<string>();
 const IMPLICIT_THIS_LANGS = ['java', 'kotlin', 'csharp', 'cpp'];
 function qualifyFields(s: string): string {
   if (!IMPLICIT || !IMPLICIT.names.size) return s;
@@ -715,6 +737,10 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (end !== undefined && !/^(["'])\\n\1$/.test(end.trim())) nl = false;
       // (an unfinished line is printed exactly as written: `cout << i << " "` keeps its space)
       const args = (parts ?? (S && nl ? splitPrintArgs(P.args || P.value || '', S) : raw)).map((a) => value(a, L, ctx.self));
+      // Java / Kotlin print a double that is a whole number with ".0" (8 * 2.5 → 20.0): the same when run as JavaScript
+      if (L === 'javascript' && (S === 'java' || S === 'kotlin') && NUM_TYPES.size) {
+        for (let i = 0; i < args.length; i++) { const d = withDoubles(args[i]); if (d !== args[i]) { args[i] = d; ctx.needs.add('jdouble'); } }
+      }
       if (!nl) {
         // the line is not ended: the next output continues on it
         const joined = args.length <= 1 ? `String(${args[0] ?? '""'})` : `[${args.join(', ')}].join(${sep ? value(sep, L) : '" "'})`;
@@ -749,6 +775,8 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       return out;
     }
     case 'call': {
+      // the Scanner is not translated, so neither is closing it
+      if (SRC === 'java' && L !== 'java' && SCANNERS.has(((P.callee || n.name || '').match(/^(\w+)\.close$/) || [])[1] || '')) return out;
       if (SRC === 'cpp' && L !== 'cpp' && /^(?:std::)?getline$/.test(P.callee || n.name || '')) {
         const v = splitTopLevel(P.args || '')[1]?.trim();
         if (v) { out.push(...lines(ctx, depth, L === 'python' ? `${v} = input()` : `${v} = prompt()${semi}`)); return out; }
@@ -1301,6 +1329,16 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
   FLOAT_VARS = new Set<string>();
   CPP_TYPES = new Map<string, string>();
   if (opts.sourceLang === 'cpp') walk(root, (x) => { if (x.kind === 'variable' && x.name && x.props.dataType) CPP_TYPES.set(x.name, abstractType(x.props.dataType) || ''); });
+  NUM_TYPES = new Map<string, string>(); SCANNERS = new Set<string>();
+  if (opts.sourceLang === 'java' || opts.sourceLang === 'kotlin') walk(root, (x) => {
+    const num = (name: string | undefined, type?: string, val?: string) => {
+      const a = abstractType(type) || (val && /^-?\d+\.\d*([eE][-+]?\d+)?[fFdD]?$/.test(val.trim()) ? 'float' : val && /^-?\d+[lL]?$/.test(val.trim()) ? 'int' : undefined);
+      if (name && (a === 'int' || a === 'float')) NUM_TYPES.set(name, a);
+    };
+    if (['variable', 'constant', 'field'].includes(x.kind)) num(x.name, x.props.dataType, x.props.value);
+    for (const prm of x.props.params || []) num(prm.name, prm.type);
+    if (x.name && /^new\s+(?:java\.util\.)?Scanner\s*\(/.test((x.props.value || '').trim())) SCANNERS.add(x.name);
+  });
   if (opts.sourceLang === 'python' || opts.sourceLang === 'javascript') {
     const floatFns = new Set<string>();
     const vars = new Map<string, string>(); // variable → the value it was given
@@ -1410,6 +1448,7 @@ export function generate(root: CNode, opts: GenOptions): GenResult {
         files.push({ path: 'main.test.js', content: [`const assert = require('node:assert');\nconst { ${exported.join(', ')} } = require('./main.js');`, '', ...tests.map((t) => `assert.deepStrictEqual(${expr(t.call, L)}, ${expr(t.expected, L)});`), "console.log('All tests passed');", ''].join('\n') });
       }
       if (ctx.needs.has('intDiv')) head.push('/** Integer division like Java/C#/C++: whole numbers, error on division by zero. */', 'function intDiv(a, b) { if (b === 0) throw new Error("/ by zero"); return Math.trunc(a / b); }', '');
+      if (ctx.needs.has('jdouble')) head.push('/** A double prints like in Java: 20.0, not 20. */', 'function __dbl(v) { return Number.isInteger(v) && Math.abs(v) < 1e7 ? v.toFixed(1) : String(v); }', '');
       break;
     }
     case 'java': {

@@ -523,6 +523,17 @@ try {
       `${focused} | ${out.slice(0, 60)} | ${java.replace(/\n/g, '⏎').slice(0, 400)}`);
   }
 
+  // 13o. topics named like built-in object keys (a Java constructor) open their card instead of crashing the page
+  {
+    await pg.locator('.cm-content').first().click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('class Shop {\n    private String name;\n\n    public Shop(String name) {\n        this.name = name;\n    }\n\n    Shop() {\n    }\n}\n'); await wait(1800);
+    const ctor = pg.locator('[data-key]').filter({ hasText: 'constructor(name' }).first();
+    await ctor.click(); await wait(900);
+    const crashed = await pg.getByText('Something went wrong').count();
+    const param = crashed ? '' : await pg.getByLabel('Parameter name').first().inputValue().catch(() => '');
+    step('Java constructor topic opens its card (no crash)', !crashed && param === 'name', `crashed=${crashed} param=${param}`);
+  }
+
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');
   await wait(900);

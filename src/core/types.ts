@@ -130,7 +130,7 @@ export interface FileAnalysis {
 
 export type SupportLevel = 'full' | 'markup';
 
-export const LEVEL_OF: Record<Kind, number> = {
+export const LEVEL_OF = dict<number>({
   program: 1, file: 1, module: 1, class: 1, interface: 1, struct: 1, enum: 1, table: 1,
   function: 1, // top-level functions; nested functions are demoted in filter
   method: 2, constructor: 2, field: 2, import: 2, constant: 2, element: 2, rule: 2, query: 2,
@@ -138,7 +138,7 @@ export const LEVEL_OF: Record<Kind, number> = {
   try: 3, catch: 3, finally: 3, throw: 3, return: 3, io: 3,
   call: 4, assign: 4, break: 4, continue: 4,
   statement: 5, comment: 5, note: 1,
-};
+} satisfies Record<Kind, number>) as Record<Kind, number>;
 
 export const CONTAINER_KINDS: Kind[] = [
   'program', 'file', 'module', 'class', 'interface', 'struct', 'enum', 'function', 'method', 'constructor',
@@ -195,4 +195,13 @@ export function cloneWithNewIds(n: CNode): CNode {
   const c = cloneNode(n);
   walk(c, (x) => { x.id = newId(); delete x.ranges; x.origin = 'map'; });
   return c;
+}
+
+/**
+ * A lookup table with no inherited keys. A plain object answers `constructor`, `toString`, `__proto__`… with
+ * built-in values, so a topic kind, a node type or a name from the user's code with one of those names would
+ * get a function instead of "not in the table" (opening a constructor's card crashed this way).
+ */
+export function dict<T>(entries: Record<string, T>): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, entries);
 }

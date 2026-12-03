@@ -264,3 +264,20 @@ The user ran a calculator in Python (a `while True` menu with `input()`); it wor
 | 125 | The answers box took a third of a phone screen | On phones the answers are typed in the output only |
 
 Regression tests: `tests/run.test.ts` (15 checks; Python with real Python) and two steps in `e2e/acceptance.mjs` (a JavaScript loop and the Python menu, answered in the output).
+
+## Round 13: an answer that could not be read, a constructor that crashed the page
+
+The user sent two screenshots: their Java calculator in dark mode, where the number they typed in the output was barely visible, and the error page shown after tapping a Java constructor topic to edit it. They asked for both to be fixed, and the same kind of problem everywhere else.
+
+| # | Problem | Fix |
+|---|---|---|
+| 126 | The answer typed in the output used the page background colour as its text colour: nearly invisible in dark mode, faint in light mode | Normal text colour, a coloured underline and caret |
+| 127 | A focus box was drawn around the answer field and covered the question's line | The underline shows the focus; no box |
+| 128 | **Tapping a constructor topic (Java, and any language with constructors) crashed the page**: the card looked up its fields with the topic's kind, and `constructor` found JavaScript's built-in `Object.constructor` | All lookup tables hold only their own keys |
+| 129 | The same trap in the kind names, colours, icons, detail levels, language list and type maps: a class, variable or type named `constructor`, `toString`, `valueOf` or `__proto__` could show wrong labels or break translation | Fixed with the same tables; tested in all eight languages |
+| 130 | HTML text with `&constructor;` was turned into a function's text | Unknown entities stay as written |
+| 131 | The user's Java calculator: `input.close()` stopped the run with an error | Closing a `Scanner` is accepted |
+| 132 | A Java/Kotlin `double` printed `20` instead of `20.0` | Doubles print as in Java |
+| 133 | On a phone the panel's close button covered the "Activity log" tab | The tabs scroll clear of it |
+
+Regression tests: `tests/names.test.ts` (risky names in all eight languages through analysis, map, labels, cards, translation and constructor edits), the user's calculator in `tests/run.test.ts`, and an acceptance step that opens a Java constructor's card.

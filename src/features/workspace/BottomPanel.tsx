@@ -107,7 +107,7 @@ function AnswerField() {
     <input
       ref={ref} id="program-answer" value={v} onChange={(e) => setV(e.target.value)}
       onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); answerInput(v); } }}
-      className="mono inline-block w-[min(24ch,60%)] border-0 border-b-2 border-brand bg-transparent p-0 text-[12.5px] text-ink outline-none max-md:text-[16px]"
+      className="mono inline-block w-[16ch] max-w-full border-0 border-b-2 border-brand bg-transparent p-0 text-[12.5px] text-text caret-brand outline-none placeholder:text-muted focus-visible:outline-none max-md:text-[16px]"
       aria-label={t('إدخال البرنامج: اكتب ثم Enter', 'Program input: type, then press Enter')} placeholder={t('اكتب ثم Enter', 'type, then Enter')}
       autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="send" dir="auto"
     />
@@ -183,8 +183,10 @@ export function BottomPanel({ tab, setTab, onJump }: { tab: BottomTab; setTab: (
   const sum = root ? summarize(root) : null;
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <div className="flex items-center overflow-x-auto border-b border-line pe-12" role="tablist">
-        {shown.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+      <div className="flex items-center overflow-x-auto border-b border-line" role="tablist">
+        {shown.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab shrink-0" onClick={() => setTab(k)}>{l}</button>)}
+        {/* room for the panel's close button, so the last tab can scroll out from under it */}
+        <span aria-hidden className="w-12 shrink-0 self-stretch" />
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {tab === 'output' && f && (f.lang === 'html' || f.lang === 'css') && <div className="flex h-full min-h-0 flex-col"><PreviewFrame /></div>}

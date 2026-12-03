@@ -1,6 +1,6 @@
 {
   "name": "codemind",
-  "version": "2.10.0",
+  "version": "2.10.1",
   "description": "CodeMind — mind maps for code: code ⇄ map in 8 languages",
   "scripts": {
     "grammars": "node scripts/copy-grammars.mjs",
