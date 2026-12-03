@@ -1,5 +1,6 @@
 import type { Node as TSNode } from 'web-tree-sitter';
 import type { CNode, FileAnalysis, Range } from './types';
+import { PLACEHOLDER_NAMES } from './blank';
 import { RETURN_TYPES } from './params';
 import { escapeHtmlText } from './htmlAttrs';
 import { findNode, findParent, walk } from './types';
@@ -86,10 +87,12 @@ function fullLineRange(code: string, r: Range): { start: number; end: number; fu
   return { start: s, end: e, full: false };
 }
 
+/** Moves a generated snippet (its first line at column 0, the rest indented relative to it) to `indent`. */
 function reindent(text: string, indent: string): string {
   const ls = text.split('\n');
-  const minIndent = Math.min(...ls.slice(1).filter((l) => l.trim()).map((l) => l.match(/^\s*/)![0].length), Infinity);
-  return ls.map((l, i) => (i === 0 ? indent + l.trimStart() : l.trim() ? indent + l.slice(Number.isFinite(minIndent) ? minIndent : 0).replace(/^\s*/, (m) => m) : l)).join('\n');
+  const minIndent = Math.min(...ls.filter((l) => l.trim()).map((l) => l.match(/^\s*/)![0].length), Infinity);
+  const cut = Number.isFinite(minIndent) ? minIndent : 0;
+  return ls.map((l) => (l.trim() ? indent + l.slice(cut) : l)).join('\n');
 }
 
 /** Split call arguments at top-level commas. */
@@ -116,6 +119,12 @@ function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode):
     if (langId === 'html') return `<!-- ${text} -->`;
     if (langId === 'css') return `/* ${text} */`;
     return `${LANG_BY_ID[langId]?.comment || '//'} ${text}`;
+  }
+  if (node.kind === 'import' && ['java', 'kotlin', 'csharp', 'cpp'].includes(langId)) {
+    // typed languages: the new import line itself (whole programs collect imports instead)
+    const std: Record<string, string> = { java: 'java.util.List', kotlin: 'kotlin.math.max', csharp: 'System.Linq', cpp: 'cmath' };
+    const mod = !node.props.module || node.props.module === 'math' ? std[langId] : node.props.module;
+    return langId === 'java' ? `import ${mod};` : langId === 'kotlin' ? `import ${mod}` : langId === 'csharp' ? `using ${mod};` : `#include <${mod.replace(/^<|>$/g, '')}>`;
   }
   if (!(GEN_TARGETS as readonly string[]).includes(target)) return null;
   return genSnippet(node, target, 0, unit, inClass);
@@ -316,7 +325,7 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
           changes.push({ start: at, end: at, text: at === code.length && !code.endsWith('\n') ? '\n' + text : text });
         } else if (braces) {
           const kt = langId === 'kotlin';
-          const exc = child.props.exception;
+          const exc = langId === 'cpp' && (!child.props.exception || child.props.exception === 'Exception') ? 'const std::exception&' : child.props.exception;
           const head = child.kind === 'elif' ? `else if (${cond})` : child.kind === 'else' ? 'else' : child.kind === 'catch' ? (kt ? `catch (${child.props.alias || 'e'}: ${exc || 'Exception'})` : `catch (${exc ? exc + ' ' : ''}${child.props.alias || 'e'})`) : 'finally';
           const blockText = `${head} {\n${kidsText ? kidsText + '\n' : ''}${ind}}`;
           if (existingElse && child.kind !== existingElse.kind && existingElse.ranges?.node) {
@@ -330,9 +339,30 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         }
         break;
       }
+      if (child.kind === 'case' && parent.kind === 'switch' && braces) {
+        // a new case goes last in its switch (before `default`), with a break so it never falls through
+        const pr = parent.ranges?.node;
+        if (!pr) throw new Error('Parent has no range');
+        const close = code.lastIndexOf('}', pr.end.index - 1);
+        const ind = lineIndent(code, pr.start.index) + unit;
+        const def = parent.children.find((c) => c.kind === 'case' && (c.props.condition === 'default' || !c.props.condition) && c.ranges?.node);
+        const at = def ? lineStart(code, def.ranges!.node!.start.index) : lineStart(code, close);
+        const cond = child.props.condition || '1';
+        const kidsText = child.children.map((k) => snippetFor(k, langId, unit, inClass)).filter((x): x is string => !!x).map((x) => reindent(x, ind + unit)).join('\n');
+        const text = langId === 'kotlin'
+          ? `${ind}${cond} -> {\n${kidsText ? kidsText + '\n' : ''}${ind}}\n`
+          : `${ind}case ${cond}:\n${kidsText ? kidsText + '\n' : ''}${ind}${unit}break;\n`;
+        changes.push({ start: at, end: at, text });
+        break;
+      }
+      // a new topic's placeholder name must not clash with a name the code already uses
+      if (child.name && ['variable', 'constant', 'field', 'function', 'method', 'class'].includes(child.kind) && PLACEHOLDER_NAMES.has(child.name) && new RegExp(`\\b${child.name}\\b`).test(code)) {
+        let i = 2; while (new RegExp(`\\b${child.name}${i}\\b`).test(code)) i++;
+        child.name = `${child.name}${i}`;
+      }
       const snip = snippetFor(child, langId, unit, inClass);
       if (!snip) { warnings.push(`Code generation for ${LANG_BY_ID[langId]?.name} is AI-assisted; the node was added to the map only.`); break; }
-      if (op.after) {
+      if (op.after && child.kind !== 'import') { // imports always go with the other imports
         // insert right after a given statement, at its indentation (adding "under" a topic that cannot hold children)
         const anchor = findNode(root, op.after);
         const ar = anchor?.ranges?.node;
@@ -380,7 +410,8 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
         if (child.kind === 'import') {
           const imps = kids.filter((k) => k.kind === 'import');
           const last = imps[imps.length - 1];
-          at = last?.ranges?.node ? Math.min(lineEnd(code, last.ranges.node.end.index) + 1, code.length) : 0;
+          const pkg = /^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/))*\s*package\b[^\n]*\n/.exec(code);
+          at = last?.ranges?.node ? Math.min(lineEnd(code, last.ranges.node.end.index) + 1, code.length) : pkg ? pkg[0].length : 0;
           text = snip + '\n';
         } else if (py && !isDecl) {
           // keep statements before a trailing `if __name__ == "__main__":` guard? append at end is fine

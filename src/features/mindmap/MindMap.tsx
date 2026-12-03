@@ -100,9 +100,20 @@ export function MindMap({ onInspect }: MindMapProps) {
   const [zoom, setZoom] = useState(1);
   const [, setTick] = useState(0);
   const tickRaf = useRef(0);
-  const bump = useCallback(() => {
+  const lastBump = useRef(0);
+  const pendingBump = useRef(false);
+  /** very large maps only draw what is near the screen, so they need to re-render while panning */
+  const culling = useRef(false);
+  const bump = useCallback((force = false) => {
     if (tickRaf.current) return;
-    tickRaf.current = requestAnimationFrame(() => { tickRaf.current = 0; setZoom(view.current.k); setTick((x) => x + 1); });
+    const run = () => { tickRaf.current = 0; lastBump.current = performance.now(); setZoom(view.current.k); setTick((x) => x + 1); };
+    // while a finger pans or pinches, the map moves by its CSS transform alone; the rest (zoom label, handles,
+    // mini map) catches up a few times a second, so big maps stay smooth on slow phones
+    const G = g.current;
+    const busy = !force && (G.mode === 'pinch' || (G.mode === 'pan' && G.moved));
+    if (busy && !culling.current) { pendingBump.current = true; return; } // caught up when the finger lifts
+    const wait = busy ? 150 - (performance.now() - lastBump.current) : 0;
+    tickRaf.current = wait > 0 ? window.setTimeout(() => requestAnimationFrame(run), wait) : requestAnimationFrame(run);
   }, []);
   const apply = useCallback((animate = false) => {
     const el = world.current; if (!el) return;
@@ -249,11 +260,12 @@ export function MindMap({ onInspect }: MindMapProps) {
   const [mini, setMini] = useState(false);
   const [present, setPresent] = useState<number | null>(null);
   const pendingEdit = useRef<string | null>(null);
+  const pendingAt = useRef(0);
   const typedAhead = useRef('');
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
   const lastSeed = useRef(0);
-  const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string }>({ n: 0, mode: 'child' });
+  const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean }>({ n: 0, mode: 'child' });
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
   const phone = usePhone();
   const coarse = useCoarse();
@@ -329,18 +341,19 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   // ---------------------------------------------------------------- actions
   const startEdit = (id: string, text?: string) => { const n = laid?.list.find((x) => x.ref === id); if (n) setEditing({ id, text: text ?? n.label }); };
-  const addChildTopic = useCallback((parentRef: string) => {
-    if (design) { const n = addChild(parentRef, 'note'); if (n) pendingEdit.current = n.id; }
-    else setInsertSignal((x) => ({ n: x.n + 1, mode: 'child' })); // code maps: a box to type the new code in
+  // code maps: the + handles and double-clicks add the default pick (if one is chosen), the keyboard opens a box to type in
+  const addChildTopic = useCallback((parentRef: string, useDefault = false) => {
+    if (design) { const n = addChild(parentRef, 'note'); if (n) { pendingEdit.current = n.id; pendingAt.current = Date.now(); } }
+    else setInsertSignal((x) => ({ n: x.n + 1, mode: 'child', useDefault }));
   }, [design]);
-  const addSiblingTopic = useCallback((ref: string) => {
-    if (!root || ref === root.id) return addChildTopic(ref);
+  const addSiblingTopic = useCallback((ref: string, useDefault = false) => {
+    if (!root || ref === root.id) return addChildTopic(ref, useDefault);
     if (design) {
       const before = new Set<string>(); walk(root, (n) => { before.add(n.id); });
       addSibling(ref, 'note');
       const after = currentRoot(useApp.getState());
-      if (after) walk(after, (n) => { if (!before.has(n.id)) pendingEdit.current = n.id; });
-    } else setInsertSignal((x) => ({ n: x.n + 1, mode: 'sibling' }));
+      if (after) walk(after, (n) => { if (!before.has(n.id)) { pendingEdit.current = n.id; pendingAt.current = Date.now(); } });
+    } else setInsertSignal((x) => ({ n: x.n + 1, mode: 'sibling', useDefault }));
   }, [design, root, addChildTopic]);
 
   // ---------------------------------------------------------------- unified gestures (mouse, pen, touch)
@@ -355,6 +368,10 @@ export function MindMap({ onInspect }: MindMapProps) {
     node: MapNode | null; touch: boolean; moved: boolean; armed: boolean; additive: boolean;
     pinch?: { d: number; k: number; wx: number; wy: number };
     timer?: ReturnType<typeof setTimeout>;
+    /** the gesture started on a + handle, a fold button or a relationship label (their own tap still clicks) */
+    onUi?: boolean;
+    /** when the last pan or pinch ended: a button released right after it is not clicked */
+    gestureEnd?: number;
   };
   const g = useRef<G>({ mode: 'none', pts: new Map(), start: { x: 0, y: 0, vx: 0, vy: 0 }, node: null, touch: false, moved: false, armed: false, additive: false });
   const lastTap = useRef<{ key: string | null; t: number; x: number; y: number }>({ key: null, t: 0, x: 0, y: 0 });
@@ -373,6 +390,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const local = (cx: number, cy: number) => { const r = wrap.current!.getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
   const toWorld = (cx: number, cy: number) => { const l = local(cx, cy); return { x: (l.x - view.current.x) / view.current.k, y: (l.y - view.current.y) / view.current.k }; };
   const topicAt = (target: EventTarget | null) => { const el = (target as HTMLElement | null)?.closest?.('.mm-topic') as HTMLElement | null; return el ? byId.get(el.dataset.key || '') || null : null; };
+  const capture = (id: number) => { try { wrap.current?.setPointerCapture(id); } catch { /* synthetic events */ } };
   const startPinch = () => {
     const [a, b] = [...g.current.pts.values()];
     const m = local((a.x + b.x) / 2, (a.y + b.y) / 2);
@@ -381,19 +399,29 @@ export function MindMap({ onInspect }: MindMapProps) {
   const clearTimer = () => { if (g.current.timer) { clearTimeout(g.current.timer); g.current.timer = undefined; } };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.mm-ui')) return;
+    // buttons drawn on the map itself don't stop a pinch or a pan that starts on them
+    const onUi = !!(e.target as HTMLElement).closest('.mm-handle, .mm-fold, .mm-rel');
+    if (!onUi && (e.target as HTMLElement).closest('.mm-ui')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     wrap.current?.focus({ preventScroll: true });
     setBarPop(null);
     const G = g.current;
-    try { wrap.current?.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    // a new touch sequence: forget fingers whose release never arrived
+    if (e.isPrimary) G.pts.clear();
+    if (!onUi) capture(e.pointerId);
     G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (G.pts.size === 2) {
       clearTimer(); setLifted(null); setDrag(null);
+      for (const id of G.pts.keys()) capture(id); // keeps both fingers even if a button under one moves away
       G.mode = 'pinch'; G.moved = true; startPinch();
       return;
     }
     if (G.pts.size > 2) return;
+    if (onUi) {
+      Object.assign(G, { mode: 'pan', node: null, onUi: true, touch: e.pointerType !== 'mouse', moved: false, armed: false, additive: false, start: { x: e.clientX, y: e.clientY, vx: view.current.x, vy: view.current.y } });
+      return;
+    }
+    G.onUi = false;
     const node = topicAt(e.target);
     if (node && connectFrom) {
       if (connectFrom !== node.ref) askText(t('اسم العلاقة (اختياري)', 'Relationship label (optional)')).then((label) => { if (label !== null) addRelation(connectFrom, node.ref, label); });
@@ -424,7 +452,7 @@ export function MindMap({ onInspect }: MindMapProps) {
       return;
     }
     const dist = Math.hypot(e.clientX - G.start.x, e.clientY - G.start.y);
-    if (!G.moved && dist > (G.touch ? 9 : 4)) { G.moved = true; if (!G.armed) clearTimer(); }
+    if (!G.moved && dist > (G.touch ? 9 : 4)) { G.moved = true; if (!G.armed) clearTimer(); if (G.onUi) capture(e.pointerId); }
     if (!G.moved) return;
     if (G.mode === 'node') {
       if ((G.touch && !G.armed) || G.node?.depth === 0) G.mode = 'pan';
@@ -448,13 +476,17 @@ export function MindMap({ onInspect }: MindMapProps) {
     if (!G.pts.has(e.pointerId)) return;
     G.pts.delete(e.pointerId);
     clearTimer();
+    if (pendingBump.current && !G.pts.size) { pendingBump.current = false; bump(true); }
     if (G.mode === 'pinch') {
+      G.gestureEnd = Date.now();
       if (G.pts.size === 1) { const [p0] = [...G.pts.values()]; Object.assign(G, { mode: 'pan', start: { x: p0.x, y: p0.y, vx: view.current.x, vy: view.current.y } }); }
       else if (!G.pts.size) G.mode = 'none';
       return;
     }
     if (G.pts.size) return;
     if (wrap.current) wrap.current.style.cursor = '';
+    if (G.moved) G.gestureEnd = Date.now();
+    if (G.onUi) { G.onUi = false; G.mode = 'none'; return; } // a tap on the button clicks it
     const mode = G.mode; const n = G.node; G.mode = 'none';
     setLifted(null);
     if (e.type === 'pointercancel') { setDrag(null); return; }
@@ -482,7 +514,7 @@ export function MindMap({ onInspect }: MindMapProps) {
         const sp = spotAt(e.clientX, e.clientY);
         if (sp) {
           useApp.getState().select(sp.node.ref);
-          if (sp.mode === 'child' || sp.node.depth === 0) addChildTopic(sp.node.ref); else addSiblingTopic(sp.node.ref);
+          if (sp.mode === 'child' || sp.node.depth === 0) addChildTopic(sp.node.ref, true); else addSiblingTopic(sp.node.ref, true);
           return;
         }
         if (G.touch) { const l = local(e.clientX, e.clientY); zoomAt(1.6, l.x, l.y); }
@@ -521,6 +553,8 @@ export function MindMap({ onInspect }: MindMapProps) {
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
     const mod = e.ctrlKey || e.metaKey;
+    // a topic that never appeared (or one from another map) must not keep swallowing keys
+    if (pendingEdit.current && (!design || Date.now() - pendingAt.current > 2500)) { pendingEdit.current = null; typedAhead.current = ''; }
     if (pendingEdit.current && !mod && !e.altKey && (e.key.length === 1 || e.key === 'Backspace')) {
       // a topic is being created (Tab / Enter): keep the keys for its editor
       e.preventDefault();
@@ -545,6 +579,13 @@ export function MindMap({ onInspect }: MindMapProps) {
     const target = sel || root.id;
     if (e.key === 'Tab') { e.preventDefault(); addChildTopic(target); return; }
     if (!sel) { if (e.key === 'Enter') { e.preventDefault(); st.select(root.id); } return; }
+    if (!design && (e.key === 'Enter' || e.key === 'Backspace') && Date.now() - lastSeed.current < 1500) {
+      // the add box is opening with what was just typed: Enter adds it, Backspace corrects it (never deletes the topic)
+      e.preventDefault();
+      lastSeed.current = e.key === 'Backspace' ? Date.now() : 0; // after Enter, the next keys start a new entry
+      setInsertSignal((x) => (e.key === 'Enter' ? { ...x, n: x.n + 1, submit: true } : { ...x, n: x.n + 1, seed: (x.seed || '').slice(0, -1) }));
+      return;
+    }
     if (e.key === 'Enter') { e.preventDefault(); addSiblingTopic(sel); }
     else if (e.key === 'F2') { e.preventDefault(); startEdit(sel); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteNodes(st.multi.length > 1 ? st.multi : [sel]); }
@@ -574,6 +615,7 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   // ---------------------------------------------------------------- culling for very large maps
   const visible = (() => {
+    culling.current = !!laid && laid.list.length >= 300;
     if (!laid || laid.list.length < 300 || !wrap.current) return null;
     const v = view.current, el = wrap.current, m = 300;
     const x0 = (-v.x - m) / v.k, y0 = (-v.y - m) / v.k, x1 = (el.clientWidth - v.x + m) / v.k, y1 = (el.clientHeight - v.y + m) / v.k;
@@ -598,7 +640,8 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   return (
     <div
-      ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={onContextMenu}
+      ref={wrap} tabIndex={0} onKeyDown={onKey} onPointerDown={onPointerDown}
+      onClickCapture={(e) => { if ((e.target as HTMLElement).closest('.mm-handle, .mm-fold, .mm-rel') && Date.now() - (g.current.gestureEnd || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={onContextMenu}
       className={`mm-canvas @container relative h-full w-full overflow-hidden outline-none ${connectFrom ? 'cursor-crosshair' : 'cursor-grab'}`}
       aria-label={t('الخريطة الذهنية', 'Mind map')} role="application"
     >
@@ -643,17 +686,21 @@ export function MindMap({ onInspect }: MindMapProps) {
           const hasKids = selNode.children.length > 0 || selNode.hidden > 0;
           const gapOuter = (hasKids ? 34 : 18) * inv, gapInner = 18 * inv;
           const outerRight = selNode.side !== -1;
-          const handle = (key: string, x: number, y: number, label: string, on: () => void) => (
+          // a handle never sits on another topic (stacked code topics leave no room below)
+          const r = 6 * inv; // the centre of the handle stays clear of other topics
+          const free = (x: number, y: number) => !(laid?.list || []).some((o) => o.id !== selNode.id && Math.abs(pos(o.id).x - x) < pos(o.id).w / 2 + r && Math.abs(pos(o.id).y - y) < pos(o.id).h / 2 + r);
+          const handle = (key: string, x: number, y: number, label: string, on: () => void) => free(x, y) && (
             <button key={key} className="mm-ui mm-handle absolute" style={{ left: x, top: y, transform: `translate(-50%, -50%) scale(${inv})` }}
-              onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); on(); }}
+              onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); on(); }}
               aria-label={label} title={label}><Plus size={14} strokeWidth={2.6} aria-hidden /></button>
           );
           const childLabel = t('إضافة فكرة فرعية', 'Add a subtopic'), sibLabel = t('إضافة فكرة شقيقة', 'Add a sibling topic');
-          if (selNode.depth === 0) return handle('below', p.x, p.y + p.h / 2 + 20 * inv, childLabel, () => addChildTopic(selNode.ref));
+          if (selNode.depth === 0) return handle('below', p.x, p.y + p.h / 2 + 20 * inv, childLabel, () => addChildTopic(selNode.ref, true));
+          const belowY = p.y + p.h / 2 + 16 * inv, cornerX = p.x + (outerRight ? 1 : -1) * (p.w / 2 - 14 * inv);
           return <>
-            {handle('below', p.x, p.y + p.h / 2 + 16 * inv, childLabel, () => addChildTopic(selNode.ref))}
-            {handle('left', p.x - p.w / 2 - (outerRight ? gapInner : gapOuter), p.y, sibLabel, () => addSiblingTopic(selNode.ref))}
-            {handle('right', p.x + p.w / 2 + (outerRight ? gapOuter : gapInner), p.y, sibLabel, () => addSiblingTopic(selNode.ref))}
+            {free(p.x, belowY) ? handle('below', p.x, belowY, childLabel, () => addChildTopic(selNode.ref, true)) : handle('below', cornerX, belowY, childLabel, () => addChildTopic(selNode.ref, true))}
+            {handle('left', p.x - p.w / 2 - (outerRight ? gapInner : gapOuter), p.y, sibLabel, () => addSiblingTopic(selNode.ref, true))}
+            {handle('right', p.x + p.w / 2 + (outerRight ? gapOuter : gapInner), p.y, sibLabel, () => addSiblingTopic(selNode.ref, true))}
           </>;
         })()}
         {dragNode && drag && (
@@ -664,7 +711,7 @@ export function MindMap({ onInspect }: MindMapProps) {
           if (txt !== null) commitLabel(editNode.ref, txt, { fresh: editing.fresh });
           else if (editing.fresh) useApp.getState().undo(); // Esc on a topic that was just created cancels its creation
           wrap.current?.focus({ preventScroll: true });
-        }} onTab={(txt) => { setEditing(null); commitLabel(editNode.ref, txt, { fresh: editing.fresh }); wrap.current?.focus({ preventScroll: true }); typedAhead.current = ''; pendingEdit.current = pendingEdit.current || '…'; setTimeout(() => { if (pendingEdit.current === '…') pendingEdit.current = null; addChildTopic(editNode.ref); }, 0); }} caretEnd={editing.caretEnd} />}
+        }} onTab={(txt) => { setEditing(null); commitLabel(editNode.ref, txt, { fresh: editing.fresh }); wrap.current?.focus({ preventScroll: true }); typedAhead.current = ''; pendingEdit.current = pendingEdit.current || '…'; pendingAt.current = Date.now(); setTimeout(() => { if (pendingEdit.current === '…') pendingEdit.current = null; addChildTopic(editNode.ref); }, 0); }} caretEnd={editing.caretEnd} />}
       </div>
 
       {/* ------------------------------------------------ floating chrome */}
@@ -831,7 +878,7 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
         <button
           className={`mm-fold mm-ui ${n.collapsed ? 'is-folded' : ''}`} data-side={outer}
           style={{ background: n.collapsed ? n.color : 'var(--surface)', borderColor: n.color, color: n.collapsed ? textOn(n.color) : n.color }}
-          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onFold(n.ref); }}
+          onClick={(e) => { e.stopPropagation(); onFold(n.ref); }}
           aria-label={n.collapsed ? 'expand' : 'collapse'}
         >{n.collapsed ? (n.hidden > 99 ? '99+' : n.hidden || '+') : '−'}</button>
       )}

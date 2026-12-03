@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X } from 'lucide-react';
-import { useApp } from '../../state/store';
+import { MoreHorizontal, Plus, CornerDownRight, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X, ChevronDown, Check } from 'lucide-react';
+import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
-import { addChild, addAfter, deleteNodes, htmlTextTag } from '../../state/actions';
+import { addChild, addAfter, deleteNodes, htmlTextTag, insertPlace } from '../../state/actions';
 import { nodeFromLabel } from '../../core/formats';
 import { langFromFilename } from '../../core/languages';
-import { KIND_NAME, KindIcon, PALETTE } from '../../shared/kinds';
-import type { Kind, UIProps } from '../../core/types';
+import { KIND_NAME, KindIcon } from '../../shared/kinds';
+import { addOptions, cssPicks, htmlPicks, type Pick } from '../../core/addOptions';
+import type { UIProps } from '../../core/types';
 import { BRANCH_COLORS } from './theme';
 import { AttrCard } from './AttrCard';
 import { CodeCard, hasCodeCard } from './CodeCard';
@@ -20,24 +21,24 @@ interface Props {
   n: MapNode; design: boolean; isRoot: boolean;
   onAddChild: () => void; onAddSibling: () => void; onEdit: () => void; onConnect: () => void;
   /** changes each time the insert box should open (Tab = child, Enter = sibling in a code map) */
-  insertSignal?: { n: number; mode: 'child' | 'sibling'; seed?: string };
+  insertSignal?: { n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean };
   onInspect?: (tab?: 'format' | 'details' | 'explain' | 'ai') => void;
   /** Phones: show only the essential actions; the rest live in the actions menu. */
   compact?: boolean; onMore?: () => void;
 }
 
-/** Ready-made elements offered in the add panel of HTML and CSS files. */
-const HTML_PICKS: [string, string, string][] = [
-  ['فقرة', 'Paragraph', '<p>Text</p>'], ['عنوان', 'Heading', '<h2>Title</h2>'], ['رابط', 'Link', '<a href="#">Link</a>'],
-  ['صورة', 'Image', '<img src="image.jpg" alt="">'], ['زر', 'Button', '<button type="button">Button</button>'], ['قائمة', 'List', '<ul></ul>'],
-  ['عنصر قائمة', 'List item', '<li>Item</li>'], ['قسم', 'Section', '<section></section>'], ['حاوية', 'Container', '<div></div>'],
-  ['نموذج', 'Form', '<form></form>'], ['حقل إدخال', 'Input', '<input type="text" name="name">'], ['تسمية', 'Label', '<label for="name">Name</label>'],
-];
-const CSS_PICKS: [string, string, string][] = [
-  ['قاعدة جديدة', 'New rule', '.new-class'], ['اللون', 'Colour', 'color: #1f2937'], ['الخلفية', 'Background', 'background: #ffffff'],
-  ['حجم الخط', 'Font size', 'font-size: 1rem'], ['الحشو', 'Padding', 'padding: 1rem'], ['الهامش', 'Margin', 'margin: 0 auto'],
-  ['زوايا مستديرة', 'Rounded corners', 'border-radius: 8px'], ['صف مرن', 'Flex row', 'display: flex'], ['تباعد', 'Gap', 'gap: 1rem'],
-];
+/** What + adds without asking, per language (the last thing picked in the add panel). */
+const DEFAULTS_KEY = 'cm.addDefault';
+function loadDefaults(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(DEFAULTS_KEY) || '{}') || {}; } catch { return {}; }
+}
+function saveDefaults(d: Record<string, string>) {
+  try { localStorage.setItem(DEFAULTS_KEY, JSON.stringify(d)); } catch { /* private mode: the default lasts for this visit */ }
+}
+
+const COARSE = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+interface Opt { key: string; label: string; icon: ReactNode; title?: string; add: (mode: 'child' | 'sibling') => void }
 
 /** Floating contextual toolbar shown above the selected topic. */
 export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore, insertSignal }: Props) {
@@ -50,23 +51,63 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
   const [mode, setMode] = useState<'child' | 'sibling'>('child');
   const popRef = useRef(pop); popRef.current = pop;
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!insertSignal?.n) return;
-    const seed = insertSignal.seed;
-    // keys typed on the map before the box has focus are appended, so nothing typed is lost
-    if (seed) setTyped(seed); else if (popRef.current !== 'insert') setTyped('');
-    setMode(insertSignal.mode); setPop('insert');
-    requestAnimationFrame(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
-  }, [insertSignal]);
   const [typed, setTyped] = useState('');
   typedRef.current = typed;
   const lang = useApp((s) => langFromFilename(s.project?.activeFile || '')?.id);
+  const targetLang = useApp((s) => s.project?.targetLang);
+  const root = useApp(currentRoot); // options follow the code as it changes
+  const langKey = design ? `design:${targetLang || ''}` : lang || '';
+  const [defaults, setDefaults] = useState(loadDefaults);
+  const defKey = design ? undefined : defaults[langKey];
+  const chooseDefault = (key: string | undefined) => {
+    const d = { ...loadDefaults() };
+    if (key) d[langKey] = key; else delete d[langKey];
+    saveDefaults(d); setDefaults(d);
+  };
+  /** Only what can be added at that place, in that language. */
+  const optionsFor = (m: 'child' | 'sibling'): Opt[] => {
+    void root;
+    const place = insertPlace(n.ref, isRoot ? 'child' : m);
+    if (!place) return [];
+    const web = (picks: Pick[]): Opt[] => picks.map(([ar, en, snip]) => ({
+      key: en, label: t(ar, en), title: snip,
+      icon: <span className="min-w-[1.6rem] shrink-0 font-mono text-[11px] text-brand">{snip.match(/^<(\w+)/)?.[1] || (/^[\w-]+:\s/.test(snip) ? ':' : '{ }')}</span>,
+      add: (md) => { const nd = nodeFromLabel(snip); const ex = { name: nd.name, props: nd.props, children: nd.children }; if (md === 'sibling' && !isRoot) addAfter(n.ref, nd.kind, ex); else addChild(n.ref, nd.kind, ex); },
+    }));
+    if (!design && lang === 'html') return web(htmlPicks(place));
+    if (!design && lang === 'css') return web(cssPicks(place));
+    return addOptions(design ? targetLang : lang, place, design).map((kind) => ({
+      key: kind, label: t(...(KIND_NAME[kind] || [kind, kind])), icon: <KindIcon kind={kind} />,
+      add: (md) => { if (md === 'sibling' && !isRoot && !design) addAfter(n.ref, kind); else addChild(n.ref, kind); },
+    }));
+  };
+  const childOpts = optionsFor('child');
+  const childDefault = defKey ? childOpts.find((o) => o.key === defKey) : undefined;
+  const latest = useRef(optionsFor); latest.current = optionsFor;
+  const defRef = useRef(defKey); defRef.current = defKey;
+  useEffect(() => {
+    if (!insertSignal?.n) return;
+    // the + handles and double-clicks add the default pick straight away, when it fits there
+    if (insertSignal.useDefault && defRef.current) {
+      const o = latest.current(insertSignal.mode).find((x) => x.key === defRef.current);
+      if (o) { o.add(insertSignal.mode); setPop(null); return; }
+    }
+    const seed = insertSignal.seed;
+    // Enter typed before the box had focus adds what was typed
+    if (insertSignal.submit) { insertTyped(seed ?? typedRef.current, insertSignal.mode); return; }
+    // keys typed on the map before the box has focus are appended, so nothing typed is lost
+    if (seed) setTyped(seed); else if (popRef.current !== 'insert') setTyped('');
+    setMode(insertSignal.mode); setPop('insert');
+    // phones: the list opens without the on-screen keyboard covering it (tap the box to type)
+    if (COARSE() && !seed) return;
+    requestAnimationFrame(() => { const el = inputRef.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  }, [insertSignal]);
   const example = lang === 'html' ? '<p>Hello</p>' : lang === 'css' ? 'color: teal' : lang === 'python' ? 'print(total)' : 'if x > 0';
-  const insertTyped = () => {
-    const v = typed.trim(); if (!v) return;
+  const insertTyped = (text = typed, m = mode) => {
+    const v = text.trim(); if (!v) return;
     const node = nodeFromLabel(v);
     const extra = { name: node.name, props: node.props, children: node.children };
-    if (mode === 'sibling' && !isRoot) addAfter(n.ref, node.kind, extra); else addChild(n.ref, node.kind, extra);
+    if (m === 'sibling' && !isRoot) addAfter(n.ref, node.kind, extra); else addChild(n.ref, node.kind, extra);
     setTyped(''); setPop(null); setMode('child');
   };
   const detected = typed.trim() ? nodeFromLabel(typed.trim()).kind : null;
@@ -75,7 +116,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
               {!design && (
                 <form className="col-span-2 mb-1" onSubmit={(e) => { e.preventDefault(); insertTyped(); }}>
                   <input
-                    ref={inputRef} autoFocus className="field h-9 w-full font-mono text-[12.5px] max-md:h-11 max-md:text-[16px]" value={typed} onChange={(e) => setTyped(e.target.value)}
+                    ref={inputRef} autoFocus={!COARSE()} className="field h-9 w-full font-mono text-[12.5px] max-md:h-11 max-md:text-[16px]" value={typed} onChange={(e) => setTyped(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setPop(null); } }}
                     placeholder={`${t('اكتب كودًا أو نصًا، مثل', 'Type code or text, e.g.')} ${example}`} aria-label={t('العنصر الجديد', 'New element')}
                   />
@@ -86,17 +127,22 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
                   </span>
                 </form>
               )}
-              {!design && (lang === 'html' || lang === 'css') && (lang === 'html' ? HTML_PICKS : CSS_PICKS).map(([ar, en, snip]) => (
-                <button key={en} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-start text-[12.5px] hover:bg-hover" title={snip}
-                  onClick={() => { const nd = nodeFromLabel(snip); const ex = { name: nd.name, props: nd.props, children: nd.children }; if (mode === 'sibling' && !isRoot) addAfter(n.ref, nd.kind, ex); else addChild(n.ref, nd.kind, ex); setPop(null); }}>
-                  <span className="w-[1.6rem] shrink-0 font-mono text-[11px] text-brand">{snip.match(/^<(\w+)/)?.[1] || (snip.startsWith('.') ? '{ }' : ':')}</span>{t(ar, en)}
-                </button>
-              ))}
-              {(design || (lang !== 'html' && lang !== 'css')) && PALETTE.map((kind: Kind) => (
-                <button key={kind} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-start text-[12.5px] hover:bg-hover" onClick={() => { if (mode === 'sibling' && !isRoot && !design) addAfter(n.ref, kind); else addChild(n.ref, kind); setPop(null); }}>
-                  <KindIcon kind={kind} />{t(...(KIND_NAME[kind] || [kind, kind]))}
-                </button>
-              ))}
+              {optionsFor(mode).map((o) => {
+                const isDef = !design && o.key === defKey;
+                return (
+                  <button key={o.key} title={o.title} aria-current={isDef ? 'true' : undefined}
+                    className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-start text-[12.5px] max-md:py-2.5 ${isDef ? 'bg-brand-soft text-brand' : 'hover:bg-hover'}`}
+                    onClick={() => { o.add(mode); if (!design) chooseDefault(o.key); setPop(null); }}>
+                    {o.icon}<span className="min-w-0 flex-1 truncate">{o.label}</span>{isDef && <Check size={13} aria-label={t('الافتراضي', 'default')} />}
+                  </button>
+                );
+              })}
+              {!design && (
+                <p className="col-span-2 mt-1 flex items-center gap-2 border-t border-line px-1 pt-1.5 text-[11.5px] text-muted">
+                  <span className="flex-1">{defKey ? t('ما تختاره يصبح ما يضيفه زر +', 'What you pick becomes what + adds') : t('اختر عنصرًا ليضيفه زر + مباشرة في المرات القادمة', 'Pick one and + will add it directly next time')}</span>
+                  {defKey && <button className="underline hover:text-text" onClick={() => chooseDefault(undefined)}>{t('اسأل دائمًا', 'Always ask')}</button>}
+                </p>
+              )}
             </div>
   );
   const style = (ui: UIProps) => useApp.getState().setStyle(n.ref, ui);
@@ -111,7 +157,12 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       <div className="pill mm-scroll flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
         <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ borderInlineStart: `3px solid ${n.color}` }} dir="auto">{n.label}</span>
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
-        {design ? <Btn icon={Plus} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
+        {design ? <Btn icon={Plus} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <>
+          {childDefault
+            ? <button className="icon-btn w-auto gap-1 px-2 text-[12px] font-medium" title={`${t('إضافة', 'Add')} ${childDefault.label}`} aria-label={`${t('إضافة', 'Add')} ${childDefault.label}`} onClick={() => { childDefault.add('child'); setPop(null); }}><Plus size={15} aria-hidden />{childDefault.icon}</button>
+            : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
+          {childDefault && <button className={`icon-btn w-6 pointer-coarse:w-8 ${pop === 'insert' ? 'bg-brand-soft text-brand' : ''}`} title={`${t('اختر ما تضيفه', 'Choose what to add')} (Tab)`} aria-label={`${t('اختر ما تضيفه', 'Choose what to add')} (Tab)`} aria-expanded={pop === 'insert'} onClick={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }}><ChevronDown size={15} /></button>}
+        </>}
         {design && !isRoot && <Btn icon={CornerDownRight} label={`${t('فكرة شقيقة', 'Sibling topic')} (Enter)`} on={onAddSibling} />}
         {design && !compact && <Btn icon={Shapes} label={t('إدراج عنصر برمجي', 'Insert code element')} on={() => setPop(pop === 'insert' ? null : 'insert')} active={pop === 'insert'} />}
         <Btn icon={Pencil} label={`${t('تحرير النص', 'Edit text')} (F2)`} on={onEdit} />

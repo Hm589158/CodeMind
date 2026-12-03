@@ -3,7 +3,7 @@
 Environment: Linux, Node 22, Python 3, javac, g++, .NET 8 SDK, Chromium (Playwright). `kotlinc` is not available, so generated Kotlin is syntax-checked with the Tree-sitter grammar instead of being compiled. The same tests run on GitHub (Checks workflow) on every push.
 
 ## Unit and integration tests — `npm test`
-**145 / 145 passing** across 11 files:
+**153 / 153 passing** across 12 files:
 
 | File | What it covers |
 |---|---|
@@ -16,6 +16,7 @@ Environment: Linux, Node 22, Python 3, javac, g++, .NET 8 SDK, Chromium (Playwri
 | `web.test.ts` | HTML and CSS: round trips of the samples, idea map → page + stylesheet, program → page whose script prints the same output, typed web topics (and prose never mistaken for CSS), live-sync snippets, editing elements, attributes and CSS rules from the map, labels showing every attribute, the sandboxed preview builder |
 | `idioms.test.ts` | Language idioms in translation: modern JavaScript (template literals, private fields, getters, arrow functions) and typical Java (interfaces, generic lists, `String.format`, `StringBuilder`) translated and run with the same output; untranslated lines reported; the bundled Java, Kotlin, C# and C++ examples run as JavaScript with the same output as the real compilers; integer division; every bundled example translated into C#, Java and C++ is compiled and run with the real compilers and compared with the original program's output (11 language pairs) |
 | `weblinks.test.ts` | HTML ⇄ CSS ⇄ JavaScript: rules that apply to an element (classes, ids, tags, `@media`), editing/adding rules, JavaScript that uses an element, event handlers, ids, classes, `<link>`/`<script>` added to the page |
+| `addOptions.test.ts` | The add panel: in every place of a sample in each of the six programming languages (file, class, function, loop, if, try, switch), every option it offers is added — inside the block and right after a statement — and must give valid code (Python's own parser and Node for Python and JavaScript); every HTML and CSS pick in `<head>`, `<body>`, lists, forms, tables, paragraphs and rules |
 | `templates.test.ts` | Program templates generate working code |
 | `perf.test.ts` | A ~12,000-line file, incremental re-analysis, editing and regenerating 1,000 functions |
 
@@ -25,6 +26,9 @@ landing page with a live map · demo translated to Kotlin · code → map · top
 
 **Phone and touch: 29 / 29 passing** (`e2e/touch.mjs`, iPhone 13 emulation with real touch events):
 tip for touch users · bottom navigation · tap selects · compact toolbar · double-tap edits · 16px editor (no iOS zoom) · swipe on a topic pans · long-press opens the actions sheet · adding a subtopic from the sheet · typing a topic · a new topic is shown without pushing its parent off screen · long-press + drag moves a topic · pinch zoom · double-tap zoom · outline as a bottom sheet · backdrop closes it · map bar fits the screen · the code-map add panel is fully on screen · adding code under a statement on a phone · page header fits the screen · every main page fits an iPhone SE screen · on an iPhone SE the topic toolbar, the language menu and every tab of the element card stay on screen · no page errors.
+
+**Smooth control on a phone: 28 / 28 passing** (`e2e/smooth.mjs`, iPhone 13 emulation, real touch events, CPU 4× slower, a 241-topic map):
+pan follows the finger to ±3 px at 60 fps (95% of frames within 17 ms) with no task blocking 200 ms · the page itself never scrolls or zooms · a shaky tap still selects and does not move the map, in about 60 ms · pinch zooms by exactly the finger spread and keeps the spot between the fingers under them (0 px off) at 30 fps, and back out · long-press lifts a topic, the dragged topic follows the finger (3 px), the map stays still, no text gets selected · + handles below and beside a topic and double-tap beside it add subtopics and siblings · the code-map add list offers only what fits (Python), opens without the keyboard, the picked kind becomes what + adds, the arrow opens the list again · no page errors.
 
 See also the [usability test report](USABILITY_REPORT.md) for the exploratory testing and the problems it found.
 

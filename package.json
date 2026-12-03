@@ -9,7 +9,8 @@
     "preview": "vite preview --port 4173",
     "test": "vitest run",
     "test:server": "cd server && npm test",
-    "test:e2e": "node e2e/acceptance.mjs http://localhost:4173/ && node e2e/touch.mjs http://localhost:4173/ && node e2e/a11y.mjs http://localhost:4173/",
+    "test:e2e": "node e2e/acceptance.mjs http://localhost:4173/ && node e2e/touch.mjs http://localhost:4173/ && node e2e/smooth.mjs http://localhost:4173/ && node e2e/a11y.mjs http://localhost:4173/",
+    "test:smooth": "node e2e/smooth.mjs http://localhost:4173/",
     "typecheck": "tsc --noEmit -p .",
     "test:a11y": "node e2e/a11y.mjs http://localhost:4173/"
   },

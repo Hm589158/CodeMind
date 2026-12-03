@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6 — Adding and touch control
+- **+ handles** around the selected topic: + below adds a subtopic, + beside it a sibling (as in Mindomo); they never cover another topic.
+- **The add panel offers only what fits** the language and the place: class members inside a class, `else`/`catch`/`case` only where they belong, no Switch or constants in Python, no statements at the top of Java/C# files, head elements inside `<head>`, list items inside lists, CSS properties only inside a rule. Every option is tested to give valid code in all six languages (checked with Python's own parser and Node for JavaScript).
+- **A default pick:** what you choose in the panel becomes what + (and the + handles) adds straight away; the arrow next to + opens the list to change it, "Always ask" turns it off.
+- **Smoother on phones:** panning a 240-topic map now runs at 60 fps on a 4× slower phone (was 20), pinching at 30 (was 15); a pinch or a swipe that starts on a + or fold button works; a finger lost by the browser no longer blocks the next pinch; invisible fold buttons no longer catch taps; the add list opens without raising the on-screen keyboard.
+- Fast typing on a code topic: Enter and Backspace typed before the add box has focus go to the box (Backspace used to delete the topic).
+- Fixes: Python blocks added after a statement lost their indentation; new variables no longer clash with names in the code; imports in Java, Kotlin, C# and C++; a `case` added to a switch; class fields in JavaScript; C++ catch clauses.
+- An open tab offers a new version of the site when one is published.
+
 ## 2.5 — HTML developer pass
 - Nothing lost on the map: entities, text around inline tags, comments, style and script content.
 - New HTML files start with the page skeleton; the HTML example is a working site (page, stylesheet, script).

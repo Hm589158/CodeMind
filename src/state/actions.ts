@@ -4,6 +4,8 @@ import type { CNode, FileAnalysis, Kind, NodeProps } from '../core/types';
 import { newId, findNode, findParent, cloneWithNewIds, walk } from '../core/types';
 import type { EditOp, PatchResult } from '../core/sync';
 import { labelOf } from '../core/labels';
+import { blankNode as coreBlank } from '../core/blank';
+import type { Place } from '../core/addOptions';
 import { formatParams } from '../core/params';
 import { langFromFilename, LANG_BY_ID } from '../core/languages';
 import { trNow } from '../shared/i18n';
@@ -18,18 +20,7 @@ export function activeAnalysis(): FileAnalysis | null {
 }
 
 export function blankNode(kind: Kind, extra: Partial<CNode> = {}): CNode {
-  const defaults = {
-    if: { condition: 'x > 0' }, elif: { condition: 'x < 0' }, while: { condition: 'i < 10' }, for: { iterVar: 'i', rangeStart: '0', rangeEnd: '10', rangeStep: '1' },
-    variable: { value: '0' }, constant: { value: '1' }, assign: { op: '=', value: '1' }, return: { value: 'result' }, io: { direction: 'out', args: '"Hello"' },
-    call: { callee: 'myFunction', args: '' }, function: { params: [] }, method: { params: [] }, catch: { exception: 'Exception', alias: 'e' }, throw: { value: '"error"' },
-    statement: { text: '' }, comment: { text: 'TODO' }, note: {}, field: { dataType: 'int' }, switch: { condition: 'x' }, case: { condition: '1' },
-    element: { tag: 'div', attrs: 'class="card"' }, rule: { selector: '.card' },
-  } as unknown as Partial<Record<Kind, NodeProps>>;
-  const names = { function: 'myFunction', method: 'myMethod', class: 'MyClass', variable: 'x', constant: 'LIMIT', assign: 'x', field: 'value', io: 'print', call: 'myFunction', note: trNow('فكرة', 'Idea'), import: 'math', element: 'div.card', rule: '.card' } as unknown as Partial<Record<Kind, string>>;
-  const n: CNode = { id: newId(), kind, name: names[kind], props: { ...(defaults[kind] || {}) }, children: [], origin: 'map', ...extra };
-  if (kind === 'import') n.props.module = 'math';
-  n.label = labelOf(n);
-  return n;
+  return coreBlank(kind, { ...(kind === 'note' && !extra.name ? { name: trNow('فكرة', 'Idea') } : {}), ...extra });
 }
 
 // ---------------------------------------------------------------- code-linked edits
@@ -178,6 +169,21 @@ export function canHoldCode(n: CNode): boolean {
   if (['file', 'program', 'module', 'class', 'struct', 'interface', 'function', 'method', 'constructor', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'finally', 'switch', 'case', 'rule'].includes(n.kind)) return true;
   if (n.kind === 'element') return !/^(meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr|title|script|style)$/i.test(n.props.tag || '');
   return false;
+}
+
+/** Where code added from this topic goes (inside it, or next to it): what the add panel needs to offer the right things. */
+export function insertPlace(ref: string, mode: 'child' | 'sibling'): Place | null {
+  const root = currentRoot(S()); if (!root) return null;
+  const n = findNode(root, ref); if (!n) return null;
+  let c: CNode = n;
+  if (mode === 'sibling' || (!isDesign() && !canHoldCode(n))) {
+    let a: CNode | null = n;
+    while (a && a.props.inline) a = findParent(root, a.id);
+    c = (a && findParent(root, a.id)) || n;
+  }
+  const chain: string[] = [];
+  for (let x: CNode | null = c; x; x = findParent(root, x.id)) chain.push(x.kind);
+  return { container: c.kind, chain, siblings: c.children.map((k) => k.kind), tag: c.props.tag, childTags: c.children.filter((k) => k.kind === 'element').map((k) => k.props.tag || '') };
 }
 
 /** Add code right after a topic (Enter in a code map). */

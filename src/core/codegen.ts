@@ -521,7 +521,9 @@ function genNode(n: CNode, depth: number, ctx: Ctx): string[] {
       if (n.kind !== 'field' && ctx.declared.has(name)) { out.push(...lines(ctx, depth, `${name} = ${v}${semi}`)); return out; }
       if (n.kind !== 'field') ctx.declared.add(name);
       if (L === 'javascript') {
-        out.push(...lines(ctx, depth, `${isConst ? 'const' : 'let'} ${name} = ${v};`));
+        // a snippet added straight into a class body is a class field
+        if (ctx.inClass && depth === 0) out.push(...lines(ctx, depth, `${isConst ? 'static ' : ''}${name} = ${v};`));
+        else out.push(...lines(ctx, depth, `${isConst ? 'const' : 'let'} ${name} = ${v};`));
         return out;
       }
       if (kt) {

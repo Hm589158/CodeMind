@@ -150,3 +150,25 @@ Playing an HTML developer: writing a page by hand (meta tags, navigation, a form
 | 65 | HTML comments added from the map were written without `-->` (CSS without `*/`) | Written as `<!-- … -->` and `/* … */` |
 
 Regression tests: `tests/web.test.ts` (entities, inline text, comments, style/script hints, adding inside empty elements and `<body>`, escaping, the example site) and a desktop browser step replaying the developer's session (skeleton, elements and list items from the map, escaped text, a submit handler running in the preview); the HTML example's page + CSS + JS is checked in the preview.
+
+## Round 7: adding things and touch control
+
+The user asked for visible Mindomo-style adding (beside = sibling, below = subtopic), an add panel showing only what can be added to that topic in that language, a default pick so + does not open the list every time, and tests of how smooth the map is to control by touch. A new suite (`e2e/smooth.mjs`) measures it on an emulated iPhone 13 with real touch events and a CPU 4× slower than the test machine, on a 241-topic map.
+
+| # | Problem | Fix |
+|---|---|---|
+| 66 | Adding a sibling or subtopic by touch was invisible: only a double-tap on the right empty spot did it | + handles beside and below the selected topic; they sit under the topics and skip spots another topic occupies |
+| 67 | The add panel offered every kind of code everywhere (Function, Class, Method… in an HTML file; Switch in Python; statements at the top of a Java file) | Only what fits the language and the place is offered; each option is tested to give valid code |
+| 68 | + opened the list every time | The last pick is the default for that language; the arrow next to + changes it |
+| 69 | **Panning a big map ran at about 20 fps on a slow phone, pinching at 15**: every finger movement redrew all topics and links | While a finger moves, the map moves by its transform alone and redraws when the finger lifts: 60 fps and 30 fps |
+| 70 | A pinch did nothing when a finger landed on a + or a fold button | Buttons drawn on the map let two-finger gestures and swipes through; their own tap still works |
+| 71 | After a finger's release was lost, every later pinch was ignored | A new touch starts with a clean slate |
+| 72 | Invisible fold buttons caught taps meant for the + handle next to them | Hidden fold buttons don't take taps |
+| 73 | On phones the add list raised the on-screen keyboard over itself | The keyboard only opens when you tap the text box |
+| 74 | **Typing fast on a code topic: an Enter typed before the box had focus opened a new empty box, a Backspace deleted the topic** | Both go to the box being opened |
+| 75 | Python blocks (`for`, `if`, `def`) added right after a statement lost their inner indentation — Python's own parser rejects the result; the Tree-sitter check did not notice | Fixed, and the test now uses Python's own parser |
+| 76 | A new variable named `x` broke JavaScript when the code already used `x` | New topics get a free name (`x2`) |
+| 77 | Imports in Java, Kotlin, C# and C++, a `case` in a switch, a field in a JavaScript class, a C++ `catch` were not written or were invalid | Written correctly |
+
+Regression tests: `tests/addOptions.test.ts` (every offered option in every place, six languages, plus HTML and CSS picks) and `e2e/smooth.mjs` (28 checks).
+

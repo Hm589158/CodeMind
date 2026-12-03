@@ -24,8 +24,8 @@ From **My projects**:
 ## 4. Building a map
 | Action | How |
 |---|---|
-| Add a subtopic | `Tab`, the + button, or **double-click just below** a topic |
-| Add a sibling topic | `Enter`, or **double-click just beside** a topic (left or right) |
+| Add a subtopic | `Tab`, the + button, the **+ below** the selected topic, or **double-click just below** a topic |
+| Add a sibling topic | `Enter`, the **+ beside** the selected topic, or **double-click just beside** a topic (left or right) |
 | Edit the text | Double-click, `F2`, or just start typing |
 | Fold / unfold a branch | `Space` or the circle next to the topic |
 | Delete | `Delete` |
@@ -46,8 +46,10 @@ From **My projects**:
 | More actions (add, colour, fold, connect, delete…) | Long-press, or ⋯ in the topic toolbar |
 | Move a topic | Long-press, then drag onto the new parent |
 | Pan / zoom | Swipe / pinch with two fingers |
-| Add a subtopic / sibling | Double-tap just below / just beside a topic |
+| Add a subtopic / sibling | Tap the + below / beside the selected topic, or double-tap just below / just beside a topic |
 | Zoom in on a spot | Double-tap the empty background |
+
+**Adding code in a code map:** the + button opens a list of what can be added *there* — in that language and at that place (methods and fields in a class, `else` under an `if`, `case` in a switch, head elements in `<head>`, list items in a list, properties in a CSS rule…). What you pick becomes the default: from then on + and the + handles add it straight away. The arrow next to + opens the list to choose something else; "Always ask" goes back to opening the list. You can also just type code: `Enter` adds it.
 
 On phones the panels (outline, details, explain, assistant, checks) open from the bottom navigation as sheets; tap outside a sheet to close it. CodeMind can be installed on the home screen from the browser's share/install menu.
 

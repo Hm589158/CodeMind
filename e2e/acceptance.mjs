@@ -331,8 +331,10 @@ try {
     const txt = await ed3.innerText();
     step('code maps: Tab under a statement adds code right after it', /const price = 4;\s*console\.log\("added"\);\s*console\.log\(price \* 2\)/.test(txt), txt.replace(/\n/g, ' | ').slice(0, 120));
     await pg.locator('[data-key]', { hasText: 'price * 2' }).first().click(); await wait(900);
-    await pg.keyboard.type('let done = true'); await pg.keyboard.press('Enter'); await wait(1500);
+    await pg.keyboard.type('let done = true');
+    await pg.keyboard.press('Enter'); await wait(1500);
     const txt2 = await ed3.innerText();
+    if (process.env.DEBUG_SHOTS && !/let done/.test(txt2)) await pg.screenshot({ path: process.env.DEBUG_SHOTS + '/typing-fail.png' });
     step('code maps: just typing on a selected topic adds code after it', /console\.log\(price \* 2\);\s*let done = true;/.test(txt2), txt2.replace(/\n/g, ' | ').slice(0, 160));
   }
 
