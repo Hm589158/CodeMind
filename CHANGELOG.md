@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.1 — Reordering topics, duplicating, shorter HTML topics (contributed)
+- **Drag to reorder:** dragging a topic next to another one places it before or after it (a line shows where); dropping onto the middle of a topic that can hold it makes it a subtopic. Works in idea maps and in code maps, including HTML elements on one line; a topic is never dropped into its own branch.
+- **Duplicate** puts the copy right after the original (in code: the same lines, right below).
+- **Show HTML attributes on the map** (map bar ⋯ menu, in maps with HTML elements): turn it off to show only `<p>`, `<div>`…; the attributes stay in the element's card. Long attribute values grow into a box while you edit them.
+- A long-press on a phone selects the topic when the finger is lifted, so the toolbar no longer appears under the finger mid-drag. A move or duplicate made while the code was still being re-read is refused with a message instead of editing the wrong lines.
+- **License:** CodeMind is now source-available: free to use, change and share; selling it, or offering it in a paid product or hosted service, needs the copyright holder's written permission. Versions released before stay under MIT.
+
 ## 2.9 — Writing a program from the map
 A developer's session in every language (a small project built only from the map: Python, JavaScript, Java, Kotlin, C#, C++, HTML, CSS) turned up 30 problems; all are fixed.
 - **Type straight away:** a topic added from the add panel is selected and its card opens with the first field ready to type in (on a phone the card opens without raising the keyboard). `Enter` saves and returns to the map, so `Tab`/`Enter` keep adding; `Esc` cancels. The card no longer covers the selected topic.

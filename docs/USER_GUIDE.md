@@ -30,10 +30,10 @@ From **My projects**:
 | Fold / unfold a branch | `Space` or the circle next to the topic |
 | Delete | `Delete` |
 | Move around | Arrow keys |
-| Move a topic | Drag it onto its new parent |
+| Move a topic | Drag it onto its new parent, or next to a topic to place it before / after it (a line shows where) |
 | Connect two topics with an arrow | "Connect to another topic", then click the second topic |
 | Colour, shape, icon, note | Buttons in the selected topic's toolbar |
-| Copy / paste / duplicate | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` |
+| Copy / paste / duplicate | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` (the copy goes right after the original) |
 | Search | `Ctrl+F` |
 | Fit to screen / zoom | `Ctrl+0` / `Ctrl +` and `Ctrl −`, or the wheel with `Ctrl` |
 | Pan the canvas | Drag the background or scroll with the wheel |
@@ -61,6 +61,8 @@ From **My projects**:
 On phones the panels (outline, details, explain, assistant, checks) open from the bottom navigation as sheets; tap outside a sheet to close it. CodeMind can be installed on the home screen from the browser's share/install menu.
 
 **Layouts:** balanced (branches around the centre), branches right, branches left, org chart, tree (an indented outline, like a file tree), top-down tree (a compact tree from the top, oval topics, straight lines). Both trees are also in the view menu next to Mind map. In the tree, the + on the right adds a subtopic and the + below adds a sibling.
+
+**HTML maps:** "Show HTML attributes on the map" in the map bar's ⋯ menu switches between full topics (`<p#lead.intro> Hello`) and tags only (`<p>`); the attributes are always in the element's card.
 
 **The + buttons** show what they add: a box indented under the topic = subtopic, a box next to it on the same branch = sibling.
 

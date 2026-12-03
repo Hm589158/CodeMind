@@ -3,14 +3,14 @@
 Environment: Linux, Node 22, Python 3, javac, g++, .NET 8 SDK, Chromium (Playwright). `kotlinc` is not available, so generated Kotlin is syntax-checked with the Tree-sitter grammar instead of being compiled. The same tests run on GitHub (Checks workflow) on every push.
 
 ## Unit and integration tests — `npm test`
-**173 / 173 passing** across 13 files:
+**177 / 177 passing** across 13 files:
 
 | File | What it covers |
 |---|---|
 | `analyze.test.ts` | Samples in all 8 languages parse without errors; semantics (parameters, types, relations); error reporting; incremental parsing; language detection |
 | `codegen.test.ts` | A complete program generated in six languages, compiled/run and checked against expected output and generated tests (Python, JS, Java, C++); completeness checks |
 | `roundtrip.test.ts` | Code → map → code in the same language; translation between languages that is run (Python→JS/Java, JS→C++, Java→Python, C++→JS, Kotlin→Python); every sample translated into every target language as valid code (36 combinations) |
-| `sync.test.ts` | Map edits become syntactically valid code patches in Python, JS, Java, C++, C#, Kotlin; code added after a statement (Python, JavaScript, HTML) runs; a function's parameters, return type and name changed in all six languages; every call updated when a parameter is added or removed |
+| `sync.test.ts` | Topics reordered before/after a sibling (Python, keeping indentation) and moved or duplicated in HTML on one line; map edits become syntactically valid code patches in Python, JS, Java, C++, C#, Kotlin; code added after a statement (Python, JavaScript, HTML) runs; a function's parameters, return type and name changed in all six languages; every call updated when a parameter is added or removed |
 | `mindmap.test.ts` | No overlapping topics in all four layouts, branches on both sides, colour inheritance, valid branch paths, performance with 2,461 topics |
 | `formats.test.ts` | OPML, FreeMind, Markdown, XMind and Mermaid round trips; the map stays convertible to code |
 | `web.test.ts` | HTML and CSS: round trips of the samples, idea map → page + stylesheet, program → page whose script prints the same output, typed web topics (and prose never mistaken for CSS), live-sync snippets, editing elements, attributes and CSS rules from the map, labels showing every attribute, the sandboxed preview builder |
