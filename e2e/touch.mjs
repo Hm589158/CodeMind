@@ -146,10 +146,10 @@ fs.mkdirSync(OUT, { recursive: true });
     await sp.keyboard.press('Escape'); await sp.mouse.click(5, 300);
     await sp.goto(BASE + '#/projects'); await sp.waitForTimeout(1000);
     await sp.getByRole('button', { name: /Map from code/ }).tap(); await sp.waitForTimeout(300);
-    await sp.getByRole('radio', { name: /HTML/ }).tap(); await sp.getByRole('button', { name: /Start with an example/ }).tap();
+    await sp.getByRole('radio', { name: /HTML/ }).tap(); await sp.getByRole('button', { name: /Start with an empty file/ }).tap();
     await sp.waitForURL(/workspace/); await sp.waitForTimeout(1800);
     await sp.getByRole('button', { name: 'Fit to screen' }).last().tap(); await sp.waitForTimeout(600);
-    await sp.locator('.mm-topic', { hasText: /<button/ }).first().tap(); await sp.waitForTimeout(400);
+    await sp.locator('.mm-topic', { hasText: /^<body>/ }).first().tap(); await sp.waitForTimeout(400);
     await sp.getByRole('button', { name: 'Element card' }).tap(); await sp.waitForTimeout(400);
     ok('iPhone SE: every tab of the element card is reachable', await inside(sp.getByRole('tab', { name: /Behaviour/ })));
   }
