@@ -658,6 +658,11 @@ export function MindMap({ onInspect }: MindMapProps) {
     const n = topicAt(e.target);
     if (!n) return;
     e.preventDefault();
+    // Android fires its own context menu about half a second into a long-press, while the finger may already be
+    // dragging the topic: on touch our own long-press decides (release in place → actions, move → drag)
+    const G = g.current;
+    const type = (e.nativeEvent as PointerEvent).pointerType;
+    if (type === 'touch' || type === 'pen' || (G.touch && (G.pts.size > 0 || G.mode !== 'none'))) return;
     useApp.getState().select(n.ref);
     const l = local(e.clientX, e.clientY);
     setMenu({ ref: n.ref, x: l.x, y: l.y });

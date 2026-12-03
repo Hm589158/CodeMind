@@ -79,10 +79,15 @@ fs.mkdirSync(OUT, { recursive: true });
   [x, y] = await center(src);
   const [tx, ty] = await center(p.locator('.mm-topic').nth(0));
   await touch('touchStart', [[x, y]]); await w(600);
-  for (let i = 1; i <= 12; i++) await touch('touchMove', [[x + (tx - x) * i / 12, y + (ty - y) * i / 12]]);
+  for (let i = 1; i <= 12; i++) {
+    await touch('touchMove', [[x + (tx - x) * i / 12, y + (ty - y) * i / 12]]);
+    // Android fires its own context menu during a long-press: it must not open the actions sheet mid-drag
+    if (i === 3) await src.evaluate((el) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 })); });
+  }
+  const sheetMidDrag = await p.locator('.sheet[role=menu]').count();
   await touch('touchEnd', []); await w(800);
   const nb = await src.boundingBox();
-  ok('long-press + drag moves the topic', Math.abs(nb.x + nb.width / 2 - x) > 5 || Math.abs(nb.y + nb.height / 2 - y) > 5);
+  ok('long-press + drag moves the topic, and the phone\'s own long-press menu does not open the actions sheet', sheetMidDrag === 0 && await p.locator('.sheet[role=menu]').count() === 0 && (Math.abs(nb.x + nb.width / 2 - x) > 5 || Math.abs(nb.y + nb.height / 2 - y) > 5), `sheet=${sheetMidDrag}`);
   // pinch zoom
   const z0 = await p.locator('.mm-bar').innerText();
   await touch('touchStart', [[150, 400], [240, 400]]);

@@ -281,3 +281,17 @@ The user sent two screenshots: their Java calculator in dark mode, where the num
 | 133 | On a phone the panel's close button covered the "Activity log" tab | The tabs scroll clear of it |
 
 Regression tests: `tests/names.test.ts` (risky names in all eight languages through analysis, map, labels, cards, translation and constructor edits), the user's calculator in `tests/run.test.ts`, and an acceptance step that opens a Java constructor's card.
+
+## Round 14: a variable's type, and dragging on a phone
+
+From two phone screenshots: a Java class with `name: int = "hi"`, and the actions sheet opened while a topic was being dragged.
+
+| # | Problem | Fix |
+|---|---|---|
+| 134 | A variable added inside a Java class was called "Field", which the user did not recognise as a variable | Named **Variable (field)** |
+| 135 | The type of a variable could not be set from its card | The card has a **Type** field (Java, C#, C++, Kotlin, Python); the type is written into the code, added, or removed where the language allows it |
+| 136 | Changing a value kept the old type, giving invalid code (`int name = "hi"`) | The type follows the value until it is changed by hand |
+| 137 | On Android, long-press then drag opened the actions sheet in the middle of the drag: the phone's own long-press menu was handled like a right-click | Touch context menus are ignored; our long-press opens the sheet only when the finger is lifted without moving |
+| 138 | The output panel's close ✕ was hard to see | It is red |
+
+Regression tests: `tests/vartype.test.ts` (type edits in five languages, the type a value needs), and the phone drag step in `e2e/touch.mjs` now fires Android's context menu mid-drag (it fails without the fix).

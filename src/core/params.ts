@@ -1,17 +1,20 @@
 import type { Param } from './types';
 
 /** Type to use when a parameter has none in a typed language: from its default value, else a general type. */
-function guessType(def: string | undefined, lang: string): string {
+export function guessType(def: string | undefined, lang: string): string {
   const d = (def || '').trim();
   const T: Record<string, Record<string, string>> = {
-    int: { java: 'int', csharp: 'int', cpp: 'int', kotlin: 'Int' },
-    float: { java: 'double', csharp: 'double', cpp: 'double', kotlin: 'Double' },
-    str: { java: 'String', csharp: 'string', cpp: 'string', kotlin: 'String' },
-    bool: { java: 'boolean', csharp: 'bool', cpp: 'bool', kotlin: 'Boolean' },
-    any: { java: 'Object', csharp: 'object', cpp: 'auto', kotlin: 'Any' },
+    int: { java: 'int', csharp: 'int', cpp: 'int', kotlin: 'Int', python: 'int' },
+    float: { java: 'double', csharp: 'double', cpp: 'double', kotlin: 'Double', python: 'float' },
+    str: { java: 'String', csharp: 'string', cpp: 'string', kotlin: 'String', python: 'str' },
+    char: { java: 'char', csharp: 'char', cpp: 'char', kotlin: 'Char', python: 'str' },
+    bool: { java: 'boolean', csharp: 'bool', cpp: 'bool', kotlin: 'Boolean', python: 'bool' },
+    any: { java: 'Object', csharp: 'object', cpp: 'auto', kotlin: 'Any', python: '' },
   };
-  const k = /^-?\d+$/.test(d) ? 'int' : /^-?\d*\.\d+$/.test(d) ? 'float' : /^["']/.test(d) ? 'str' : /^(true|false)$/.test(d) ? 'bool' : d ? 'any' : 'int';
-  return T[k][lang] || 'int';
+  const k = /^-?\d+[lL]?$/.test(d) ? 'int' : /^-?(\d*\.\d+|\d+\.)([eE][-+]?\d+)?[fFdD]?$/.test(d) ? 'float'
+    : /^'(\\.|[^'\\])'$/.test(d) && lang !== 'python' ? 'char' : /^["']/.test(d) ? 'str'
+    : /^(true|false|True|False)$/.test(d) ? 'bool' : d ? 'any' : 'int';
+  return T[k][lang] ?? 'int';
 }
 
 /** One parameter written the way the language declares it. */

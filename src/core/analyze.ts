@@ -509,6 +509,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       if (nameN) ir.ranges!.name = toRange(nameN);
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
       if (!typeNode && ir.props.dataType) ir.props.typeInferred = true;
+      if (typeNode) ir.ranges!.type = toRange(typeNode);
       if (valueN) { ir.props.value = valueN.text; ir.ranges!.value = toRange(valueN); }
       ir.props.isStatic = /\bstatic\b/.test(n.text.split('\n')[0]);
       ir.props.isConst = /\b(final|const|readonly|val)\b/.test(n.text.split('\n')[0]);
@@ -524,6 +525,7 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
       ir.props.op = op;
       ir.props.dataType = typeNode?.text.replace(/^:\s*/, '') || inferType(valueN);
       if (!typeNode && ir.props.dataType) ir.props.typeInferred = true;
+      if (typeNode) ir.ranges!.type = toRange(typeNode);
       ir.props.writes = [name.replace(/^(self|this)(\.|->)|^@/, '')];
       ir.props.reads = valueN ? [...identifiersIn(valueN)] : [];
       if (op !== '=' && op !== ':=' && op !== '<-') ir.props.reads.push(name);

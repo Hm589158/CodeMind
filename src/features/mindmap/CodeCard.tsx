@@ -7,7 +7,7 @@ import { KindIcon, KIND_NAME } from '../../shared/kinds';
 import { findNode, walk, type Param, type NodeProps } from '../../core/types';
 import { FN, fieldsOf, origOf, cssDecl, hasCodeCard } from './cardFields';
 export { hasCodeCard };
-import { formatParams } from '../../core/params';
+import { formatParams, guessType } from '../../core/params';
 import type { EditOp } from '../../core/sync';
 import { performEdits, updateNode, freshAdd } from '../../state/actions';
 import { isCoarse } from '../../shared/useDevice';
@@ -80,6 +80,15 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
     setName(node.name || ''); setRows(origParams.map((p, i) => ({ ...p, orig: i }))); setRet(node.props.returnType || ''); setStat(!!node.props.isStatic);
     const v: Record<string, string> = {}; for (const f of fieldsOf(node, lang)) v[f.key] = origOf(node, lang, f.key); setVals(v);
   };
+  // the type follows a new value (`0` → `"hi"` makes `int` a `String`) until it is changed by hand
+  const setVal = (key: string, v: string) => {
+    const next = { ...vals, [key]: v };
+    if (key === 'value' && vals.dataType && v.trim()) {
+      const any = guessType('x', lang), was = guessType(vals.value, lang), now = guessType(v, lang);
+      if (vals.dataType === was && now !== any && now !== was) next.dataType = now;
+    }
+    setVals(next);
+  };
   const setRow = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= rows.length) return; const r = [...rows]; [r[i], r[j]] = [r[j], r[i]]; setRows(r); };
 
@@ -89,6 +98,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
       else {
         const props: Partial<NodeProps> = {};
         for (const f of fieldsOf(node, lang)) if (f.key !== 'name') (props as Record<string, string>)[f.key] = vals[f.key];
+        if (vals.dataType !== undefined) props.typeInferred = !vals.dataType.trim();
         updateNode(refId, { ...(vals.name !== undefined ? { name: vals.name } : {}), props });
       }
       return;
@@ -203,7 +213,8 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
               {f.key === 'text' && node.kind === 'statement'
                 ? <textarea className="field min-h-[60px] w-full font-mono text-[12px] max-md:text-[16px]" value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} />
                 : <span className="flex items-center gap-1.5">
-                    <input className={`${inp} w-full`} value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} aria-label={t(...f.label)} data-first={f.key === 'val' ? '' : undefined} />
+                    <input className={`${inp} w-full`} value={vals[f.key] ?? ''} onChange={(e) => setVal(f.key, e.target.value)} aria-label={t(...f.label)} data-first={f.key === 'val' ? '' : undefined}
+                      placeholder={f.key === 'dataType' ? (lang === 'python' || lang === 'kotlin' || node.kind === 'variable' ? t('(يُستنتج من القيمة)', '(from the value)') : '') : undefined} />
                     {f.key === 'val' && /colou?r|background|border|fill|stroke|shadow/.test(vals.prop || '') && (
                       <input type="color" className="h-8 w-9 shrink-0 cursor-pointer rounded border border-line bg-transparent p-0.5" value={/^#[0-9a-f]{6}$/i.test((vals.val || '').trim()) ? vals.val.trim() : /^#[0-9a-f]{3}$/i.test((vals.val || '').trim()) ? '#' + vals.val.trim().slice(1).split('').map((c) => c + c).join('') : '#000000'}
                         onChange={(e) => setVals({ ...vals, val: e.target.value })} aria-label={t('اختيار لون', 'Pick a colour')} />

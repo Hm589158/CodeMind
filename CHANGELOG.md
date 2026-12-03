@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.2 — A variable's type, dragging on phones
+- **Variables have a Type field.** The card of a variable, constant or class variable now edits its type as well as its name and value, in Java, C#, C++, Kotlin and Python (an optional annotation there). The type follows a new value until you change it yourself: `int value = 0` given `"hi"` becomes `String value = "hi"`, never `int value = "hi"`. Clearing it gives `var`/`auto` for a local variable, or removes the annotation in Python and Kotlin.
+- A variable declared directly in a class is called **Variable (field)**, not just "Field".
+- **Dragging a topic on a phone** after a long-press no longer opens the actions menu halfway: Android's own long-press menu is ignored, and the topic's menu opens only when you lift your finger without moving it.
+- The output panel's close button is red, so it is easy to see.
+
 ## 2.10.1 — Readable answers, constructors open their card
 - **The answer typed in the output was hard to read:** it used the page's background colour (dark on dark in dark mode) and had a box drawn around it. It now uses the normal text colour with a coloured underline.
 - **Tapping a Java constructor topic crashed the page.** Internal lookup tables are plain JavaScript objects, so a topic of kind `constructor` found the built-in `Object` constructor instead of a card. Every such table (cards, kinds, colours, icons, names, levels, languages, types, HTML entities) now holds only its own entries, so names like `constructor`, `toString` or `__proto__` work as any other name — in all eight languages, in the map, the cards, translation and Run.

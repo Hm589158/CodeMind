@@ -15,7 +15,7 @@ import { paramsText } from './labels';
  */
 export type EditOp =
   | { type: 'rename'; id: string; name: string }
-  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs' | 'static'; value: string }
+  | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs' | 'static' | 'dataType'; value: string }
   | { type: 'delete'; id: string }
   | { type: 'add'; parentId: string; node: CNode; after?: string }
   | { type: 'duplicate'; id: string }
@@ -244,6 +244,31 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
           const sp = head.slice(has.index).match(/^static\s+/)![0].length;
           changes.push({ start: R.node.start.index + has.index, end: R.node.start.index + has.index + sp, text: '' });
         }
+        break;
+      }
+      if (op.field === 'dataType' && ['variable', 'constant', 'field'].includes(n.kind)) {
+        // the declared type of a variable: replaced, added (Python, Kotlin: `name: T`) or removed where the language allows it
+        const v = val.trim();
+        const tr = R.type;
+        if (tr) {
+          const orig = code.slice(tr.start.index, tr.end.index);
+          const colon = orig.match(/^:\s*/)?.[0] || '';
+          if (v) { changes.push({ start: tr.start.index, end: tr.end.index, text: colon + v }); break; }
+          if (py || langId === 'kotlin') {
+            let st = tr.start.index;
+            if (!colon) while (st > 0 && /[\s:]/.test(code[st - 1])) st--;
+            changes.push({ start: st, end: tr.end.index, text: '' });
+            break;
+          }
+          // Java, C#, C++: a declaration needs a type; `var`/`auto` lets the language work it out
+          const auto = langId === 'cpp' ? 'auto' : langId === 'java' || langId === 'csharp' ? 'var' : '';
+          if (auto && n.kind === 'variable') changes.push({ start: tr.start.index, end: tr.end.index, text: auto });
+          else warnings.push('A declaration in this language needs a type.');
+          break;
+        }
+        if (!v) break;
+        if ((py || langId === 'kotlin') && R.name) { changes.push({ start: R.name.end.index, end: R.name.end.index, text: `: ${v}` }); break; }
+        warnings.push(langId === 'javascript' ? 'JavaScript variables do not declare a type.' : 'The type of this variable cannot be changed from the map; edit the code directly.');
         break;
       }
       if (op.field === 'element' && R.node) {

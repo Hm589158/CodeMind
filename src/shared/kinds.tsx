@@ -31,7 +31,7 @@ export function ioIcon(dir?: string) { return dir === 'in' ? Keyboard : Printer;
 
 export const KIND_NAME = dict({
   program: ['برنامج', 'Program'], file: ['ملف', 'File'], module: ['وحدة', 'Module'], class: ['صنف', 'Class'], interface: ['واجهة', 'Interface'], struct: ['بنية', 'Struct'], enum: ['تعداد', 'Enum'],
-  function: ['دالة', 'Function'], method: ['دالة صنف', 'Method'], constructor: ['مُنشئ', 'Constructor'], field: ['خاصية', 'Field'],
+  function: ['دالة', 'Function'], method: ['دالة صنف', 'Method'], constructor: ['مُنشئ', 'Constructor'], field: ['متغير (خاصية)', 'Variable (field)'],
   variable: ['متغير', 'Variable'], constant: ['ثابت', 'Constant'], assign: ['إسناد', 'Assignment'],
   if: ['شرط', 'If'], elif: ['وإلا إذا', 'Else if'], else: ['وإلا', 'Else'], switch: ['اختيار متعدد', 'Switch'], case: ['حالة', 'Case'],
   for: ['حلقة لكل', 'For loop'], while: ['حلقة طالما', 'While loop'], try: ['محاولة', 'Try'], catch: ['معالجة خطأ', 'Catch'], finally: ['أخيرًا', 'Finally'], throw: ['رفع خطأ', 'Throw'],

@@ -55,6 +55,7 @@ From **My projects**:
 - **Main entry point** (Java, C#, Kotlin, C++) — offered until the file has one; put the program's statements under it.
 - **Print (output)** and **Read input** — reading input asks for it when you press Run (Java uses one `Scanner` for the file).
 - **static** in a method's card (Java, C#, C++, JavaScript) — a method called from `main` must be static.
+- A variable's card edits its **name, value and type** (Java, C#, C++, Kotlin; an optional annotation in Python). The type follows the value until you change it yourself. A variable declared directly in a class is shown as *Variable (field)*.
 - The `using`, `#include` and `import` lines the new code needs are added for you.
 - In CSS, a rule's card edits its selector, and a property is edited as name + value (with a colour picker for colours).
 

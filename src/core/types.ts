@@ -82,6 +82,8 @@ export interface Ranges {
   header?: Range;
   params?: Range;
   returnType?: Range;
+  /** the declared type of a variable or field (Kotlin's includes its ": ") */
+  type?: Range;
   body?: Range;
 }
 
