@@ -69,8 +69,13 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
   const refId = node.id;
   const [rows, setRows] = useState<Attr[]>([]);
   const [text, setText] = useState('');
+  const [expandedValue, setExpandedValue] = useState<number | null>(null);
   const sig = `${refId}|${node.props.attrs || ''}|${node.props.content ?? node.props.text ?? ''}`;
-  useEffect(() => { setRows(parseAttrs(node.props.attrs)); setText(node.props.content ?? node.props.text ?? ''); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setRows(parseAttrs(node.props.attrs));
+    setText(node.props.content ?? node.props.text ?? '');
+    setExpandedValue(null);
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
   // an element just added from the list (a heading, a paragraph, a list item…): its text is ready to type over
   const textRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -101,11 +106,15 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
       {rows.length === 0 && <p className="mb-2 text-muted">{t('لا توجد سمات بعد.', 'No attributes yet.')}</p>}
       <div className="space-y-1.5">
         {rows.map((r, i) => (
-          <div key={i} className="flex items-center gap-1.5">
+          <div key={i} className="flex items-start gap-1.5">
             <input className="field h-8 w-[38%] font-mono text-[12px] max-md:text-[16px]" value={r.name} onChange={(e) => set(i, { name: e.target.value })} onKeyDown={key} aria-label={t('اسم السمة', 'Attribute name')} placeholder="name" />
-            <span className="text-muted">=</span>
-            <input className="field h-8 min-w-0 flex-1 font-mono text-[12px] max-md:text-[16px]" value={r.value ?? ''} onChange={(e) => set(i, { value: e.target.value })} onKeyDown={key} aria-label={`${t('قيمة', 'Value of')} ${r.name}`} placeholder={t('(بلا قيمة)', '(no value)')} />
-            <button className="icon-btn h-8 w-8 hover:text-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`${t('حذف', 'Remove')} ${r.name}`}><Trash2 size={14} /></button>
+            <span className="pt-1.5 text-muted">=</span>
+            <textarea className={`field min-w-0 flex-1 resize-none py-1.5 font-mono text-[12px] [overflow-wrap:anywhere] max-md:text-[16px] ${expandedValue === i ? 'h-24' : 'h-8'}`}
+              rows={1} dir="auto" value={r.value ?? ''} title={r.value || undefined} onChange={(e) => set(i, { value: e.target.value })}
+              onFocus={() => setExpandedValue(i)}
+              onKeyDown={(e) => { if (!e.shiftKey) key(e); else e.stopPropagation(); }}
+              aria-label={`${t('قيمة', 'Value of')} ${r.name}`} placeholder={t('(بلا قيمة)', '(no value)')} />
+            <button className="icon-btn h-8 w-8 hover:text-danger" onClick={() => { setRows(rows.filter((_, j) => j !== i)); setExpandedValue(null); }} aria-label={`${t('حذف', 'Remove')} ${r.name}`}><Trash2 size={14} /></button>
           </div>
         ))}
       </div>
@@ -124,7 +133,7 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
       {raw && <pre className="mono mt-3 max-h-32 overflow-auto rounded-lg bg-canvas p-2 text-[11.5px]">{node.props.content || ''}</pre>}
       {dirty && (
         <div className="mt-3 flex justify-end gap-1.5">
-          <button className="btn h-8" onClick={() => { setRows(parseAttrs(node.props.attrs)); setText(origText); }}>{t('تراجع', 'Reset')}</button>
+          <button className="btn h-8" onClick={() => { setRows(parseAttrs(node.props.attrs)); setText(origText); setExpandedValue(null); }}>{t('تراجع', 'Reset')}</button>
           <button className="btn btn-primary h-8" onClick={save}><Check size={14} />{t('حفظ', 'Save')}</button>
         </div>
       )}

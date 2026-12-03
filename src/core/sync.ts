@@ -3,7 +3,7 @@ import type { CNode, FileAnalysis, Range } from './types';
 import { PLACEHOLDER_NAMES } from './blank';
 import { RETURN_TYPES } from './params';
 import { escapeHtmlText } from './htmlAttrs';
-import { findNode, findParent, walk } from './types';
+import { canHoldCode, canRearrangeCode, findNode, findParent, walk } from './types';
 import { LANG_BY_ID } from './languages';
 import { parse } from './parser';
 import { genSnippet, GEN_TARGETS, expr } from './codegen';
@@ -18,7 +18,8 @@ export type EditOp =
   | { type: 'set'; id: string; field: 'condition' | 'value' | 'header' | 'params' | 'args' | 'text' | 'returnType' | 'op' | 'element' | 'selector' | 'attrs' | 'static'; value: string }
   | { type: 'delete'; id: string }
   | { type: 'add'; parentId: string; node: CNode; after?: string }
-  | { type: 'move'; id: string; parentId: string }
+  | { type: 'duplicate'; id: string }
+  | { type: 'move'; id: string; parentId: string; sibling?: { id: string; position: 'before' | 'after' } }
   /** every call of function `fn`: add an argument at the end, or remove the one at `index` */
   | { type: 'callArgs'; fn: string; add?: string; removeIndex?: number };
 
@@ -31,7 +32,7 @@ export interface PatchResult {
   errorsBefore: number;
   errorsAfter: number;
   infoLoss?: boolean;
-  /** add: where the new code starts in the new text */
+  /** add or duplicate: where the new code starts in the new text */
   addedAt?: number;
 }
 
@@ -51,7 +52,7 @@ function detectUnit(code: string, langId: string): string {
 }
 
 function applyChanges(code: string, changes: TextChange[]): string {
-  const sorted = [...changes].sort((a, b) => b.start - a.start);
+  const sorted = [...changes].sort((a, b) => b.start - a.start || b.end - a.end);
   let out = code;
   for (const c of sorted) out = out.slice(0, c.start) + c.text + out.slice(c.end);
   return out;
@@ -95,6 +96,42 @@ function reindent(text: string, indent: string): string {
   const minIndent = Math.min(...ls.filter((l) => l.trim()).map((l) => l.match(/^\s*/)![0].length), Infinity);
   const cut = Number.isFinite(minIndent) ? minIndent : 0;
   return ls.map((l) => (l.trim() ? indent + l.slice(cut) : l)).join('\n');
+}
+
+/** Insert beside the exact source range, including when siblings share a line. */
+function insertBeside(code: string, anchor: Range, raw: string, position: 'before' | 'after', langId: string): TextChange {
+  const range = fullLineRange(code, anchor);
+  const after = position === 'after';
+  if (!range.full) {
+    const at = after ? anchor.end.index : anchor.start.index;
+    const text = raw.trimStart();
+    if (langId === 'html') return { start: at, end: at, text };
+    if (langId === 'python' && !text.includes('\n')) return { start: at, end: at, text: after ? '; ' + text : text + '; ' };
+    const ind = lineIndent(code, anchor.start.index);
+    return { start: at, end: at, text: after ? '\n' + reindent(raw, ind) : reindent(raw, '').trimStart() + '\n' + ind };
+  }
+  const at = after ? range.end : range.start;
+  const ind = lineIndent(code, anchor.start.index);
+  const text = langId === 'html' ? ind + raw.trimStart() : reindent(raw, ind);
+  const prefix = after && code[at - 1] !== '\n' ? '\n' : '';
+  return { start: at, end: at, text: prefix + text + '\n' };
+}
+
+function appendHtmlChild(code: string, target: CNode, raw: string, unit: string): TextChange | null {
+  const range = target.ranges?.node;
+  if (target.kind === 'file' || target.kind === 'program') {
+    const at = code.length;
+    return { start: at, end: at, text: (at && !code.endsWith('\n') ? '\n' : '') + raw.trimStart() + '\n' };
+  }
+  if (!range || target.kind !== 'element') return null;
+  const close = /<\/\s*[\w-]+\s*>$/.exec(code.slice(range.start.index, range.end.index));
+  if (!close) return null;
+  const at = range.start.index + close.index;
+  const start = lineStart(code, at);
+  if (code.slice(start, at).trim()) return { start: at, end: at, text: raw.trimStart() };
+  const last = stmtKids(target).at(-1)?.ranges?.node;
+  const ind = last && fullLineRange(code, last).full ? lineIndent(code, last.start.index) : lineIndent(code, range.start.index) + unit;
+  return { start, end: start, text: ind + raw.trimStart() + '\n' };
 }
 
 /** Split call arguments at top-level commas. */
@@ -533,32 +570,59 @@ export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp
       if (changes.length) warnings.push(`Updated ${changes.length} call${changes.length > 1 ? 's' : ''} of ${op.fn}().`);
       break;
     }
+    case 'duplicate': {
+      const n = node!;
+      if (n === root || !canRearrangeCode(n)) { warnings.push('This topic cannot be duplicated from the map.'); break; }
+      const r = n.ranges!.node!;
+      const fr = fullLineRange(code, r);
+      const raw = code.slice(fr.start, fr.end).trimEnd();
+      changes.push(insertBeside(code, r, raw, 'after', langId));
+      break;
+    }
     case 'move': {
       const n = node!;
-      const r = n.ranges?.node;
+      const parent = findParent(root, n.id);
       const target = findNode(root, op.parentId);
-      if (!r || !target) throw new Error('Cannot move node');
-      let inside = false;
-      walk(n, (x) => { if (x.id === target.id) inside = true; });
-      if (inside) throw new Error('Cannot move a node into itself');
+      if (!parent || !target || !canRearrangeCode(n) || findNode(n, target.id)) { warnings.push('This topic cannot be moved to that location.'); break; }
+      const anchor = op.sibling && target.children.find((c) => c.id === op.sibling!.id);
+      if (op.sibling ? !anchor || anchor === n || !canRearrangeCode(anchor) : !canHoldCode(target)) {
+        warnings.push('This topic cannot be moved to that location.'); break;
+      }
+      if (parent === target) {
+        const index = parent.children.indexOf(n);
+        if (anchor ? parent.children[index + (op.sibling!.position === 'before' ? 1 : -1)] === anchor : parent.children.at(-1) === n) break;
+      }
+      const r = n.ranges!.node!;
       const fr = fullLineRange(code, r);
-      const raw = code.slice(fr.full ? lineStart(code, r.start.index) : r.start.index, fr.full ? lineEnd(code, r.end.index) : r.end.index);
       const del = await applyEdit(code, analysis, { type: 'delete', id: n.id });
-      // re-analyse not needed: compute insertion on original then shift — simpler: two-phase on text
-      const tmpNode: CNode = { id: 'tmp', kind: 'statement', props: { text: raw.trim() }, children: [], origin: 'map' };
-      const ins = await applyEdit(code, analysis, { type: 'add', parentId: target.id, node: tmpNode });
-      const all = [...del.changes, ...ins.changes];
-      // guard: overlapping changes are not allowed
-      const sorted = [...all].sort((a, b) => a.start - b.start);
-      for (let i = 1; i < sorted.length; i++) if (sorted[i].start < sorted[i - 1].end) throw new Error('Move target overlaps the moved node');
-      // multi-line raw text: re-indent relative to destination
-      changes.push(...del.changes, ...ins.changes.map((c) => ({ ...c, text: c.text.replace(raw.trim(), raw.trim()) })));
-      warnings.push(...del.warnings, ...ins.warnings);
+      const removal = del.changes[0];
+      warnings.push(...del.warnings);
+      if (!removal) break;
+      const raw = code.slice(removal.start, fr.end).trimEnd();
+      let insertions: TextChange[];
+      if (anchor && op.sibling) {
+        insertions = [insertBeside(code, anchor.ranges!.node!, raw, op.sibling.position, langId)];
+      } else if (langId === 'html') {
+        const insertion = appendHtmlChild(code, target, raw, unit);
+        insertions = insertion ? [insertion] : [];
+      } else {
+        const snippet: CNode = { id: 'tmp', kind: 'statement', props: { text: raw }, children: [], origin: 'map' };
+        const ins = await applyEdit(code, analysis, { type: 'add', parentId: target.id, node: snippet });
+        warnings.push(...ins.warnings);
+        insertions = ins.changes;
+      }
+      if (!insertions.length || insertions.some((c) => c.start < removal.end && (c.start > removal.start || c.end > removal.start))) {
+        warnings.push('Could not insert the moved topic safely at that location.'); break;
+      }
+      changes.push(removal, ...insertions);
       break;
     }
   }
   let addedAt: number | undefined;
-  if ((op.type === 'add' || op.type === 'set') && changes.length === 1) {
+  if (op.type === 'duplicate' && changes.length === 1) {
+    const { start, text } = changes[0];
+    addedAt = start + text.length - text.trimStart().length;
+  } else if ((op.type === 'add' || op.type === 'set') && changes.length === 1) {
     // what the new code needs from the standard library comes with it (using System; #include <iostream>…)
     const main = changes[0];
     for (const inc of neededImports(main.text, code, langId)) changes.push(inc);
