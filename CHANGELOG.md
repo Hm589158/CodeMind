@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.8.1 — The same topic was added again
+- After adding with a + button next to a topic, selecting its parent again added the same topic again, every time. The add request stayed stored and was replayed whenever the topic toolbar reappeared; it is now acted on once.
+
 ## 2.8 — Top-down tree, no accidental subtopics
 - **Top-down tree:** a compact tree drawn from the top, with oval topics and straight lines, every parent centred above its children. In the view menu (next to Mind map and Tree) and in the layout menu of the map bar.
 - **Tapping a topic no longer adds a subtopic.** Selecting a topic near the edge slides the map to show it; some phones send the tap's click a moment later, and it landed on the + button that had just appeared under the finger. A + button now acts only when the press started on it.

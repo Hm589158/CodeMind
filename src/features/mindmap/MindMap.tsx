@@ -272,6 +272,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const [lifted, setLifted] = useState<string | null>(null);
   const lastSeed = useRef(0);
   const handleDown = useRef<{ key: string; t: number } | null>(null);
+  const signalDone = useRef(0);
   const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean }>({ n: 0, mode: 'child' });
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
   const phone = usePhone();
@@ -753,7 +754,7 @@ export function MindMap({ onInspect }: MindMapProps) {
           <NodeToolbar
             n={selNode} design={design} isRoot={selNode.depth === 0}
             onAddChild={() => addChildTopic(selNode.ref)} onAddSibling={() => addSiblingTopic(selNode.ref)} onEdit={() => startEdit(selNode.ref)}
-            onConnect={() => setConnectFrom(selNode.ref)} onInspect={onInspect} insertSignal={insertSignal}
+            onConnect={() => setConnectFrom(selNode.ref)} onInspect={onInspect} insertSignal={insertSignal} signalDone={signalDone}
             compact={phone} onMore={() => setMenu({ ref: selNode.ref, x: 0, y: 0 })}
           />
         )}

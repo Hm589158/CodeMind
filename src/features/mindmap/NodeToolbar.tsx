@@ -23,6 +23,8 @@ interface Props {
   onAddChild: () => void; onAddSibling: () => void; onEdit: () => void; onConnect: () => void;
   /** changes each time the insert box should open (Tab = child, Enter = sibling in a code map) */
   insertSignal?: { n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean };
+  /** number of the last insert signal acted on: shared with the map so a signal is acted on once, not again when the toolbar reappears */
+  signalDone?: { current: number };
   onInspect?: (tab?: 'format' | 'details' | 'explain' | 'ai') => void;
   /** Phones: show only the essential actions; the rest live in the actions menu. */
   compact?: boolean; onMore?: () => void;
@@ -42,7 +44,7 @@ const COARSE = () => typeof matchMedia === 'function' && matchMedia('(pointer: c
 interface Opt { key: string; label: string; icon: ReactNode; title?: string; add: (mode: 'child' | 'sibling') => void }
 
 /** Floating contextual toolbar shown above the selected topic. */
-export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore, insertSignal }: Props) {
+export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdit, onConnect, onInspect, compact, onMore, insertSignal, signalDone }: Props) {
   const t = useT();
   const [pop, setPop] = useState<'color' | 'emoji' | 'note' | 'insert' | null>(null);
   const [note, setNote] = useState(n.ui?.note || '');
@@ -88,6 +90,9 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
   const defRef = useRef(defKey); defRef.current = defKey;
   useEffect(() => {
     if (!insertSignal?.n) return;
+    // a signal is acted on once: the toolbar goes away when nothing is selected and comes back with the last signal,
+    // which used to add the same topic again each time its parent was selected
+    if (signalDone) { if (insertSignal.n <= signalDone.current) return; signalDone.current = insertSignal.n; }
     // the + handles and double-clicks add the default pick straight away, when it fits there
     if (insertSignal.useDefault && defRef.current) {
       const o = latest.current(insertSignal.mode).find((x) => x.key === defRef.current);

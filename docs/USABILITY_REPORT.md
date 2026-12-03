@@ -196,3 +196,11 @@ The user reported that tapping a topic sometimes added a subtopic straight away,
 | 84 | No compact top-down tree | Top-down tree layout |
 
 Regression tests: `tests/mindmap.test.ts` (top-down tree: no overlaps, children below and centred) and two new checks in `e2e/touch.mjs`, including a late click after each tap.
+
+## Round 10: the same topic added again
+
+| # | Problem | Fix |
+|---|---|---|
+| 85 | **After adding with a + button next to a topic (with a default pick), selecting the parent again added the same topic again — every time.** The + buttons send an "add" request to the topic toolbar; the toolbar disappears when nothing is selected and, when it came back, it acted on the last request again. Reproduced 3 times out of 3 | Each request is acted on once |
+
+Regression test: `e2e/touch.mjs` — add with the + button, then deselect and select the parent three times: no new topic.

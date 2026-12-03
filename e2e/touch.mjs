@@ -117,6 +117,23 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('code map: the add panel is fully on screen', !!panel && panel.y >= 0 && panel.y + panel.height <= vh);
   await p.getByRole('textbox', { name: 'New element' }).fill('print("added")'); await p.keyboard.press('Enter'); await w(1500);
   ok('code map: adding under a topic that cannot hold code works on a phone', await p.locator('.mm-topic', { hasText: 'print("added")' }).count() === 1);
+  // a + handle adds once: selecting the parent again later must not add the same topic again
+  {
+    const parent = p.locator('.mm-topic', { hasText: /^class Student/ }).first();
+    const pb0 = await parent.boundingBox(); await p.touchscreen.tap(pb0.x + 20, pb0.y + pb0.height / 2); await w(600);
+    await p.locator('.mm-handle-child').first().tap(); await w(1500);
+    for (let k = 0; k < 2; k++) { await p.keyboard.press('Escape'); await w(300); }
+    const n0 = await p.locator('.mm-topic').count();
+    for (let i = 0; i < 3; i++) {
+      const cb = await p.locator('.mm-canvas').boundingBox();
+      await p.touchscreen.tap(cb.x + cb.width - 15, cb.y + 90); await w(500);
+      const pb = await parent.boundingBox(); await p.touchscreen.tap(pb.x + 20, pb.y + pb.height / 2); await w(1000);
+      if (await p.locator('textarea.mm-edit').count()) { await p.keyboard.press('Escape'); await w(300); }
+    }
+    const n1 = await p.locator('.mm-topic').count();
+    ok('selecting a topic again does not repeat the last add', n1 === n0, `${n0} → ${n1}`);
+    await p.touchscreen.tap((await p.locator('.mm-canvas').boundingBox()).x + 375, 200); await w(400);
+  }
   // tree layout: picked from the view menu, children are indented below; + right adds a subtopic, + below a sibling
   await p.locator('.mm-picker button').first().tap(); await w(300);
   await p.getByRole('menuitemradio', { name: 'Tree', exact: true }).tap(); await w(1000);
