@@ -166,6 +166,20 @@ export function findParent(root: CNode, id: string): CNode | null {
   return hit;
 }
 
+export type TopicPlacement = 'child' | 'before' | 'after';
+
+/** Code topics that can be relocated or copied as a complete source fragment. */
+export function canRearrangeCode(n: CNode): boolean {
+  return !!n.ranges?.node && !n.props.inline && !['elif', 'else', 'catch', 'finally', 'case'].includes(n.kind);
+}
+
+/** Topics whose code can contain other code. */
+export function canHoldCode(n: CNode): boolean {
+  if (['file', 'program', 'module', 'class', 'struct', 'interface', 'function', 'method', 'constructor', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'finally', 'switch', 'case', 'rule'].includes(n.kind)) return true;
+  if (n.kind === 'element') return !/^(meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr|title|script|style|textarea)$/i.test(n.props.tag || '');
+  return false;
+}
+
 export function countNodes(root: CNode): number {
   let c = 0; walk(root, () => { c++; }); return c;
 }

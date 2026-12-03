@@ -2,11 +2,54 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import { analyzeCode } from '../src/core/analyze';
 import { applyEdit, type EditOp } from '../src/core/sync';
-import { walk, type CNode } from '../src/core/types';
+import { findParent, walk, type CNode } from '../src/core/types';
 import { m } from './fixtures/maps';
 import { runFiles } from './run-lang';
 
 const find = (r: CNode, pred: (n: CNode) => boolean): CNode => { let h: CNode | null = null; walk(r, (n) => { if (!h && pred(n)) h = n; }); if (!h) throw new Error('not found'); return h; };
+
+describe('topic placement in source code', () => {
+  it('reorders Python siblings in either direction, preserving the moved subtree indentation', async () => {
+    const first = '    if ready:\n        print("first")\n';
+    const second = '    print("second")\n';
+    const code = 'def run(ready):\n' + first + second;
+    const a = await analyzeCode(code, 'python', 'main.py');
+    const branch = find(a.root, (n) => n.kind === 'if');
+    const anchor = find(a.root, (n) => n.kind === 'io' && n.props.args === '"second"');
+    const parentId = findParent(a.root, branch.id)!.id;
+    const after = await applyEdit(code, a, { type: 'move', id: branch.id, parentId, sibling: { id: anchor.id, position: 'after' } });
+    const before = await applyEdit(code, a, { type: 'move', id: anchor.id, parentId, sibling: { id: branch.id, position: 'before' } });
+    expect(after.valid && before.valid).toBe(true);
+    expect(after.code).toBe('def run(ready):\n' + second + first);
+    expect(before.code).toBe(after.code);
+  });
+
+  it('moves an HTML subtree beside and inside other elements on the same source line', async () => {
+    const code = '<main><section><h2>Title</h2></section><aside><p>Keep</p></aside></main>';
+    const a = await analyzeCode(code, 'html', 'index.html');
+    const section = find(a.root, (n) => n.props.tag === 'section');
+    const aside = find(a.root, (n) => n.props.tag === 'aside');
+    const parentId = findParent(a.root, section.id)!.id;
+    const reorder = await applyEdit(code, a, { type: 'move', id: section.id, parentId, sibling: { id: aside.id, position: 'after' } });
+    const nest = await applyEdit(code, a, { type: 'move', id: section.id, parentId: aside.id });
+    const invalid = await applyEdit(code, a, { type: 'move', id: section.id, parentId: section.children[0].id });
+    expect(reorder.valid && nest.valid).toBe(true);
+    expect(reorder.code).toBe('<main><aside><p>Keep</p></aside><section><h2>Title</h2></section></main>');
+    expect(nest.code).toBe('<main><aside><p>Keep</p><section><h2>Title</h2></section></aside></main>');
+    expect(invalid.code).toBe(code);
+  });
+
+  it('duplicates a compact HTML subtree immediately after the original inside its parent', async () => {
+    const item = '<li data-label="a > b"><strong>One</strong></li>';
+    const code = '<ul>' + item + '<li>Two</li></ul>';
+    const a = await analyzeCode(code, 'html', 'index.html');
+    const n = find(a.root, (node) => node.props.tag === 'li');
+    const result = await applyEdit(code, a, { type: 'duplicate', id: n.id });
+    expect(result.valid).toBe(true);
+    expect(result.code).toBe('<ul>' + item + item + '<li>Two</li></ul>');
+    expect(result.addedAt).toBe(4 + item.length);
+  });
+});
 
 describe('map edit → code patch (python)', async () => {
   const code = fs.readFileSync('examples/code/sample.py', 'utf8');

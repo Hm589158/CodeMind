@@ -135,6 +135,17 @@ describe('HTML attributes on the map', () => {
     expect(find(a.root, (n) => n.props.tag === 'meta').label).toBe('<meta name="viewport" content="width=device-width">');
   });
 
+  it('can show only the HTML tag in the map while keeping its attributes in the node', async () => {
+    const { mindmap } = await import('../src/core/diagrams');
+    const { root } = await analyzeCode('<p id="lead" class="intro" data-length="100">Hello</p>', 'html', 'index.html');
+    const element = find(root, (n) => n.kind === 'element');
+    const compact = mindmap(root, 5, new Set(), false);
+    const full = mindmap(root, 5, new Set());
+    expect(compact.nodes.find((n) => n.id === element.id)?.label).toBe('<p>');
+    expect(full.nodes.find((n) => n.id === element.id)?.label).toBe('<p#lead.intro data-length="100"> Hello');
+    expect(element.props.attrs).toContain('data-length="100"');
+  });
+
   it('changing, adding and removing attributes rewrites only the opening tag', async () => {
     const a = await analyzeCode(PAGE, 'html', 'index.html');
     const meta = find(a.root, (n) => n.props.tag === 'meta');
