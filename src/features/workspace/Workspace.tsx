@@ -105,6 +105,20 @@ export function Workspace({ id }: { id: string }) {
     return () => window.removeEventListener('keydown', k);
   }, [save, run]);
 
+  // the inspectors of a web page: open the code editor at a line, or the live preview
+  const narrowRef = useRef(narrow); narrowRef.current = narrow;
+  useEffect(() => {
+    const reveal = (e: Event) => {
+      const { line } = (e as CustomEvent<{ line: number }>).detail;
+      const st = useApp.getState();
+      if (narrowRef.current) setMobilePane('code'); else if (st.view.maximized === 'map') st.setView({ maximized: null });
+      setTimeout(() => setJumpLine(line), 80);
+    };
+    const preview = () => { setConsoleTab('output'); useApp.getState().setView({ bottomOpen: true }); };
+    window.addEventListener('cm-reveal', reveal); window.addEventListener('cm-preview', preview);
+    return () => { window.removeEventListener('cm-reveal', reveal); window.removeEventListener('cm-preview', preview); };
+  }, []);
+
   const dragSplit = (e: React.PointerEvent, axis: 'x' | 'y') => {
     const el = center.current; if (!el) return;
     const rect = el.getBoundingClientRect();

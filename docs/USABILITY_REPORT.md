@@ -295,3 +295,22 @@ From two phone screenshots: a Java class with `name: int = "hi"`, and the action
 | 138 | The output panel's close ✕ was hard to see | It is red |
 
 Regression tests: `tests/vartype.test.ts` (type edits in five languages, the type a value needs), and the phone drag step in `e2e/touch.mjs` now fires Android's context menu mid-drag (it fails without the fix).
+
+## Round 15: HTML, CSS and JavaScript as one connected page
+
+The user asked for the element card to become a real tool for web pages: classes and ids that open what is connected to them, a choice of what new code applies to and where it is written, the cascade in the Style tab, components, and synchronization in both directions without losing anything. The new features were then used on a shop page (two cards with shared button styles, a `<style>` block, a script looping over `.btn`) on a computer and at phone width.
+
+| # | Problem | Fix |
+|---|---|---|
+| 139 | Classes and ids in the card were plain text | They open an inspector with the elements, CSS rules, JavaScript, functions, events and HTML references |
+| 140 | A rule shared by many elements could be changed by accident, or copied | The card says how many elements share it; **Save for all** edits it once where it is written, **This element only** writes an override |
+| 141 | New CSS always went to `style.css`, even when the page kept its styles in a `<style>` block | New code goes where the page's code already is by default; the place can be chosen (file, block, inline) |
+| 142 | New styles and handlers could only target the element's id or a class | Element, class, id, tag or any selector, with the elements it will affect listed |
+| 143 | The Style tab did not say which declaration wins | Applied/overridden (with the winning rule), states and media, inherited values, `var()` values, JS-added classes |
+| 144 | The rule matcher ignored hierarchy (`.card .btn` matched any `.btn`) | A selector engine with combinators, attributes and pseudo-classes |
+| 145 | A copy of a part of the page meant copying HTML, CSS and JS by hand, with clashing ids and double event handlers | Components: extraction with dependencies, copies with renamed ids and code limited to each copy |
+| 146 | A copy's code looked up an element outside the copy (`#total`) inside the copy, so it found nothing | Only lookups of the copy's own elements are limited to it |
+| 147 | On a phone the new Component tab was off screen | The tab hints and icons are hidden on narrow screens so all four tabs fit |
+| 148 | axe: a button inside the component's HTML/CSS/JS tab list | Moved out of the tab list |
+
+Regression tests: `tests/webmodel.test.ts`, `tests/webedit.test.ts` (shared rules, scope, placement, theme, two-way synchronization, broken files) and `tests/component.test.ts`; three acceptance steps (class inspector on a shared rule, a component copy, Pick in the preview).

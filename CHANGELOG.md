@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.11 — HTML, CSS and JavaScript connected in both directions
+- **Classes and ids open an inspector.** In an HTML element's card, every class and id is a button. It shows everything connected to it: the elements that have it (also those JavaScript gives it), the CSS rules that use it, the JavaScript that finds it, its event listeners and handlers, the functions they call, the events, and other HTML that points at it (`for`, `href="#…"`, `aria-*`). Each item links to its line in the code, to its topic on the map, or to the element in the live preview.
+- **Shared rules are edited where they are written.** A rule used by several elements says so ("Shared by 3 elements"). **Save for all** changes it once, in its file, `<style>` block or `style=""`. **This element only** writes an override for the one element instead. Comments, formatting and the other rules are kept as they were, and `Ctrl+Z` undoes the change.
+- **Style tab with the whole cascade.**
+  - The rules that apply, strongest first, with their specificity.
+  - Each declaration is shown as applied or overridden, and by which rule.
+  - Rules that apply only in a state (`:hover`) or on some screens (`@media`).
+  - What the element inherits and from which ancestor.
+  - Its `::before`/`::after` parts, and the rules it gets when JavaScript adds a class.
+  - The values of the `var(--…)` it uses.
+- **Theme variables.** The `:root` variables are listed and edited where they are declared. One can be changed for this element only, leaving the global value as it is, and new variables can be added.
+- **Scope and place for new code.**
+  - **Scope:** a new style or event handler can apply to this element only, a class, an id, every element of a tag, or any selector. The elements it will affect are listed and can be shown in the preview.
+  - **Place:** you choose where it is written: a stylesheet or script file (created and linked when needed), a `<style>`/`<script>` block of the page, or inline (`style=""`, `on…=""`). Existing code is edited where it is and is never moved, merged or copied.
+  - A script that would run before the element exists is pointed out.
+- **Behaviour tab.**
+  - The listeners that reach the element: directly, through a class or tag, or by delegation (`event.target.closest(…)`).
+  - Its `on…=""` attributes.
+  - The code that finds it or changes its classes and style.
+  - The functions involved.
+  - Each one is editable in place.
+  - Every link is marked **confirmed** or **inferred** (for example, a class that is only added while the page runs).
+- **Components.** The new Component tab turns an element and everything inside it into a component.
+  - **What it collects:** the CSS that styles it (shared rules flagged), the JavaScript that reaches it, the functions and top-level variables that code needs, and the theme variables it uses.
+  - **Warnings:** anything still outside it — an element the code uses elsewhere, a missing function or variable, an image or file, jQuery.
+  - **Working with it:** edit its HTML, CSS and JS; preview it on its own (sandboxed); save it to a library in the browser; export it as JSON or a standalone HTML page; import it again.
+  - **Inserting copies:** ids that would repeat are renamed, CSS already in the project is not written again, and code the page already runs for every copy is not repeated. Code that needs its own copy is limited to that copy, so several copies work independently.
+  - **Suggestions:** parts worth making components, such as repeated structures and elements sharing a handler.
+- **Map ↔ code ↔ preview.**
+  - **Pick** in the preview (or Alt+click) selects the element's topic on the map.
+  - The inspectors outline elements in the preview and open lines in the code editor.
+  - An optional layer (map bar ⋯ → **Show CSS and JS links**) puts small CSS/JS counts on element topics; a tap opens the matching tab.
+- **A real page model under all of this.** A tolerant HTML parser keeps every element's exact position. A CSS selector engine handles compound selectors, combinators, attributes, `:is/:where/:not/:has`, `nth-*` and specificity. The cascade understands `!important`, shorthands, inheritance, custom properties and `@media`. A JavaScript scanner handles strings, templates and regular expressions. Edits are minimal splices that refuse to break a file and still work on a file that already has mistakes in it. "Which elements match" in a CSS rule's card now understands hierarchy too.
+
 ## 2.10.2 — A variable's type, dragging on phones
 - **Variables have a Type field.** The card of a variable, constant or class variable now edits its type as well as its name and value, in Java, C#, C++, Kotlin and Python (an optional annotation there). The type follows a new value until you change it yourself: `int value = 0` given `"hi"` becomes `String value = "hi"`, never `int value = "hi"`. Clearing it gives `var`/`auto` for a local variable, or removes the annotation in Python and Kotlin.
 - A variable declared directly in a class is called **Variable (field)**, not just "Field".

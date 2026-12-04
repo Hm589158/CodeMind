@@ -440,20 +440,54 @@ try {
     await wait(1500);
     await pg.locator('[data-key]', { hasText: 'Buy now' }).first().click(); await wait(500);
     await pg.getByRole('tab', { name: /Style/ }).click();
-    await pg.getByRole('combobox', { name: 'Selector' }).selectOption('+class');
-    await pg.getByRole('textbox', { name: 'New class name' }).fill('buy');
-    await pg.getByRole('button', { name: /Add to style.css/ }).click(); await wait(1300);
-    await pg.getByRole('combobox', { name: 'CSS property' }).first().fill('background');
-    await pg.getByRole('textbox', { name: /Value of/ }).first().fill('#e07a2f');
-    await pg.getByRole('button', { name: /Save to style.css/ }).click(); await wait(1000);
+    // a new style for a new class, written in a new stylesheet linked to the page
+    await pg.getByRole('combobox', { name: 'Scope' }).selectOption('class');
+    await pg.getByRole('textbox', { name: 'Class', exact: true }).fill('buy');
+    await pg.getByRole('combobox', { name: 'CSS property' }).last().fill('background');
+    await pg.getByRole('textbox', { name: /Value of background/ }).last().fill('#e07a2f');
+    await pg.getByRole('button', { name: /^Add \.buy/ }).click(); await wait(1300);
     await pg.getByRole('tab', { name: /Behaviour/ }).click();
     await pg.getByRole('button', { name: 'Change text' }).click();
-    await pg.getByRole('button', { name: /Add to script.js/ }).click(); await wait(1300);
+    await pg.getByRole('button', { name: /^Add #/ }).click(); await wait(1300);
     await pg.getByRole('button', { name: /^Preview/ }).first().click(); await wait(1500);
     const btn = pg.frameLocator('iframe').first().locator('button');
     const bg = await btn.evaluate((e) => getComputedStyle(e).backgroundColor);
     await btn.click(); await wait(300);
     step('element card links HTML, CSS and JavaScript (preview shows the style and runs the handler)', bg === 'rgb(224, 122, 47)' && (await btn.innerText()) === 'Done!', bg);
+  }
+
+  // 13l2. class inspector: a rule two buttons share is edited once where it is written; a copy of a component; pick in the preview
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    const ed = pg.locator('.cm-content').first();
+    await ed.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    /* buttons */\n    .btn { color: white; background: #e07a2f; }\n  </style>\n</head>\n<body>\n  <div class="card" id="c1">\n    <button class="btn" id="buy">Buy</button>\n  </div>\n  <div class="card">\n    <button class="btn">Later</button>\n  </div>\n</body>\n</html>\n');
+    await wait(1500);
+    await pg.locator('[data-key]', { hasText: 'Buy' }).first().click(); await wait(500);
+    const card = pg.locator('.pill', { hasText: 'Element card' }).first();
+    await card.getByRole('button', { name: '.btn', exact: true }).click(); await wait(400);
+    const shared = (await card.innerText()).includes('Shared by 2 elements');
+    await card.getByRole('button', { name: 'Edit' }).first().click(); await wait(200);
+    await card.getByRole('textbox', { name: /Value of color/ }).first().fill('black');
+    await card.getByRole('button', { name: /Save for all 2/ }).click(); await wait(1200);
+    const html1 = await ed.innerText();
+    step('class inspector edits a shared rule once, where it is written (comment kept, no copy)',
+      shared && html1.includes('    /* buttons */\n    .btn { color: black; background: #e07a2f; }') && (html1.match(/\.btn \{/g) || []).length === 1, html1.slice(0, 160));
+    await pg.locator('[data-key]', { hasText: /div#c1/ }).first().click(); await wait(500);
+    await card.getByRole('tab', { name: /Component/ }).click(); await wait(200);
+    await card.getByRole('button', { name: /Extract as a component/ }).click(); await wait(300);
+    await card.getByRole('button', { name: /^Insert$/ }).click(); await wait(1300);
+    const html2 = await ed.innerText();
+    step('component copy: inserted after the original with its own ids, CSS not repeated',
+      /<\/div>\n {2}<div class="card" id="c1-2">\n {4}<button class="btn" id="buy-2">Buy<\/button>/.test(html2) && (html2.match(/\.btn \{/g) || []).length === 1, html2.slice(200, 420));
+    await pg.getByRole('button', { name: /^Preview/ }).first().click(); await wait(1500);
+    await pg.getByRole('button', { name: /^Pick/ }).click(); await wait(300);
+    await pg.frameLocator('iframe').first().locator('button', { hasText: 'Later' }).click(); await wait(800);
+    step('pick in the preview selects the element on the map', (await pg.locator('.mm-topic.is-sel').innerText().catch(() => '')).includes('Later'));
   }
 
   // 13m. an HTML developer's session: page skeleton, list items from plain text, escaped text, a submit handler in the preview
@@ -482,7 +516,7 @@ try {
     await pg.locator('[data-key]', { hasText: /<form/ }).first().click(); await wait(500);
     await pg.getByRole('tab', { name: /Behaviour/ }).click(); await wait(200);
     await pg.getByRole('textbox', { name: 'Event code' }).fill("document.body.dataset.sent = 'yes';");
-    await pg.getByRole('button', { name: /Add to script.js/ }).click(); await wait(1500);
+    await pg.getByRole('button', { name: /^Add #f/ }).click(); await wait(1500);
     await pg.getByRole('button', { name: /^Preview/ }).first().click(); await wait(1500);
     const fr = pg.frameLocator('main iframe');
     await fr.locator('button').click(); await wait(500);

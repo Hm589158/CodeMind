@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
-  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check, Tag,
+  GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check, Tag, Link2,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -18,6 +18,8 @@ import { NodeToolbar } from './NodeToolbar';
 import { EditBox } from './EditBox';
 import { ChildIcon, SiblingIcon } from './AddIcons';
 import { MiniMap } from './MiniMap';
+import { webModel, linkCounts } from '../../core/web/model';
+import { openCardTab } from '../web/nav';
 import { TopicMenu } from './TopicMenu';
 import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
 
@@ -59,6 +61,19 @@ export function MindMap({ onInspect }: MindMapProps) {
     });
     return found;
   }, [root]);
+
+  // optional layer: how many CSS rules and pieces of JavaScript reach each element topic
+  const showLinks = s.settings.showWebLinks && !design && hasHtmlTopics;
+  const pageFile = p.files.find((f) => f.path === p.activeFile && f.lang === 'html');
+  const webLinks = useMemo(() => {
+    if (!showLinks || !root || !pageFile) return null;
+    const m = webModel(p.files, pageFile.path);
+    if (!m) return null;
+    const counts = linkCounts(m);
+    const out = new Map<string, { css: number; js: number }>();
+    walk(root, (n) => { if (n.kind !== 'element') return; const at = n.ranges?.node?.start.index; const c = at !== undefined ? counts.get(at) : undefined; if (c) out.set(n.id, c); });
+    return out;
+  }, [showLinks, root, p.files, pageFile]);
 
   const laid = useMemo(() => {
     if (!graph) return null;
@@ -829,7 +844,7 @@ export function MindMap({ onInspect }: MindMapProps) {
             selected={selected === n.ref} multi={multi.size > 1 && multi.has(n.ref)} match={matchSet.has(n.id)}
             fresh={s.fresh.has(n.ref)} trace={traceRef === n.ref} appear={appeared.current.has(n.id)}
             dim={!!inPresent && !inPresent.has(n.id)} drop={drop?.id === n.id && drop.placement === 'child'} ghost={drag?.id === n.id} lifted={lifted === n.id}
-            editing={editing?.id === n.ref} onFold={toggleCollapse}
+            editing={editing?.id === n.ref} onFold={toggleCollapse} links={webLinks?.get(n.ref)}
           />
         )))}
         {selNode && !editing && !drag && !lifted && present === null && multi.size <= 1 && (() => {
@@ -957,6 +972,13 @@ export function MindMap({ onInspect }: MindMapProps) {
                 <Tag size={17} />{t('عرض سمات HTML على الخريطة', 'Show HTML attributes on the map')}{s.settings.showHtmlAttributes && <Check size={15} className="ms-auto text-brand" />}
               </button>
             )}
+            {hasHtmlTopics && !design && (
+              <button className="menu-item" aria-pressed={s.settings.showWebLinks} onClick={() => {
+                useApp.getState().setSettings({ showWebLinks: !s.settings.showWebLinks }); setBarPop(null);
+              }}>
+                <Link2 size={17} />{t('عرض روابط CSS و JS', 'Show CSS and JS links')}{s.settings.showWebLinks && <Check size={15} className="ms-auto text-brand" />}
+              </button>
+            )}
             <button className="menu-item" onClick={() => { setMini(!mini); setBarPop(null); }}><MapIcon size={17} />{t('الخريطة المصغرة', 'Mini map')}{mini && <Check size={15} className="ms-auto text-brand" />}</button>
           </BarPop>
         </div>
@@ -1045,9 +1067,11 @@ interface TopicProps {
   n: MapNode; p: Pt; layout: MapLayout; rtl: boolean;
   selected: boolean; multi: boolean; match: boolean; fresh: boolean; trace: boolean; appear: boolean; dim: boolean; drop: boolean; ghost: boolean; lifted: boolean; editing: boolean;
   onFold: (ref: string) => void;
+  /** CSS rules / pieces of JavaScript reaching this element (relationship layer) */
+  links?: { css: number; js: number };
 }
 
-const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh, trace, appear, dim, drop, ghost, lifted, editing, onFold }: TopicProps) {
+const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh, trace, appear, dim, drop, ghost, lifted, editing, onFold, links }: TopicProps) {
   const st = nodeStyle(n.depth, n.boxed);
   const root = n.depth === 0;
   const main = n.depth === 1;
@@ -1080,6 +1104,12 @@ const Topic = memo(function Topic({ n, p, layout, selected, multi, match, fresh,
         {n.ui?.icon && <span className="shrink-0 text-[15px] leading-5">{n.ui.icon}</span>}
         {n.ui?.note && <span className="mt-[7px] h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: root || main ? fg : n.color }} role="img" aria-label="note" />}
       </div>
+      {links && (
+        <span className="mm-links mm-ui" aria-label="links">
+          {links.css > 0 && <button className="mm-link mm-link-css" onClick={(e) => { e.stopPropagation(); openCardTab(n.ref, 'style'); }} title={`${links.css} CSS`} aria-label={`${links.css} CSS rules`}>CSS {links.css}</button>}
+          {links.js > 0 && <button className="mm-link mm-link-js" onClick={(e) => { e.stopPropagation(); openCardTab(n.ref, 'js'); }} title={`${links.js} JavaScript`} aria-label={`${links.js} JavaScript links`}>JS {links.js}</button>}
+        </span>
+      )}
       {hasKids && !root && (
         <button
           className={`mm-fold mm-ui ${n.collapsed ? 'is-folded' : ''}`} data-side={outer}

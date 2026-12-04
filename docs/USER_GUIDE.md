@@ -95,11 +95,24 @@ While you type a topic, a small label under it says what it will become: **Idea 
 - **Topic cards:** selecting a code topic opens its card under the toolbar (tap its title on a phone).
   - **Function / method:** change the name, add, remove or reorder parameters with their types and default values, change the return type, see what the function does and how many times it is called. When you add a parameter, give the value to use in the existing calls — every call is updated too. **Save to code** changes the original code (`Ctrl+Z` undoes it), written the right way for each language.
   - **Condition, loop, variable, return, print, call, statement:** edit the condition, header, value, arguments or code. Containers have **Add code inside**.
-- **HTML elements:** every attribute is shown on its topic (`<meta name="viewport" content="…">`). The element card has three tabs:
-  - **Attributes** — change, remove or add attributes and edit the element's text.
-  - **Style (CSS)** — every rule of the project's stylesheets that applies to the element (by tag, class or id, also inside `@media`), with editable properties and a colour picker; **New style rule** for its id, a class, its tag or a **new class** (added to the element).
-  - **Behaviour (JS)** — the JavaScript that uses the element, and **When this happens**: pick an event (click, input, submit…) and a ready-made action or your own code.
-  - `style.css` and `script.js` are created and linked to the page automatically when needed, so **Preview** shows the result at once. A CSS rule's card lists the page elements it styles.
+- **HTML elements:** every attribute is shown on its topic (`<meta name="viewport" content="…">`). The element's classes and id are buttons at the top of its card, and the card has four tabs:
+  - **Attributes:** change, remove or add attributes, and edit the element's text.
+  - **Style (CSS)** shows the rules that apply to the element, strongest first:
+    - Each declaration is shown as applied or crossed out, with the rule that overrides it.
+    - Separate sections list rules for a state (`:hover`) or some screens (`@media`), what is inherited and from where, and rules JavaScript makes apply.
+    - **Theme variables** edits the `:root` variables. A value can also be changed for this element only.
+    - **New style** asks what it applies to (this element, a class, an id, every element of a tag, or any selector) and shows the elements that will change. It also asks where it is written: a stylesheet, a `<style>` of the page, or `style=""`.
+  - **Behaviour (JS)** shows the event listeners that reach the element, its `on…=""` attributes, and the code that finds it or changes it. Each piece is editable where it is. Badges say whether a link is **confirmed** or **inferred**. **When this happens** adds a handler with the same choice of scope and place.
+  - **Component** extracts the element and its contents with their CSS, JavaScript and dependencies:
+    - You can preview it, save it to the library, export it (JSON or a standalone HTML page), or insert copies.
+    - Each copy works on its own: repeated ids are renamed and existing CSS is not repeated.
+    - **Suggestions** lists repeated parts of the page.
+- **Class and id inspector:** tap a class or id to see every element that has it, the CSS rules that use it, the JavaScript that uses it, its events and functions, and HTML that points to it.
+  - A rule shared by several elements is changed once with **Save for all**. **This element only** leaves it as it is and writes an override.
+  - **In preview** outlines the elements in the live page.
+  - Line links open the code editor at that line.
+- **Code placement:** existing code is always edited where it is written: a file, a `<style>`/`<script>` block, or an attribute. Nothing is moved, merged or copied without you asking. New files are created and linked to the page when needed, and every change is one `Ctrl+Z`.
+- **Preview ↔ map:** in **Preview**, **Pick** (or Alt+click) selects an element's topic on the map. The map bar's ⋯ menu has **Show CSS and JS links**, which puts small counts on element topics; tap one to open that tab.
 - If something cannot be done, a message appears at the bottom of the screen explaining why.
 - "Copy as an editable idea map" turns a code map into a free map that can be generated in another language.
 

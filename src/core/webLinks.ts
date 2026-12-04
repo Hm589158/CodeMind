@@ -4,6 +4,8 @@
  * Plain text functions, so they work on any file of the project and are easy to test.
  */
 import { parseAttrs, serializeAttrs } from './htmlAttrs';
+import { parseHtml } from './web/dom';
+import { select, isValidSelector } from './web/selector';
 
 export interface ElementRef { tag: string; id?: string; classes: string[] }
 export interface Decl { prop: string; value: string }
@@ -181,11 +183,17 @@ export function linkedFiles(html: string): { css: string[]; js: string[] } {
 
 /** Elements of a page that a selector applies to: line and opening tag. */
 export function elementsMatching(html: string, selector: string): { line: number; tag: string }[] {
+  const short = (t: string) => (t.length > 70 ? t.slice(0, 67) + '…>' : t);
+  // the page's element tree: descendant / child / sibling combinators, attributes and structural pseudo-classes
+  if (isValidSelector(selector)) {
+    const dom = parseHtml(html);
+    return select(dom, selector).map(({ el }) => ({ line: el.line, tag: short(html.slice(el.start, el.openEnd)) }));
+  }
   const out: { line: number; tag: string }[] = [];
   const re = /<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
-    if (selectorMatches(selector, elementRef(m[1], m[2]))) out.push({ line: html.slice(0, m.index).split('\n').length, tag: m[0].length > 70 ? m[0].slice(0, 67) + '…>' : m[0] });
+    if (selectorMatches(selector, elementRef(m[1], m[2]))) out.push({ line: html.slice(0, m.index).split('\n').length, tag: short(m[0]) });
   }
   return out;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Plus, Trash2, Check, Palette, Zap, Tag, FileCode2 } from 'lucide-react';
+import { ChevronDown, Plus, Trash2, Check, Palette, Zap, Tag, FileCode2, Boxes } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { usePhone } from '../../shared/useDevice';
@@ -11,10 +11,16 @@ import {
 } from '../../core/webLinks';
 import { setElementAttrs, performEdit, updateNode, applyFileEdits, freshAdd } from '../../state/actions';
 import { isCoarse } from '../../shared/useDevice';
+import { useWebModel, elementOf, cardTabRequest } from '../web/nav';
+import { Inspector } from '../web/Inspector';
+import { StylePanel } from '../web/StylePanel';
+import { BehaviourPanel } from '../web/BehaviourPanel';
+import { ComponentPanel } from '../web/ComponentPanel';
 
 const KEY = 'cm-attr-card-open';
 const NO_FILES: { path: string; content: string; lang: string }[] = [];
-type Tab = 'attrs' | 'style' | 'js';
+type Tab = 'attrs' | 'style' | 'js' | 'comp';
+type Inspecting = { kind: 'class' | 'id'; name: string };
 
 /**
  * Card of an HTML element topic. Attributes: every attribute and its value, editable, plus new ones and the
@@ -32,8 +38,21 @@ export function AttrCard({ refId }: { refId: string }) {
   const page = files.find((f) => f.path === pagePath);
   const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(KEY); return v === null ? !phone : v !== '0'; } catch { return !phone; } });
   const [tab, setTab] = useState<Tab>('attrs');
-  if (!node || node.kind !== 'element') return null;
+  const [insp, setInsp] = useState<Inspecting | null>(null);
   const web = !design && page?.lang === 'html';
+  const m = useWebModel(web ? pagePath : undefined);
+  const el = elementOf(m, node);
+  // another topic: back to its own card
+  useEffect(() => { setInsp(null); }, [refId]);
+  // a CSS / JS badge on the map asks for a tab
+  useEffect(() => {
+    const take = () => { if (cardTabRequest.ref === refId && Date.now() - cardTabRequest.at < 3000) { setTab(cardTabRequest.tab); setInsp(null); setOpen(true); cardTabRequest.ref = ''; } };
+    take();
+    window.addEventListener('cm-card-tab', take);
+    return () => window.removeEventListener('cm-card-tab', take);
+  }, [refId]);
+  if (!node || node.kind !== 'element') return null;
+  const onInspect = web && m ? (kind: 'class' | 'id', name: string) => { setInsp({ kind, name }); if (!open) setOpen(true); } : undefined;
   const toggle = () => { setOpen(!open); try { localStorage.setItem(KEY, open ? '0' : '1'); } catch { /* storage unavailable */ } };
   const tag = node.props.tag || node.name || 'element';
   return (
@@ -41,25 +60,37 @@ export function AttrCard({ refId }: { refId: string }) {
       <button className="flex w-full items-center gap-2 px-3 py-2 text-start" onClick={toggle} aria-expanded={open}>
         <span className="sr-only">{t('بطاقة العنصر', 'Element card')}: </span>
         <span className="font-mono font-semibold text-brand">&lt;{tag}&gt;</span>
-        <span className="truncate text-muted">{selectorsFor(elementRef(tag, node.props.attrs)).slice(0, -1).join(' ')}</span>
+        {!onInspect && <span className="truncate text-muted">{selectorsFor(elementRef(tag, node.props.attrs)).slice(0, -1).join(' ')}</span>}
         <ChevronDown size={14} className={`ms-auto shrink-0 transition ${open ? 'rotate-180' : ''}`} />
       </button>
+      {onInspect && el && (el.id || el.classes.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1 px-3 pb-2" aria-label={t('أصناف ومعرّف العنصر', 'Classes and id of the element')}>
+          {el.id && <SelChip on={insp?.kind === 'id' && insp.name === el.id} onClick={() => onInspect('id', el.id!)} label={'#' + el.id} title={t('كل ما يرتبط بهذا المعرّف', 'Everything connected to this id')} />}
+          {el.classes.map((c) => <SelChip key={c} on={insp?.kind === 'class' && insp.name === c} onClick={() => onInspect('class', c)} label={'.' + c} title={t('كل ما يرتبط بهذا الصنف', 'Everything connected to this class')} />)}
+        </div>
+      )}
       {open && <>
-        {web && (
+        {web && !insp && (
           <div className="mm-scroll flex overflow-x-auto border-t border-line px-1.5" role="tablist">
-            {([['attrs', Tag, t('السمات', 'Attributes'), ''], ['style', Palette, t('التنسيق', 'Style'), 'CSS'], ['js', Zap, t('السلوك', 'Behaviour'), 'JS']] as const).map(([k, I, l, x]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className="tab flex shrink-0 items-center gap-1.5" onClick={() => setTab(k)}><I size={13} />{l}{x && <span className="text-muted max-[380px]:hidden">({x})</span>}</button>
+            {([['attrs', Tag, t('السمات', 'Attributes'), ''], ['style', Palette, t('التنسيق', 'Style'), 'CSS'], ['js', Zap, t('السلوك', 'Behaviour'), 'JS'], ...(m && el ? [['comp', Boxes, t('مكوّن', 'Component'), '']] as const : [])] as const).map(([k, I, l, x]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className="tab flex shrink-0 items-center gap-1.5" onClick={() => setTab(k)}><I size={13} className="max-[420px]:hidden" />{l}{x && <span className="text-muted max-[480px]:hidden">({x})</span>}</button>
             ))}
           </div>
         )}
         <div className="mm-scroll max-h-[min(44vh,max(120px,calc(var(--mm-h,100vh)-250px)))] overflow-auto border-t border-line px-3 pb-3 pt-2">
-          {(tab === 'attrs' || !web) && <Attributes node={node} design={design} />}
-          {web && tab === 'style' && page && <Style node={node} page={page} />}
-          {web && tab === 'js' && page && <Behaviour node={node} page={page} />}
+          {insp && m && onInspect && <Inspector m={m} kind={insp.kind} name={insp.name} el={el} onBack={() => setInsp(null)} onInspect={onInspect} />}
+          {!insp && (tab === 'attrs' || !web) && <Attributes node={node} design={design} />}
+          {!insp && web && tab === 'style' && (m && el ? <StylePanel m={m} el={el} onInspect={onInspect!} /> : page && <Style node={node} page={page} />)}
+          {!insp && web && tab === 'js' && (m && el ? <BehaviourPanel m={m} el={el} onInspect={onInspect!} /> : page && <Behaviour node={node} page={page} />)}
+          {!insp && web && tab === 'comp' && m && el && <ComponentPanel m={m} el={el} />}
         </div>
       </>}
     </div>
   );
+}
+
+function SelChip({ on, onClick, label, title }: { on: boolean; onClick: () => void; label: string; title: string }) {
+  return <button className={`chip font-mono text-[11.5px] hover:bg-hover hover:text-brand ${on ? 'bg-hover text-brand ring-1 ring-brand' : ''}`} aria-pressed={on} onClick={onClick} title={title}>{label}</button>;
 }
 
 // ---------------------------------------------------------------- attributes

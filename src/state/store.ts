@@ -30,6 +30,8 @@ export interface Settings {
   autoApply: boolean; explainDepth: 0 | 1 | 2 | 3 | 4; apiBase: string; aiConsent: boolean; aiProvider: string; aiModel: string;
   ollamaUrl: string; defaultTarget: string; autosave: boolean;
   showHtmlAttributes: boolean;
+  /** CSS / JS badges on the HTML element topics of the map */
+  showWebLinks: boolean;
 }
 export interface LogEntry { ts: number; level: 'info' | 'warn' | 'error'; msg: string }
 export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string; note?: string; /** the program is waiting for the user to type a line */ waiting?: boolean }
@@ -39,6 +41,7 @@ const DEFAULT_SETTINGS: Settings = {
   lang: 'en', theme: 'light', editorTheme: 'auto', fontSize: 13.5, autoApply: false, explainDepth: 2,
   apiBase: '', aiConsent: false, aiProvider: 'anthropic', aiModel: '', ollamaUrl: 'http://localhost:11434', defaultTarget: 'python', autosave: true,
   showHtmlAttributes: true,
+  showWebLinks: false,
 };
 
 interface Snap { files: ProjectFile[]; map: CNode | null }
