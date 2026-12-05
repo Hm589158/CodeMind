@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreHorizontal, Plus, Palette, Smile, StickyNote, Spline, Trash2, Sparkles, SlidersHorizontal, Pencil, Shapes, X, ChevronDown, Check } from 'lucide-react';
-import { useApp, currentRoot } from '../../state/store';
+import { useApp, currentRoot, topicLang } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { addChild, addAfter, deleteNodes, htmlTextTag, insertPlace, freshAdd } from '../../state/actions';
 import { nodeFromLabel } from '../../core/formats';
 import { langFromFilename } from '../../core/languages';
 import { KIND_NAME, KindIcon } from '../../shared/kinds';
 import { addOptions, cssPicks, htmlPicks, type Pick } from '../../core/addOptions';
-import { walk, type CNode, type Kind, type UIProps } from '../../core/types';
+import { walk, findNode, type CNode, type Kind, type UIProps } from '../../core/types';
+import { parseAttrs } from '../../core/htmlAttrs';
 import { BRANCH_COLORS } from './theme';
 import { AttrCard } from './AttrCard';
 import { ChildIcon, SiblingIcon } from './AddIcons';
@@ -71,8 +72,11 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
   const inputRef = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
   typedRef.current = typed;
-  const lang = useApp((s) => langFromFilename(s.project?.activeFile || '')?.id);
+  // the language of the code at this place: CSS / JavaScript inside a page's <style> / <script> or a file it links
+  const lang = useApp((s) => topicLang(s, n.ref, mode === 'child') || langFromFilename(s.project?.activeFile || '')?.id);
   const targetLang = useApp((s) => s.project?.targetLang);
+  // a topic made by a page view (a group, a <style> / <script> shown with its language, a class or id): not code itself
+  const vnode = useApp((s) => { const r = currentRoot(s); const x = r ? findNode(r, n.ref) : null; return x?.props.virtual ? x : null; });
   const root = useApp(currentRoot); // options follow the code as it changes
   const langKey = design ? `design:${targetLang || ''}` : lang || '';
   const [defaults, setDefaults] = useState(loadDefaults);
@@ -87,6 +91,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
     void root;
     const place = insertPlace(n.ref, isRoot ? 'child' : m);
     if (!place) return [];
+    const lang = topicLang(useApp.getState(), n.ref, isRoot || m === 'child') || langFromFilename(useApp.getState().project?.activeFile || '')?.id;
     // the page's first heading is its main title: <h1>
     const h1 = (snip: string) => {
       if (snip !== '<h2>Title</h2>' || !root) return snip;
@@ -200,7 +205,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       <div className="pill mm-scroll flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
         <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ borderInlineStart: `3px solid ${n.color}` }} dir="auto">{n.label}</span>
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
-        {design ? <Btn icon={ChildIcon} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : <>
+        {design ? <Btn icon={ChildIcon} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : vnode && !vnode.props.target ? null : <>
           {childDefault
             ? <button className="icon-btn w-auto gap-1 px-2 text-[12px] font-medium" title={`${t('إضافة', 'Add')} ${childDefault.label}`} aria-label={`${t('إضافة', 'Add')} ${childDefault.label}`} onClick={() => { childDefault.add('child'); setPop(null); }}><Plus size={15} aria-hidden />{childDefault.icon}</button>
             : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
@@ -208,7 +213,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
         </>}
         {design && !isRoot && <Btn icon={SiblingIcon} label={`${t('فكرة شقيقة', 'Sibling topic')} (Enter)`} on={onAddSibling} />}
         {design && !compact && <Btn icon={Shapes} label={t('إدراج عنصر برمجي', 'Insert code element')} on={() => setPop(pop === 'insert' ? null : 'insert')} active={pop === 'insert'} />}
-        <Btn icon={Pencil} label={`${t('تحرير النص', 'Edit text')} (F2)`} on={onEdit} />
+        {!vnode && <Btn icon={Pencil} label={`${t('تحرير النص', 'Edit text')} (F2)`} on={onEdit} />}
         <span className="mx-0.5 h-5 w-px bg-line" />
         <Btn icon={Palette} label={t('اللون', 'Colour')} on={() => setPop(pop === 'color' ? null : 'color')} active={pop === 'color'} />
         {!compact && <Btn icon={Smile} label={t('أيقونة', 'Icon')} on={() => setPop(pop === 'emoji' ? null : 'emoji')} active={pop === 'emoji'} />}
@@ -219,12 +224,13 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
           <Btn icon={Sparkles} label={t('اشرح', 'Explain')} on={() => onInspect?.('explain')} />
           <Btn icon={SlidersHorizontal} label={t('التفاصيل', 'Details')} on={() => onInspect?.('details')} />
         </>}
-        {!isRoot && <Btn icon={Trash2} label={`${t('حذف', 'Delete')} (Del)`} on={() => deleteNodes([n.ref])} danger />}
+        {!isRoot && !vnode && <Btn icon={Trash2} label={`${t('حذف', 'Delete')} (Del)`} on={() => deleteNodes([n.ref])} danger />}
         {compact && onMore && <Btn icon={MoreHorizontal} label={t('المزيد', 'More')} on={onMore} />}
       </div>
 
-      {n.kind === 'element' && !pop && <AttrCard refId={n.ref} />}
-      {hasCodeCard(n.kind) && !pop && !isRoot && <CodeCard refId={n.ref} onAddInside={design ? onAddChild : () => { setMode('child'); setTyped(''); setPop('insert'); }} />}
+      {vnode && !pop && <ViewCard node={vnode} />}
+      {n.kind === 'element' && !pop && !vnode && <AttrCard refId={n.ref} />}
+      {hasCodeCard(n.kind) && !pop && !isRoot && !vnode && <CodeCard refId={n.ref} onAddInside={design ? onAddChild : () => { setMode('child'); setTyped(''); setPop('insert'); }} />}
       {pop === 'insert' && compact && !design && createPortal(
         // phones: a panel under the header, outside the map (never under the on-screen keyboard or off-screen)
         <div className="pill slide-in fixed inset-x-3 top-[calc(66px+env(safe-area-inset-top))] z-[60] p-2" onPointerDown={(e) => e.stopPropagation()}>
@@ -271,6 +277,44 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
           )}
           {pop === 'insert' && !(compact && !design) && insertPanel}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Card of a topic made by a page view: what it stands for, and the way to the code it shows. */
+function ViewCard({ node }: { node: CNode }) {
+  const t = useT();
+  const root = useApp(currentRoot);
+  const target = node.props.target && root ? findNode(root, node.props.target) : null;
+  const sel = node.props.selector;
+  const first = useMemo(() => {
+    if (!sel || !root) return null;
+    let hit: CNode | null = null;
+    walk(root, (x) => {
+      if (hit) return false;
+      if (x.kind !== 'element' || x.props.virtual) return;
+      const a = parseAttrs(x.props.attrs);
+      const v = (k: string) => a.find((y) => y.name.toLowerCase() === k)?.value || '';
+      if (sel[0] === '#' ? v('id').trim() === sel.slice(1) : v('class').split(/\s+/).includes(sel.slice(1))) hit = x;
+    });
+    return hit as CNode | null;
+  }, [sel, root]);
+  const go = (id: string) => useApp.getState().select(id);
+  const text = sel
+    ? t('الأسهم تُظهر العناصر التي تحمله، وقواعد CSS التي تنسّقه، وكود JavaScript الذي يستخدمه.', 'The arrows show the elements that carry it, the CSS rules styling it and the JavaScript using it.')
+    : target?.props.embed
+      ? t('كود هذا العنصر معروض مع لغته. أضف وعدّل هنا: يُكتب في مكانه داخل الصفحة.', 'The code of this element, shown with its language. Add and edit here: it is written in its place in the page.')
+      : target
+        ? t('هذا الكود مكتوب في سمة العنصر؛ عدّله من بطاقة العنصر.', 'This code is written in an attribute of the element; edit it from the element card.')
+        : t('مجموعة يصنعها العرض: الكود في ملفاته وأماكنه كما هو.', 'A group made by the view: the code stays in its own files and places.');
+  return (
+    <div className="pill mt-2 w-[min(420px,calc(100vw-24px))] p-3 text-[12.5px] max-md:mb-2 max-md:mt-0" onPointerDown={(e) => e.stopPropagation()} data-view-card>
+      <p className="text-muted">{text}</p>
+      {(target || first) && (
+        <button className="btn mt-2 h-8" onClick={() => go((target || first)!.id)}>
+          {target?.props.embed ? t(`افتح <${target.props.tag}> في الصفحة`, `Open <${target.props.tag}> in the page`) : target ? t('افتح العنصر', 'Open the element') : t('افتح أول عنصر يحمله', 'Open the first element carrying it')}
+        </button>
       )}
     </div>
   );

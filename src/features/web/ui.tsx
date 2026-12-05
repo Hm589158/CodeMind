@@ -1,6 +1,6 @@
 /** Small pieces shared by the web inspectors: sections, badges, links to code, pickers and editable rules. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronRight, Check, Plus, Trash2, ExternalLink, Eye, AlertTriangle, Code2 } from 'lucide-react';
+import { ChevronRight, Check, Plus, Trash2, ExternalLink, Eye, AlertTriangle, Code2, MapPin } from 'lucide-react';
 import { useT } from '../../shared/i18n';
 import type { WebModel, Certainty } from '../../core/web/model';
 import type { El } from '../../core/web/dom';
@@ -8,7 +8,7 @@ import { elLabel } from '../../core/web/dom';
 import { ruleTargets, type Rule } from '../../core/web/css';
 import { specificity, parseSelectorList, specText } from '../../core/web/selector';
 import { affected, editRule, overrideForElement, places, replaceAt, type Scope, type Place, type DeclEdit } from '../../core/web/edit';
-import { applyEdit, revealCode, selectElement, showInPreview } from './nav';
+import { applyEdit, revealCode, selectElement, showInPreview, showOnMap } from './nav';
 import { CSS_PROPS } from '../../core/webLinks';
 
 export const inp = 'field h-8 min-w-0 font-mono text-[12px] max-md:h-9 max-md:text-[16px]';
@@ -42,13 +42,18 @@ export function SourceBadge({ kind }: { kind: 'external' | 'internal' | 'inline'
   return <span className="chip h-5 shrink-0 px-1.5 text-[10.5px]">{t(...WHERE[kind])}</span>;
 }
 
-/** `file:line`, opening the code there. */
+/** `file:line`, opening the code there; the pin selects its topic on the map (when the map shows that code). */
 export function CodeLink({ path, line }: { path: string; line: number }) {
   const t = useT();
   return (
-    <button className="inline-flex max-w-full shrink-0 items-center gap-1 truncate font-mono text-[11px] text-muted hover:text-brand" onClick={() => revealCode(path, line)} title={t('افتح في الكود', 'Open in the code')}>
-      <Code2 size={11} />{path.split('/').pop()}:{line}
-    </button>
+    <span className="inline-flex max-w-full shrink-0 items-center gap-0.5">
+      <button className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-[11px] text-muted hover:text-brand" onClick={() => revealCode(path, line)} title={t('افتح في الكود', 'Open in the code')}>
+        <Code2 size={11} />{path.split('/').pop()}:{line}
+      </button>
+      <button className="icon-btn h-6 w-6 shrink-0 text-muted hover:text-brand" data-map-link={`${path}:${line}`}
+        onClick={() => { if (!showOnMap(path, line)) revealCode(path, line); }}
+        title={t('أظهر على الخريطة', 'Show on the map')} aria-label={`${t('أظهر على الخريطة', 'Show on the map')} ${path.split('/').pop()}:${line}`}><MapPin size={11} /></button>
+    </span>
   );
 }
 

@@ -314,3 +314,20 @@ The user asked for the element card to become a real tool for web pages: classes
 | 148 | axe: a button inside the component's HTML/CSS/JS tab list | Moved out of the tab list |
 
 Regression tests: `tests/webmodel.test.ts`, `tests/webedit.test.ts` (shared rules, scope, placement, theme, two-way synchronization, broken files) and `tests/component.test.ts`; three acceptance steps (class inspector on a shared rule, a component copy, Pick in the preview).
+
+## Round 16: one page, three languages, wherever they are written
+
+The user asked for HTML, CSS and JavaScript to be shown as one thing whatever file or block they are in: embedded code read with its own parser, three views, links from the cards to the map, and edits in both directions with the code kept where it is. The new features were used on a page with a linked stylesheet, a `<style>`, a `<script>`, a linked script, `style=""` and `onclick=""`, on a computer and at iPhone SE width.
+
+| # | Problem | Fix |
+|---|---|---|
+| 149 | A `<style>`/`<script>` topic was one block of raw text | Parsed with the CSS / JavaScript parser: rules, declarations, functions and statements as topics, at their exact place in the page |
+| 150 | Code added at the top of a `<style>` landed after the closing tag's indentation, pushing `</style>` to column 0 | It goes before the closing tag's line, indented like the code above it |
+| 151 | A map edit used the page's analysis even for a topic of a linked file | Every edit goes to the file and analysis of its topic; a view's own topics stand for their real ones or explain why they cannot be edited |
+| 152 | The add panel offered HTML elements inside a `<style>` | The panel, the cards and parameter formatting use the language at that place |
+| 153 | Renaming a function in a `<script>` left `onclick="bump()"` calling the old name | Calls in `on…=""` and the page's other scripts follow the rename |
+| 154 | The editor highlighted the page at the offsets of a linked file's topic | Only topics of the open file are highlighted or picked from the cursor |
+| 155 | HTML generation would print a `<style>`'s rules as page elements | `<style>`/`<script>` children are not printed as HTML |
+
+Regression tests: `tests/embed.test.ts` (parsing, source mapping, virtual-document edits, the rename across the page, refusals, the three views and their relations) and five acceptance steps (a `<style>` read as CSS, a rename following into `onclick`, the language view, the relations view, a rule opened on the map from the element card). The view menu was checked on an iPhone SE: the map bar and the menu stay on screen.
+

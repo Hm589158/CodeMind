@@ -1,5 +1,5 @@
 import type { Node as TSNode } from 'web-tree-sitter';
-import type { CNode, FileAnalysis, Range } from './types';
+import type { CNode, FileAnalysis, Pos, Range } from './types';
 import { PLACEHOLDER_NAMES } from './blank';
 import { RETURN_TYPES } from './params';
 import { escapeHtmlText } from './htmlAttrs';
@@ -179,7 +179,133 @@ function snippetFor(node: CNode, langId: string, unit: string, inClass?: CNode):
   return snip;
 }
 
+// ---------------------------------------------------------------- code embedded in a page (<style>, <script>)
+
+/** The <style> / <script> whose code holds a topic, or null when the topic is the page's own. */
+export function embedHost(root: CNode, id: string, self = false): CNode | null {
+  let cur = findNode(root, id);
+  if (cur && !self && cur.props.embed) cur = findParent(root, cur.id);
+  while (cur) { if (cur.props.embed) return cur; cur = findParent(root, cur.id); }
+  return null;
+}
+
+/** Where an edit happens: in the page, or in the virtual document of one <style> / <script>; 'mixed' crosses them. */
+function editHost(root: CNode, op: EditOp): CNode | null | 'mixed' {
+  switch (op.type) {
+    case 'add': return embedHost(root, op.parentId, true);
+    case 'move': { const a = embedHost(root, op.id), b = embedHost(root, op.parentId, true); return a === b ? a : 'mixed'; }
+    case 'callArgs': return null;
+    default: return embedHost(root, op.id);
+  }
+}
+
+const unshiftPos = (p: Pos, by: Pos): Pos => ({ index: p.index - by.index, row: p.row - by.row, col: p.row === by.row ? p.col - by.col : p.col });
+function unshiftNode(n: CNode, by: Pos): CNode {
+  const ranges: Record<string, Range> = {};
+  for (const [k, r] of Object.entries(n.ranges || {})) if (r) ranges[k] = { start: unshiftPos(r.start, by), end: unshiftPos(r.end, by) };
+  return { ...n, props: { ...n.props }, ranges, children: n.children.map((c) => unshiftNode(c, by)) };
+}
+function endOf(text: string): Pos {
+  const rows = text.split('\n');
+  return { index: text.length, row: rows.length - 1, col: rows[rows.length - 1].length };
+}
+
+/**
+ * The code of a <style> or <script> as its own document: the CSS / JavaScript topics with their ranges in that
+ * document, so an edit is made by that language's rules; the result is put back in its place in the page.
+ */
+export function virtualDocument(code: string, analysis: FileAnalysis, host: CNode): { text: string; offset: number; analysis: FileAnalysis } {
+  const e = host.props.embed!;
+  const text = code.slice(e.start.index, e.end.index);
+  const whole = { start: { index: 0, row: 0, col: 0 }, end: endOf(text) };
+  const root: CNode = { id: host.id, kind: 'file', name: host.id, props: {}, children: host.children.map((c) => unshiftNode(c, e.start)), file: host.id, origin: 'code', ranges: { node: whole, body: whole }, scope: 'global' };
+  return { text, offset: e.start.index, analysis: { ...analysis, language: e.lang, root, edges: [], diagnostics: [] } };
+}
+
+async function applyEmbedded(code: string, analysis: FileAnalysis, op: EditOp, host: CNode): Promise<PatchResult> {
+  const v = virtualDocument(code, analysis, host);
+  const r = await applyEdit(v.text, v.analysis, op);
+  const tag = host.props.tag || (host.props.embed!.lang === 'css' ? 'style' : 'script');
+  const close = new RegExp(`</${tag}`, 'i');
+  const warnings = [...r.warnings];
+  let valid = r.valid;
+  if (close.test(r.code) && !close.test(v.text)) { valid = false; warnings.push(`The code contains </${tag}>, which would end the <${tag}> early.`); }
+  // new code at the top level of the block takes the block's indentation, before the line of the closing tag
+  let inner = r.code;
+  let changes = r.changes.map((c) => ({ start: c.start + v.offset, end: c.end + v.offset, text: c.text }));
+  let addedAt = r.addedAt !== undefined ? r.addedAt + v.offset : undefined;
+  if (op.type === 'add' && op.parentId === host.id && r.changes.length === 1 && r.changes[0].start === r.changes[0].end) {
+    const c = placeInBlock(v.text, r.changes[0]);
+    inner = v.text.slice(0, c.start) + c.text + v.text.slice(c.end);
+    changes = [{ start: c.start + v.offset, end: c.end + v.offset, text: c.text }];
+    addedAt = c.start + v.offset + (c.text.length - c.text.trimStart().length);
+  }
+  let out = code.slice(0, v.offset) + inner + code.slice(v.offset + v.text.length);
+  // a function of a classic <script> is global: its calls in on…="" attributes and in the page's other scripts follow its new name
+  if (op.type === 'rename' && host.props.embed!.lang === 'javascript' && r.changes.length) {
+    const fn = findNode(v.analysis.root, op.id);
+    if (fn && fn.name && FN_KINDS.has(fn.kind) && fn.name !== op.name && /^[A-Za-z_$][\w$]*$/.test(op.name)) {
+      const extra = renameAcrossPage(code, analysis.root, host, fn.name, op.name);
+      if (extra.length) {
+        changes = [...changes, ...extra].sort((a, b) => a.start - b.start);
+        out = code;
+        for (const c of [...changes].sort((a, b) => b.start - a.start)) out = out.slice(0, c.start) + c.text + out.slice(c.end);
+        warnings.push(`Also renamed ${extra.length} use${extra.length === 1 ? '' : 's'} of ${fn.name}() in the page's on…="" attributes and other scripts.`);
+      }
+    }
+  }
+  return { ...r, code: out, changes, warnings, valid, addedAt };
+}
+const FN_KINDS = new Set(['function', 'method']);
+/** Uses of a global function outside its own <script>: calls and references in on…="" attributes, calls in the other inline scripts. */
+function renameAcrossPage(code: string, root: CNode, own: CNode, from: string, to: string): TextChange[] {
+  const out: TextChange[] = [];
+  const hosts: { start: number; end: number; js: boolean; self: boolean }[] = [];
+  walk(root, (n) => { const e = n.props.embed; if (e) hosts.push({ start: e.start.index, end: e.end.index, js: e.lang === 'javascript', self: n === own }); });
+  const inside = (i: number) => hosts.find((h) => i >= h.start && i < h.end);
+  const id = from.replace(/[$]/g, '\\$&');
+  // on…="…" / on…='…' outside the code blocks
+  const attr = /\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi;
+  for (let m: RegExpExecArray | null; (m = attr.exec(code));) {
+    if (inside(m.index)) continue;
+    const vStart = m.index + m[0].length - m[1].length + 1;
+    const value = m[1].slice(1, -1);
+    for (const u of value.matchAll(new RegExp(`(?<![\\w$.])${id}(?![\\w$])`, 'g'))) out.push({ start: vStart + u.index!, end: vStart + u.index! + from.length, text: to });
+  }
+  // calls in the page's other inline scripts
+  for (const h of hosts) {
+    if (!h.js || h.self) continue;
+    const text = code.slice(h.start, h.end);
+    for (const u of text.matchAll(new RegExp(`(?<![\\w$.])${id}(?=\\s*\\()`, 'g'))) {
+      if (/function\s*$/.test(text.slice(Math.max(0, u.index! - 12), u.index!))) continue;
+      out.push({ start: h.start + u.index!, end: h.start + u.index! + from.length, text: to });
+    }
+  }
+  return out;
+}
+/** Code added at the top level of a <style>/<script>: indented like the code there, and kept above the closing tag's line. */
+function placeInBlock(text: string, c: TextChange): TextChange {
+  const pad = /\n([ \t]*)\S/.exec(text)?.[1] ?? '';
+  let start = c.start, t = c.text;
+  const lastNl = text.lastIndexOf('\n');
+  if (lastNl >= 0 && !text.slice(lastNl + 1).trim() && start > lastNl) {
+    start = lastNl + 1;
+    t = t.replace(/^\s*\n/, '');
+    if (!t.endsWith('\n')) t += '\n';
+  }
+  const lines = t.split('\n');
+  const first = lines.find((l) => l.trim()) ?? '';
+  const has = /^[ \t]*/.exec(first)![0].length;
+  if (pad && has < pad.length) t = lines.map((l, i) => (!l.trim() || (i === 0 && start > 0 && text[start - 1] !== '\n') ? l : pad + l)).join('\n');
+  return { start, end: start, text: t };
+}
+
 export async function applyEdit(code: string, analysis: FileAnalysis, op: EditOp): Promise<PatchResult> {
+  if (analysis.language === 'html') {
+    const host = editHost(analysis.root, op);
+    if (host === 'mixed') return { code, changes: [], warnings: ['Code cannot be moved between the page and its <style> / <script>, or between two of them.'], valid: true, errorsBefore: 0, errorsAfter: 0 };
+    if (host) return applyEmbedded(code, analysis, op, host);
+  }
   const langId = analysis.language;
   const root = analysis.root;
   const warnings: string[] = [];

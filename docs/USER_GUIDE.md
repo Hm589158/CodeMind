@@ -112,6 +112,12 @@ While you type a topic, a small label under it says what it will become: **Idea 
   - **In preview** outlines the elements in the live page.
   - Line links open the code editor at that line.
 - **Code placement:** existing code is always edited where it is written: a file, a `<style>`/`<script>` block, or an attribute. Nothing is moved, merged or copied without you asking. New files are created and linked to the page when needed, and every change is one `Ctrl+Z`.
+- **`<style>` and `<script>` code:** these topics open into real CSS rules and declarations or JavaScript functions, variables and statements, and their card lists them. Select one and add, rename or edit as in a `.css`/`.js` file: the code is written in its place inside the page. Renaming a function also renames its calls in `on…=""` and the page's other scripts.
+- **Page views** (the view button in the map bar, on HTML pages):
+  - **Source view** shows the page as written, then the stylesheets and scripts it links (editable from here; the changes go to those files).
+  - **Language view** groups all the page's HTML, CSS and JavaScript, wherever it is written (files, `<style>`/`<script>`, `style=""`, `on…=""`).
+  - **Relations view** adds the classes and ids and draws arrows read from the code between elements, classes, ids, rules, events and functions. Tap an arrow's label to go to its end.
+- **Show on the map:** the pin next to every `file:line` link in the cards selects that rule or function on the map; the link itself opens the code.
 - **Preview ↔ map:** in **Preview**, **Pick** (or Alt+click) selects an element's topic on the map. The map bar's ⋯ menu has **Show CSS and JS links**, which puts small counts on element topics; tap one to open that tab.
 - If something cannot be done, a message appears at the bottom of the screen explaining why.
 - "Copy as an editable idea map" turns a code map into a free map that can be generated in another language.

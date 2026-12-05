@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, Trash2, Check, ArrowUp, ArrowDown, CornerDownRight } from 'lucide-react';
-import { useApp, currentRoot } from '../../state/store';
+import { useApp, currentRoot, topicLang } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { usePhone } from '../../shared/useDevice';
 import { KindIcon, KIND_NAME } from '../../shared/kinds';
@@ -27,7 +27,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
   const root = useApp((s) => currentRoot(s));
   const node = root ? findNode(root, refId) : null;
   const design = useApp((s) => s.project?.mode === 'design');
-  const lang = useApp((s) => (s.project?.mode === 'design' ? s.project.targetLang : s.analyses[s.project?.activeFile || '']?.language)) || 'python';
+  const lang = useApp((s) => topicLang(s, refId)) || 'python';
   const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(KEY); return v === null ? !phone : v === '1'; } catch { return !phone; } });
   const isFn = !!node && FN.includes(node.kind);
   const sig = JSON.stringify([refId, node?.name, node?.props.isStatic, node?.props.params, node?.props.returnType, node?.props.condition, node?.props.value, node?.props.header, node?.props.args, node?.props.text]);

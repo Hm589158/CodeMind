@@ -174,7 +174,9 @@ describe('HTML as an HTML developer writes it', () => {
     expect(label('title')).toBe('<title> Bakery & Café');
     expect(label('h1')).toBe('<h1> Fresh bread every morning');
     expect(label('footer')).toBe('<footer> © 2026');
-    expect(label('style')).toBe('<style> body { margin: 0; }');
+    // the style content is parsed as CSS: its rules are the topics under <style>, nothing is lost
+    expect(label('style')).toBe('<style> CSS · 1 rule');
+    expect(find(a.root, (n) => n.props.tag === 'style').children.map((c: { props: { selector?: string } }) => c.props.selector)).toEqual(['body']);
     expect(find(a.root, (n) => n.kind === 'comment').props.text).toBe('Site header');
     expect(find(a.root, (n) => n.props.tag === 'title').props.content).toBe('Bakery &amp; Caf&eacute;'); // the source is kept for editing
   });

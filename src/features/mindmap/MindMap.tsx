@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
   GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check, Tag, Link2,
+  FileCode2, Languages, Waypoints,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -19,11 +20,19 @@ import { EditBox } from './EditBox';
 import { ChildIcon, SiblingIcon } from './AddIcons';
 import { MiniMap } from './MiniMap';
 import { webModel, linkCounts } from '../../core/web/model';
+import { webRelations, type WebView } from '../../core/webViews';
 import { openCardTab } from '../web/nav';
 import { TopicMenu } from './TopicMenu';
 import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
 
 type View = { x: number; y: number; k: number };
+const VIEW_ICON = { source: FileCode2, language: Languages, relations: Waypoints } as const;
+const VIEW_NAMES: Record<WebView, [string, string]> = { source: ['حسب المصدر', 'Source view'], language: ['حسب اللغة', 'Language view'], relations: ['العلاقات', 'Relations view'] };
+const VIEW_HINTS: Record<WebView, [string, string]> = {
+  source: ['الكود في ملفاته وأماكنه الأصلية', 'Code in its own files and places'],
+  language: ['HTML و CSS و JavaScript أينما كُتبت', 'HTML, CSS and JavaScript wherever written'],
+  relations: ['العناصر والأصناف والقواعد والدوال والأحداث', 'Elements, classes, rules, functions, events'],
+};
 type DropTarget = { id: string; placement: TopicPlacement; edge: -1 | 1 };
 const MIN_K = 0.08, MAX_K = 2.5;
 const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -65,15 +74,20 @@ export function MindMap({ onInspect }: MindMapProps) {
   // optional layer: how many CSS rules and pieces of JavaScript reach each element topic
   const showLinks = s.settings.showWebLinks && !design && hasHtmlTopics;
   const pageFile = p.files.find((f) => f.path === p.activeFile && f.lang === 'html');
+  const webView: WebView = s.settings.webView || 'source';
+  const relView = !design && !!pageFile && webView === 'relations';
+  // one model of the page (its HTML, CSS and JavaScript wherever they are written) for the links layer and the relations view
+  const pageWeb = useMemo(() => ((showLinks || relView) && pageFile ? webModel(p.files, pageFile.path) : null), [showLinks, relView, p.files, pageFile]);
+  const viewRelations = useMemo(() => (relView && root && pageWeb ? webRelations(root, Object.values(s.analyses), pageWeb) : []), [relView, root, pageWeb, s.analyses]);
   const webLinks = useMemo(() => {
     if (!showLinks || !root || !pageFile) return null;
-    const m = webModel(p.files, pageFile.path);
+    const m = pageWeb;
     if (!m) return null;
     const counts = linkCounts(m);
     const out = new Map<string, { css: number; js: number }>();
     walk(root, (n) => { if (n.kind !== 'element') return; const at = n.ranges?.node?.start.index; const c = at !== undefined ? counts.get(at) : undefined; if (c) out.set(n.id, c); });
     return out;
-  }, [showLinks, root, p.files, pageFile]);
+  }, [showLinks, root, pageWeb, pageFile]);
 
   const laid = useMemo(() => {
     if (!graph) return null;
@@ -336,7 +350,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const handleDown = useRef<{ key: string; t: number } | null>(null);
   const signalDone = useRef(0);
   const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean }>({ n: 0, mode: 'child' });
-  const [barPop, setBarPop] = useState<'layout' | 'level' | 'more' | null>(null);
+  const [barPop, setBarPop] = useState<'layout' | 'level' | 'view' | 'more' | null>(null);
   const phone = usePhone();
   const coarse = useCoarse();
   const [tip, setTip] = useState(() => { try { return design && localStorage.getItem('cm-tip') !== '1'; } catch { return design; } });
@@ -798,7 +812,10 @@ export function MindMap({ onInspect }: MindMapProps) {
 
   const pos = (id: string) => frame.get(id) || byId.get(id)!;
   const multi = new Set(s.multi);
-  const relations = p.relations.filter((r) => byId.has(r.from) && byId.has(r.to));
+  // the relationships drawn by the user, then (relations view) the ones read from the code: those cannot be removed
+  const relations: { id: string; from: string; to: string; label?: string; computed?: boolean }[] = [
+    ...p.relations, ...viewRelations.map((r) => ({ ...r, computed: true })),
+  ].filter((r) => byId.has(r.from) && byId.has(r.to));
   const editNode = editing ? laid.list.find((n) => n.ref === editing.id) : null;
   const dragNode = drag ? byId.get(drag.id) : null;
   const drop = drag?.target;
@@ -826,11 +843,17 @@ export function MindMap({ onInspect }: MindMapProps) {
           {relations.map((r) => {
             const a = pos(r.from), b = pos(r.to);
             const { d } = relationPath(a, b);
-            return <path key={r.id} d={d} fill="none" stroke="var(--muted)" strokeWidth={1.6} strokeDasharray="6 5" markerEnd="url(#mm-arrow)" />;
+            return <path key={r.id} d={d} fill="none" stroke={r.computed ? 'var(--brand)' : 'var(--muted)'} strokeWidth={r.computed ? 1.3 : 1.6} strokeDasharray={r.computed ? '3 4' : '6 5'} opacity={r.computed ? 0.75 : 1} markerEnd="url(#mm-arrow)" />;
           })}
         </svg>
         {relations.map((r) => {
           const { mx, my } = relationPath(pos(r.from), pos(r.to));
+          if (r.computed) return (
+            <button key={r.id} className="mm-ui mm-rel mm-rel-code absolute z-[3] -translate-x-1/2 -translate-y-1/2" style={{ left: mx, top: my }}
+              title={t('علاقة من الكود: انقر للانتقال إلى طرفها', 'Relationship read from the code: click to go to its end')} onClick={() => useApp.getState().select(r.to)}>
+              {r.label || '→'}
+            </button>
+          );
           return (
             <button key={r.id} className="mm-ui mm-rel absolute z-[3] -translate-x-1/2 -translate-y-1/2" style={{ left: mx, top: my }}
               title={t('حذف العلاقة', 'Remove relationship')} onClick={async () => { if (await askConfirm(t('حذف هذه العلاقة؟', 'Remove this relationship?'))) removeRelation(r.id); }}>
@@ -945,6 +968,18 @@ export function MindMap({ onInspect }: MindMapProps) {
                     <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${s.level === i + 1 ? 'bg-brand-fill text-white' : 'bg-surface2'}`}>{i + 1}</span><span className="flex-1">{t(ar, en)}</span>
                   </button>
                 ))}
+              </div>
+            </BarPop>
+          )}
+          {!design && pageFile && (
+            <BarPop open={barPop === 'view'} onToggle={() => setBarPop(barPop === 'view' ? null : 'view')} label={`${t('عرض الصفحة', 'Page view')}: ${t(...VIEW_NAMES[webView])}`}
+              icon={(() => { const I = VIEW_ICON[webView]; return <I size={17} />; })()}>
+              <div role="radiogroup" aria-label={t('عرض الصفحة', 'Page view')}>
+                {(['source', 'language', 'relations'] as WebView[]).map((v) => { const I = VIEW_ICON[v]; return (
+                  <button key={v} role="radio" aria-checked={webView === v} className="menu-item" data-view={v} onClick={() => { useApp.getState().setSettings({ webView: v }); setBarPop(null); }}>
+                    <I size={17} /><span className="flex-1"><span className="block">{t(...VIEW_NAMES[v])}</span><span className="block text-[11.5px] text-muted">{t(...VIEW_HINTS[v])}</span></span>{webView === v && <Check size={15} className="text-brand" />}
+                  </button>
+                ); })}
               </div>
             </BarPop>
           )}

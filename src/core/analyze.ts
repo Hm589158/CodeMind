@@ -1,5 +1,5 @@
 import type { Node as TSNode, Tree } from 'web-tree-sitter';
-import type { CNode, Diagnostic, Edge, FileAnalysis, Kind, Param, Range } from './types';
+import type { CNode, Diagnostic, Edge, FileAnalysis, Kind, Param, Pos, Range } from './types';
 import { dict, walk } from './types';
 import { COMMENT_TYPES, IO_IN, IO_OUT, LANG_BY_ID, type LangSpec } from './languages';
 import { parse } from './parser';
@@ -732,6 +732,9 @@ function build(kind: Kind, n: TSNode, parent: CNode, ctx: Ctx, stmt: boolean, bo
         ir.props.content = raw.text;
         const first = raw.text.split('\n').map((l) => l.trim()).find(Boolean);
         if (first) ir.props.text = firstLine(first, 50);
+        // CSS and JavaScript written in the page are read with their own parsers (see embedCode)
+        const lang = embeddedLang(tag, attrs);
+        if (lang) { const r = toRange(raw); ir.props.embed = { lang, start: r.start, end: r.end }; }
       }
       // the element's own text, in order, with entities decoded and inline elements (<em>, <a>…) read as text
       const txt = htmlText(n).replace(/\s+/g, ' ').trim();
@@ -1058,6 +1061,10 @@ export async function analyzeCode(code: string, langId: string, file = 'main'): 
   }
   visitChildren(tree.rootNode, root, ctx, true);
 
+  // CSS in <style> and JavaScript in <script>: each is a virtual document read with its own parser
+  const embedded: { diagnostics: Diagnostic[]; edges: Edge[] } = { diagnostics: [], edges: [] };
+  if (spec.id === 'html') await embedCode(root, code, file, embedded);
+
   // HTML void elements (<meta>, <link>, <img>…) come back with the whitespace after them: end ranges at the element
   if (spec.id === 'html') {
     walk(root, (x) => {
@@ -1097,13 +1104,73 @@ export async function analyzeCode(code: string, langId: string, file = 'main'): 
       for (const b of x.props.bases) { const t = classIndex.get(b.replace(/\(.*$/, '').replace(/<.*$/, '')); if (t) edges.push({ from: x.id, to: t, type: 'inherits' }); }
     }
   });
-  const diagnostics = collectDiagnostics(tree);
+  const diagnostics = [...collectDiagnostics(tree), ...embedded.diagnostics];
+  edges.push(...embedded.edges);
   finalize(root);
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return {
     file, language: langId, root, edges, diagnostics, engine: 'tree-sitter',
     stats: { lines: code.split('\n').length, nodes, functions, classes, ms: Math.round((t1 - t0) * 10) / 10 },
   };
+}
+
+// ---------------------------------------------------------------- embedded languages
+
+/** The language of the code inside a <style> or <script>, or null (a script from a file, JSON, a template…). */
+export function embeddedLang(tag: string, attrs: string): 'css' | 'javascript' | null {
+  const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() ?? '';
+  if (/^style$/i.test(tag)) return !type || type === 'text/css' ? 'css' : null;
+  if (/^script$/i.test(tag)) {
+    if (/\bsrc\s*=/i.test(attrs)) return null;
+    return !type || type === 'module' || /^(text|application)\/(x-)?(java|ecma)script$/.test(type) ? 'javascript' : null;
+  }
+  return null;
+}
+
+const shiftPos = (p: Pos, by: Pos): Pos => ({ index: p.index + by.index, row: p.row + by.row, col: p.row === 0 ? p.col + by.col : p.col });
+
+/**
+ * Read the code of every <style> and <script> of a page with the CSS / JavaScript parser, as a virtual document,
+ * and hang its topics under the element. Ranges are moved to their place in the page, so the editor, the
+ * inspectors and the edits work on the page itself; diagnostics and call relations are kept with them.
+ */
+async function embedCode(root: CNode, code: string, file: string, out: { diagnostics: Diagnostic[]; edges: Edge[] }) {
+  const hosts: CNode[] = [];
+  walk(root, (n) => { if (n.props.embed) hosts.push(n); });
+  for (const host of hosts) {
+    const e = host.props.embed!;
+    const text = code.slice(e.start.index, e.end.index);
+    if (!text.trim()) continue;
+    let sub: FileAnalysis;
+    try { sub = await analyzeCode(text, e.lang, host.id); } catch { continue; }
+    walk(sub.root, (n) => {
+      if (n === sub.root) return;
+      n.file = file;
+      const r = n.ranges as Record<string, Range | undefined> | undefined;
+      if (r) for (const k of Object.keys(r)) { const x = r[k]; if (x) r[k] = { start: shiftPos(x.start, e.start), end: shiftPos(x.end, e.start) }; }
+    });
+    host.children.push(...sub.root.children);
+    host.props.text = embedSummary(sub.root, e.lang);
+    for (const d of sub.diagnostics) out.diagnostics.push({ ...d, line: d.line + e.start.row, col: d.line === 0 ? d.col + e.start.col : d.col, ...(d.endLine !== undefined ? { endLine: d.endLine + e.start.row, endCol: d.endLine === 0 && d.endCol !== undefined ? d.endCol + e.start.col : d.endCol } : {}) });
+    out.edges.push(...sub.edges);
+  }
+}
+
+/** What a <style> / <script> holds, for its topic: "CSS · 3 rules", "JavaScript · 2 functions, 4 statements". */
+function embedSummary(r: CNode, lang: 'css' | 'javascript'): string {
+  const count = (pred: (n: CNode) => boolean) => r.children.filter(pred).length;
+  const parts: string[] = [];
+  const add = (n: number, one: string, many: string) => { if (n) parts.push(`${n} ${n === 1 ? one : many}`); };
+  if (lang === 'css') {
+    add(count((n) => n.kind === 'rule' && !/^@/.test(n.props.selector || '')), 'rule', 'rules');
+    add(count((n) => n.kind === 'rule' && /^@/.test(n.props.selector || '')), 'at-rule', 'at-rules');
+    return `CSS · ${parts.join(', ') || 'empty'}`;
+  }
+  add(count((n) => n.kind === 'function'), 'function', 'functions');
+  add(count((n) => n.kind === 'class'), 'class', 'classes');
+  add(count((n) => ['variable', 'constant'].includes(n.kind)), 'variable', 'variables');
+  add(count((n) => !['function', 'class', 'variable', 'constant', 'comment'].includes(n.kind)), 'statement', 'statements');
+  return `JavaScript · ${parts.join(', ') || 'empty'}`;
 }
 
 function finalize(root: CNode) {

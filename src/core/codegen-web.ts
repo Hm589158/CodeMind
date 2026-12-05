@@ -65,7 +65,8 @@ function htmlFromElements(root: CNode, title: string): string {
     if (n.kind === 'element') {
       const tag = n.props.tag || 'div';
       const attrs = n.props.attrs ? ' ' + n.props.attrs : '';
-      const kids = n.children.filter((c) => c.kind !== 'rule' && c.kind !== 'comment' && !c.props.inline);
+      // the topics of a <style> / <script> are its code, written from its content
+      const kids = tag === 'script' || tag === 'style' ? [] : n.children.filter((c) => c.kind !== 'rule' && c.kind !== 'comment' && !c.props.inline);
       // an element's own text is written when it has no child elements (with them, the text is theirs)
       const content = tag === 'script' || tag === 'style' ? (n.props.content || '') : kids.length ? '' : n.props.content ? escapeHtmlText(n.props.content) : n.props.text ? escapeHtmlText(n.props.text) : '';
       if (VOID.has(tag)) { out.push(`${pad}<${tag}${attrs}>`); return; }

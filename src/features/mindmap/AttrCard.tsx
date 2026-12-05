@@ -4,6 +4,7 @@ import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
 import { usePhone } from '../../shared/useDevice';
 import { findNode, type CNode } from '../../core/types';
+import { labelOf } from '../../core/labels';
 import { parseAttrs, serializeAttrs, type Attr } from '../../core/htmlAttrs';
 import {
   elementRef, selectorsFor, rulesFor, setRuleDecls, addRule, jsRefsFor, eventSnippet, newId, setAttrAt, ensureLinked, linkedFiles,
@@ -93,6 +94,40 @@ function SelChip({ on, onClick, label, title }: { on: boolean; onClick: () => vo
   return <button className={`chip font-mono text-[11.5px] hover:bg-hover hover:text-brand ${on ? 'bg-hover text-brand ring-1 ring-brand' : ''}`} aria-pressed={on} onClick={onClick} title={title}>{label}</button>;
 }
 
+// ---------------------------------------------------------------- <style> / <script> code
+
+/**
+ * The code of a <style> / <script>, read with its language: its rules, functions, variables… each one opens
+ * its own topic on the map (and its place in the code), where it is edited like any CSS or JavaScript.
+ */
+function EmbedOutline({ node }: { node: CNode }) {
+  const t = useT();
+  const lang = node.props.embed!.lang;
+  const go = (id: string) => useApp.getState().select(id);
+  const row = (c: CNode, depth: number) => (
+    <li key={c.id}>
+      <button className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-start hover:bg-hover" style={{ paddingInlineStart: 6 + depth * 14 }} onClick={() => go(c.id)}
+        title={t('افتح على الخريطة وفي الكود', 'Open on the map and in the code')} data-embed-topic={c.id}>
+        <span className="w-14 shrink-0 text-[10.5px] uppercase tracking-wide text-muted">{kindWord(c, lang)}</span>
+        <span className="truncate font-mono text-[12px]">{c.label || labelOf(c)}</span>
+      </button>
+    </li>
+  );
+  const items: React.ReactNode[] = [];
+  for (const c of node.children) {
+    if (c.props.inline) continue;
+    items.push(row(c, 0));
+    for (const k of c.children.filter((x) => !x.props.inline && x.kind !== 'comment').slice(0, 6)) items.push(row(k, 1));
+  }
+  return (
+    <div className="mt-3" aria-label={lang === 'css' ? t('قواعد CSS في هذا العنصر', 'CSS in this element') : t('كود JavaScript في هذا العنصر', 'JavaScript in this element')}>
+      <p className="mb-1 text-muted">{node.props.text}</p>
+      {items.length ? <ul className="max-h-48 overflow-auto rounded-lg bg-canvas p-1">{items}</ul> : <p className="text-muted">{t('فارغ: أضف كودًا من الخريطة (+).', 'Empty: add code from the map (+).')}</p>}
+    </div>
+  );
+}
+const kindWord = (c: CNode, lang: string) => (c.kind === 'rule' ? (/^@/.test(c.props.selector || '') ? '@rule' : 'rule') : lang === 'css' && c.kind === 'statement' ? 'decl' : c.kind);
+
 // ---------------------------------------------------------------- attributes
 
 function Attributes({ node, design }: { node: CNode; design: boolean }) {
@@ -161,7 +196,7 @@ function Attributes({ node, design }: { node: CNode; design: boolean }) {
             }} />
         </label>
       )}
-      {raw && <pre className="mono mt-3 max-h-32 overflow-auto rounded-lg bg-canvas p-2 text-[11.5px]">{node.props.content || ''}</pre>}
+      {raw && node.props.embed ? <EmbedOutline node={node} /> : raw && node.props.content ? <pre className="mono mt-3 max-h-32 overflow-auto rounded-lg bg-canvas p-2 text-[11.5px]">{node.props.content}</pre> : null}
       {dirty && (
         <div className="mt-3 flex justify-end gap-1.5">
           <button className="btn h-8" onClick={() => { setRows(parseAttrs(node.props.attrs)); setText(origText); setExpandedValue(null); }}>{t('تراجع', 'Reset')}</button>

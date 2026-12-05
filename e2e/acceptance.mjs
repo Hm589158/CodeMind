@@ -490,6 +490,52 @@ try {
     step('pick in the preview selects the element on the map', (await pg.locator('.mm-topic.is-sel').innerText().catch(() => '')).includes('Later'));
   }
 
+  // 13l3. one page, three languages wherever they are written: <style> / <script> as CSS and JavaScript topics,
+  // a rename in the script that follows into onclick="", the language and relations views, show-on-map links
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1200);
+  {
+    const ed = pg.locator('.cm-content').first();
+    await ed.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    .btn { color: white; }\n  </style>\n</head>\n<body>\n  <button class="btn" onclick="bump()">Buy</button>\n  <script>\n    function bump() {\n      document.title = "x";\n    }\n  </script>\n</body>\n</html>\n');
+    await wait(1500);
+    await pg.locator('[data-key]', { hasText: 'CSS · 1 rule' }).first().click(); await wait(500);
+    const items = await pg.locator('[data-embed-topic]').count();
+    await pg.locator('[data-embed-topic]').first().click(); await wait(500);
+    const selRule = await pg.locator('.mm-topic.is-sel').innerText().catch(() => '');
+    step('<style> is read as CSS: its card lists the rule and declaration, a click selects the rule topic', items >= 2 && selRule.includes('.btn'), `${items} | ${selRule}`);
+    // rename the function from its topic: the script and the onclick="" follow
+    await pg.locator('[data-key]', { hasText: 'JavaScript · 1 function' }).first().click(); await wait(400);
+    await pg.locator('[data-embed-topic]').first().click(); await wait(500);
+    await pg.keyboard.press('F2'); await wait(200);
+    await pg.keyboard.press('Control+a'); await pg.keyboard.type('grow'); await pg.keyboard.press('Enter'); await wait(1600);
+    const pending = pg.getByRole('button', { name: /^Apply/ });
+    if (await pending.count()) { await pending.first().click(); await wait(1200); }
+    const code = await ed.innerText();
+    step('renaming a <script> function from the map renames it in the script and in onclick=""', code.includes('function grow()') && code.includes('onclick="grow()"') && !code.includes('bump'), code.slice(120, 300));
+    // views
+    await pg.getByRole('button', { name: /^Page view/ }).click(); await wait(200);
+    await pg.locator('[data-view="language"]').click(); await wait(900);
+    const groups = await Promise.all(['html', 'css', 'js'].map((x) => pg.locator(`.mm-topic[data-id$="::view:${x}"]`).count()));
+    step('language view groups the page code by language', groups.every((c) => c > 0), groups.join(','));
+    await pg.getByRole('button', { name: /^Page view/ }).click(); await wait(200);
+    await pg.locator('[data-view="relations"]').click(); await wait(900);
+    const rels = await pg.locator('.mm-rel-code').count();
+    const sels = await pg.locator('.mm-topic', { hasText: /^\.btn$/ }).count();
+    step('relations view draws arrows read from the code (class → rule, onclick → function)', rels >= 2 && sels > 0, `${rels} arrows`);
+    await pg.getByRole('button', { name: /^Page view/ }).click(); await wait(200);
+    await pg.locator('[data-view="source"]').click(); await wait(900);
+    // the element card: Style tab → the rule's pin selects it on the map
+    await pg.locator('[data-key]', { hasText: 'Buy' }).first().click(); await wait(500);
+    await pg.getByRole('tab', { name: /Style/ }).click(); await wait(300);
+    await pg.locator('[data-map-link]').first().click(); await wait(600);
+    const sel2 = await pg.locator('.mm-topic.is-sel').innerText().catch(() => '');
+    step('a CSS rule in the element card opens its topic on the map', sel2.includes('.btn'), sel2);
+  }
+
   // 13m. an HTML developer's session: page skeleton, list items from plain text, escaped text, a submit handler in the preview
   await pg.goto(BASE + '#/projects'); await wait(800);
   await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);

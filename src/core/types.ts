@@ -63,6 +63,14 @@ export interface NodeProps {
   tag?: string;              // html
   attrs?: string;            // html: raw attribute text, e.g. `id="f" class="card"`
   content?: string;          // html: raw content of <script>/<style>; full text of an element
+  /**
+   * html <style>/<script>: its code is a virtual document of another language, parsed with that language's parser.
+   * Its topics are this element's children, with ranges in the page; `start`/`end` is where the code is in the page.
+   */
+  embed?: { lang: 'css' | 'javascript'; start: Pos; end: Pos };
+  /** a topic made by a view of the page (a group, a source, a class): not code itself; `target` is the real topic it stands for */
+  virtual?: boolean;
+  target?: string;
   columns?: { name: string; type: string; ref?: string; pk?: boolean }[]; // sql tables
 }
 
@@ -174,11 +182,13 @@ export type TopicPlacement = 'child' | 'before' | 'after';
 
 /** Code topics that can be relocated or copied as a complete source fragment. */
 export function canRearrangeCode(n: CNode): boolean {
-  return !!n.ranges?.node && !n.props.inline && !['elif', 'else', 'catch', 'finally', 'case'].includes(n.kind);
+  return !n.props.virtual && n.kind !== 'file' && !!n.ranges?.node && !n.props.inline && !['elif', 'else', 'catch', 'finally', 'case'].includes(n.kind);
 }
 
 /** Topics whose code can contain other code. */
 export function canHoldCode(n: CNode): boolean {
+  if (n.props.virtual) return !!n.props.target;
+  if (n.props.embed) return true; // a <style> / <script>: its CSS / JavaScript
   if (['file', 'program', 'module', 'class', 'struct', 'interface', 'function', 'method', 'constructor', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'finally', 'switch', 'case', 'rule'].includes(n.kind)) return true;
   if (n.kind === 'element') return !/^(meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr|title|script|style|textarea)$/i.test(n.props.tag || '');
   return false;

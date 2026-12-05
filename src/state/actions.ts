@@ -1,4 +1,4 @@
-import { useApp, currentRoot, blankProject, hasCurrentAnalysis, type Project, type ProjectFile } from './store';
+import { useApp, currentRoot, blankProject, hasCurrentAnalysis, analysisOf, topicLang, type Project, type ProjectFile } from './store';
 import { engine } from '../engine/client';
 import type { CNode, FileAnalysis, Kind, NodeProps, TopicPlacement } from '../core/types';
 import { newId, findNode, findParent, cloneWithNewIds, walk, canHoldCode } from '../core/types';
@@ -25,10 +25,46 @@ export function blankNode(kind: Kind, extra: Partial<CNode> = {}): CNode {
 
 // ---------------------------------------------------------------- code-linked edits
 
-export async function performEdit(op: EditOp): Promise<void> {
-  const s = S(); const p = s.project; const a = activeAnalysis();
-  if (!p || !a) return;
-  const file = p.files.find((f) => f.path === p.activeFile)!;
+/**
+ * Where an edit of the map goes. A web page's map also shows the files it loads and topics made by its views:
+ * an edit is made in the file the topic comes from, and a view's topic stands for its real one (or cannot be edited).
+ */
+function editTarget(op: EditOp): { op: EditOp; a: FileAnalysis; file: ProjectFile } | null {
+  const s = S(); const p = s.project; if (!p) return null;
+  const root = currentRoot(s);
+  const refuse = (ar: string, en: string) => { s.log_('warn', trNow(ar, en)); return null; };
+  const real = (id: string, add: boolean): CNode | null | false => {
+    const n = root ? findNode(root, id) : null;
+    if (!n?.props.virtual) return n;
+    return add && n.props.target ? (root && findNode(root, n.props.target)) || false : false;
+  };
+  let target: CNode | null = null;
+  if (op.type === 'add') {
+    const t = real(op.parentId, true);
+    if (t === false) return refuse('لا يمكن إضافة كود هنا: اختر ملفًا أو <style> أو <script>.', 'Code cannot be added here: pick a file, a <style> or a <script>.');
+    target = t; if (t && t.id !== op.parentId) op = { ...op, parentId: t.id };
+  } else if ('id' in op) {
+    const t = real(op.id, false);
+    if (t === false) return refuse('هذه الفكرة يصنعها العرض فقط: عدّل الكود الذي تمثّله من بطاقته.', 'This topic is made by the view: edit the code it stands for from its card.');
+    if (t && t.kind === 'file' && t !== root) return refuse('الملف نفسه لا يُعدَّل من الخريطة؛ عدّل ما بداخله.', 'The file itself is not edited from the map; edit what is inside it.');
+    target = t;
+    if (op.type === 'move') {
+      const dest = real(op.parentId, true);
+      if (dest === false || (dest && t && (dest.file || p.activeFile) !== (t.file || p.activeFile))) return refuse('لا يمكن نقل الكود بين الملفات من الخريطة.', 'Code cannot be moved between files from the map.');
+      if (dest && dest.id !== op.parentId) op = { ...op, parentId: dest.id };
+    }
+  }
+  const a = analysisOf(s, target);
+  if (!a) return null;
+  const file = p.files.find((f) => f.path === a.file) || p.files.find((f) => f.path === p.activeFile)!;
+  return { op, a, file };
+}
+
+export async function performEdit(op0: EditOp): Promise<void> {
+  const s = S(); const p = s.project;
+  const t = editTarget(op0);
+  if (!p || !t) return;
+  const { op, a, file } = t;
   const structural = op.type === 'move' || op.type === 'duplicate';
   const staleEdit = () => s.log_('warn', trNow('تغيّر الكود. حدّث الخريطة وحاول مرة أخرى.', 'The code changed. Sync the map and try again.'));
   if (structural && !hasCurrentAnalysis(a, file)) { staleEdit(); return; }
@@ -36,7 +72,7 @@ export async function performEdit(op: EditOp): Promise<void> {
     const result = await engine.edit(file.content, a, op);
     if (structural) {
       const current = S().project;
-      if (current?.id !== p.id || current.activeFile !== file.path) return;
+      if (current?.id !== p.id || current.activeFile !== p.activeFile) return;
       if (current.files.find((f) => f.path === file.path)?.content !== file.content) { staleEdit(); return; }
     }
     for (const w of result.warnings) s.log_('warn', w);
@@ -56,10 +92,13 @@ export async function performEdit(op: EditOp): Promise<void> {
  * Several edits of one topic made together (a card's Save): applied one after the other, re-analysing the code
  * in between, then applied at once when the result is valid — or shown as one diff when it is not.
  */
-export async function performEdits(ops: EditOp[]): Promise<boolean> {
-  const s = S(); const p = s.project; let a = activeAnalysis();
-  if (!p || !a || !ops.length) return false;
-  const file = p.files.find((f) => f.path === p.activeFile)!;
+export async function performEdits(ops0: EditOp[]): Promise<boolean> {
+  const s = S(); const p = s.project;
+  if (!p || !ops0.length) return false;
+  const t = editTarget(ops0[0]);
+  if (!t) return false;
+  let a = t.a; const file = t.file; const first = a;
+  const ops = [t.op, ...ops0.slice(1)];
   let code = file.content;
   const warnings: string[] = [];
   let last: PatchResult | null = null, infoLoss = false;
@@ -75,7 +114,7 @@ export async function performEdits(ops: EditOp[]): Promise<boolean> {
   for (const w of warnings) s.log_(/^(Renamed|Updated) /.test(w) ? 'info' : 'warn', w);
   if (!last) { if (!warnings.length) s.log_('info', trNow('لا يوجد تغيير', 'Nothing changed')); return false; }
   const errorsAfter = a.diagnostics.filter((d) => d.severity === 'error').length;
-  const errorsBefore = activeAnalysis()?.diagnostics.filter((d) => d.severity === 'error').length || 0;
+  const errorsBefore = first.diagnostics.filter((d) => d.severity === 'error').length;
   const valid = errorsAfter <= errorsBefore;
   if (valid && !infoLoss) { applyPatch(file.path, code); return true; }
   s.setPending({ result: { ...last, code, warnings, valid, infoLoss, errorsBefore, errorsAfter, changes: [{ start: 0, end: file.content.length, text: code }] }, op: ops[0], path: file.path });
@@ -139,7 +178,7 @@ export function htmlTextTag(refId: string, mode: 'child' | 'sibling'): string {
 
 /** In an HTML file, plain text typed as a new topic becomes a paragraph — or the item its container expects (<li>, <option>, <td>…). */
 function asHtml(kind: Kind, extra: Partial<CNode>, hostId?: string): [Kind, Partial<CNode>] {
-  if (isDesign() || activeAnalysis()?.language !== 'html' || kind !== 'note') return [kind, extra];
+  if (isDesign() || kind !== 'note' || (hostId ? topicLang(S(), hostId, true) : activeAnalysis()?.language) !== 'html') return [kind, extra];
   const text = (extra.name || extra.props?.description || '').trim();
   const root = currentRoot(S());
   const host = root && hostId ? findNode(root, hostId) : null;
@@ -213,8 +252,12 @@ export function insertPlace(ref: string, mode: 'child' | 'sibling'): Place | nul
     while (a && a.props.inline) a = findParent(root, a.id);
     c = (a && findParent(root, a.id)) || n;
   }
+  // a view's topic stands for the code it shows
+  if (c.props.virtual && c.props.target) c = findNode(root, c.props.target) || c;
+  // inside a <style> / <script> the code is a document of its own: its top level is that element
+  if (c.props.embed) return { container: 'file', chain: ['file'], siblings: c.children.map((k) => k.kind) };
   const chain: string[] = [];
-  for (let x: CNode | null = c; x; x = findParent(root, x.id)) chain.push(x.kind);
+  for (let x: CNode | null = c; x; x = findParent(root, x.id)) { if (x.props.embed) { chain.push('file'); break; } chain.push(x.kind); }
   return { container: c.kind, chain, siblings: c.children.map((k) => k.kind), tag: c.props.tag, childTags: c.children.filter((k) => k.kind === 'element').map((k) => k.props.tag || '') };
 }
 
@@ -268,7 +311,7 @@ export function updateNode(id: string, patch: { name?: string; props?: Partial<N
   const pr = patch.props || {};
   const fieldMap: [keyof NodeProps, 'condition' | 'value' | 'header' | 'args' | 'returnType' | 'op'][] = [['condition', 'condition'], ['value', 'value'], ['header', 'header'], ['args', 'args'], ['returnType', 'returnType'], ['op', 'op']];
   for (const [k, f] of fieldMap) if (pr[k] !== undefined && pr[k] !== n.props[k]) { performEdit({ type: 'set', id, field: f, value: String(pr[k]) }); return; }
-  if (pr.params) { performEdit({ type: 'set', id, field: 'params', value: formatParams(pr.params, activeAnalysis()?.language || 'python') }); return; }
+  if (pr.params) { performEdit({ type: 'set', id, field: 'params', value: formatParams(pr.params, topicLang(S(), id) || 'python') }); return; }
   if (pr.text !== undefined && pr.text !== n.props.text) { performEdit({ type: 'set', id, field: 'text', value: pr.text }); return; }
   if (pr.description !== undefined) S().setStyle(id, { note: pr.description });
 }
@@ -524,11 +567,11 @@ export async function projectZip(p: Project): Promise<Blob> {
   return zip.generateAsync({ type: 'blob' });
 }
 
-export function nodeAtOffset(root: CNode, offset: number): CNode | null {
+export function nodeAtOffset(root: CNode, offset: number, file?: string): CNode | null {
   let best: CNode | null = null;
   walk(root, (n) => {
     const r = n.ranges?.node;
-    if (!r || n.kind === 'comment') return;
+    if (!r || n.kind === 'comment' || n.props.virtual || (file && n.file && n.file !== file)) return;
     if (r.start.index <= offset && offset <= r.end.index) {
       if (!best || (r.end.index - r.start.index) <= (best.ranges!.node!.end.index - best.ranges!.node!.start.index)) best = n;
     }

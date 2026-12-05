@@ -7,6 +7,7 @@ import { storage } from './storage';
 import { engine } from '../engine/client';
 import { langFromFilename, LANG_BY_ID } from '../core/languages';
 import type { MapLayout } from '../features/mindmap/layout';
+import { composeWebRoot, pageSources, type WebView } from '../core/webViews';
 
 export interface ProjectFile { path: string; content: string; lang: string }
 export interface Relation { id: string; from: string; to: string; label?: string }
@@ -32,6 +33,8 @@ export interface Settings {
   showHtmlAttributes: boolean;
   /** CSS / JS badges on the HTML element topics of the map */
   showWebLinks: boolean;
+  /** how a web page's map is organised: by source (files and places), by language, or with its relations */
+  webView: WebView;
 }
 export interface LogEntry { ts: number; level: 'info' | 'warn' | 'error'; msg: string }
 export interface RunState { running: boolean; stdout: string; error?: string; ms?: number; steps: [number, string, Record<string, string>][]; status?: string; note?: string; /** the program is waiting for the user to type a line */ waiting?: boolean }
@@ -42,6 +45,7 @@ const DEFAULT_SETTINGS: Settings = {
   apiBase: '', aiConsent: false, aiProvider: 'anthropic', aiModel: '', ollamaUrl: 'http://localhost:11434', defaultTarget: 'python', autosave: true,
   showHtmlAttributes: true,
   showWebLinks: false,
+  webView: 'source',
 };
 
 interface Snap { files: ProjectFile[]; map: CNode | null }
@@ -308,7 +312,52 @@ export function currentRoot(s: AppState): CNode | null {
   if (p.mode === 'design') return p.map;
   const a = s.analyses[p.activeFile];
   if (!a) return null;
-  return a.root;
+  if (a.language !== 'html') return a.root;
+  return webRoot(a, s.analyses, s.settings.webView || 'source');
+}
+
+// a web page's map joins the analyses of the page and of the files it loads: built again only when one of them changes
+const sourcePaths = new WeakMap<FileAnalysis, string[]>();
+let webCache: { key: unknown[]; root: CNode } | null = null;
+function webRoot(page: FileAnalysis, analyses: Record<string, FileAnalysis>, view: WebView): CNode {
+  let paths = sourcePaths.get(page);
+  if (!paths) { paths = pageSources(page, () => true).filter((x) => x.path).map((x) => x.path!); sourcePaths.set(page, paths); }
+  const key: unknown[] = [page, view, ...paths.map((x) => analyses[x])];
+  if (webCache && webCache.key.length === key.length && webCache.key.every((k, i) => k === key[i])) return webCache.root;
+  const files = new Map<string, FileAnalysis>();
+  for (const x of paths) if (analyses[x]) files.set(x, analyses[x]);
+  const root = composeWebRoot(page, files, view);
+  webCache = { key, root };
+  return root;
+}
+
+/** The analysis holding a topic of the map: the active file's, or the file a web page loads that the topic comes from. */
+export function analysisOf(s: AppState, node: CNode | null): FileAnalysis | null {
+  const p = s.project; if (!p) return null;
+  const own = s.analyses[p.activeFile];
+  if (!node?.file || node.file === p.activeFile || !s.analyses[node.file]) return own || null;
+  return s.analyses[node.file];
+}
+
+/**
+ * The language of a topic's code on a web page's map: CSS or JavaScript for the code of a <style> / <script>
+ * (and, with `inside`, for what is added inside them), the language of a linked file for its topics, the page's otherwise.
+ * A view's topic stands for its target.
+ */
+export function topicLang(s: AppState, id: string, inside = false): string | undefined {
+  const p = s.project; if (!p) return undefined;
+  if (p.mode === 'design') return p.targetLang;
+  const own = s.analyses[p.activeFile];
+  if (!own || own.language !== 'html') return own?.language || langFromFilename(p.activeFile)?.id;
+  const root = currentRoot(s);
+  let n = root ? findNode(root, id) : null;
+  if (n?.props.virtual && n.props.target && root) n = findNode(root, n.props.target);
+  if (!n) return own.language;
+  if (n.file && n.file !== p.activeFile && s.analyses[n.file]) return s.analyses[n.file].language;
+  if (n.props.embed) return inside ? n.props.embed.lang : 'html';
+  let lang: string | undefined;
+  walk(own.root, (h) => { if (lang) return false; if (h.props.embed && n!.id.startsWith(h.id + '/')) lang = h.props.embed.lang; });
+  return lang || 'html';
 }
 
 export function langOfPath(path: string) { return langFromFilename(path)?.id || 'text'; }

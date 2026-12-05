@@ -35,6 +35,35 @@ export function selectElement(el: El): boolean {
   return true;
 }
 
+/**
+ * The map topic of the code at a line of a file: on a web page's map that is also the code of its <style> /
+ * <script> and of the files it loads. The outermost topic starting on that line (a rule rather than its first
+ * declaration), else the innermost one holding the line.
+ */
+export function topicAtLine(path: string, line: number): CNode | null {
+  const s = useApp.getState();
+  const root = currentRoot(s); const active = s.project?.activeFile;
+  if (!root || s.project?.mode !== 'code') return null;
+  const row = line - 1;
+  let starts: CNode | null = null, holds: CNode | null = null;
+  const size = (n: CNode) => n.ranges!.node!.end.index - n.ranges!.node!.start.index;
+  walk(root, (n) => {
+    const r = n.ranges?.node;
+    if (!r || n.props.virtual || n.kind === 'file' || n.kind === 'comment' || (n.file || active) !== path) return;
+    if (r.start.row === row && (!starts || size(n) > size(starts))) starts = n;
+    if (r.start.row <= row && row <= r.end.row && (!holds || size(n) <= size(holds))) holds = n;
+  });
+  return starts || holds;
+}
+
+/** Select on the map the topic of the code at a line (the map centres on it). */
+export function showOnMap(path: string, line: number): boolean {
+  const n = topicAtLine(path, line);
+  if (!n) return false;
+  useApp.getState().select(n.id);
+  return true;
+}
+
 /** Open a file in the code editor at a line. */
 export function revealCode(path: string, line: number) {
   const s = useApp.getState();

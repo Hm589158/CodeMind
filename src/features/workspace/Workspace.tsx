@@ -68,14 +68,14 @@ export function Workspace({ id }: { id: string }) {
   const root = currentRoot(s);
   const file = p?.files.find((f) => f.path === p.activeFile);
   const selNode = s.selected && root ? findNode(root, s.selected) : null;
-  const highlight = selNode?.ranges?.node ? { from: selNode.ranges.node.start.index, to: selNode.ranges.node.end.index } : null;
+  const highlight = selNode?.ranges?.node && (!selNode.file || selNode.file === p?.activeFile) ? { from: selNode.ranges.node.start.index, to: selNode.ranges.node.end.index } : null;
   const traceLine = s.trace.active ? s.run.steps[s.trace.step]?.[0] ?? null : jumpLine;
 
   const onCursor = useCallback((off: number) => {
     setJumpLine(null);
     const st = useApp.getState(); const r = currentRoot(st);
     if (!r || st.project?.mode !== 'code') return;
-    const n = nodeAtOffset(r, off);
+    const n = nodeAtOffset(r, off, st.project?.activeFile);
     if (n && n.id !== st.selected) st.select(n.id);
   }, []);
 
