@@ -12,6 +12,7 @@ import type { EditOp } from '../../core/sync';
 import { performEdits, updateNode, freshAdd } from '../../state/actions';
 import { isCoarse } from '../../shared/useDevice';
 import { elementsMatching } from '../../core/webLinks';
+import { RuleCss } from '../web/RuleCard';
 
 const KEY = 'cm-code-card-open';
 type Row = Param & { orig?: number; callValue?: string };
@@ -207,6 +208,7 @@ export function CodeCard({ refId, onAddInside }: { refId: string; onAddInside?: 
               {onAddInside && <button className="tap-target mt-1 flex items-center gap-1.5 text-brand" onClick={onAddInside}><Plus size={14} />{t('إضافة كود داخلها', 'Add code inside')}</button>}
             </div>
           </>}
+          {node.kind === 'rule' && !design && <RuleCss node={node} />}
           {node.kind === 'rule' && <RuleUses selector={node.props.selector || node.name || ''} />}
           {!isFn && fieldsOf(node, lang).map((f) => (
             <label key={f.key} className="block"><span className="label">{t(...f.label)}</span>

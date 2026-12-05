@@ -205,7 +205,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
       <div className="pill mm-scroll flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
         <span className="hidden max-w-[160px] truncate px-2 text-[12.5px] font-medium lg:inline" style={{ borderInlineStart: `3px solid ${n.color}` }} dir="auto">{n.label}</span>
         <span className="mx-0.5 hidden h-5 w-px bg-line lg:inline-block" />
-        {design ? <Btn icon={ChildIcon} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : vnode && !vnode.props.target ? null : <>
+        {design ? <Btn icon={ChildIcon} label={`${t('فكرة فرعية', 'Subtopic')} (Tab)`} on={onAddChild} /> : vnode && !vnode.props.target && !/::view:(css|js)$/.test(vnode.id) ? null : <>
           {childDefault
             ? <button className="icon-btn w-auto gap-1 px-2 text-[12px] font-medium" title={`${t('إضافة', 'Add')} ${childDefault.label}`} aria-label={`${t('إضافة', 'Add')} ${childDefault.label}`} onClick={() => { childDefault.add('child'); setPop(null); }}><Plus size={15} aria-hidden />{childDefault.icon}</button>
             : <Btn icon={Plus} label={`${t('إضافة كود', 'Add code')} (Tab)`} on={() => { setMode('child'); setPop(pop === 'insert' ? null : 'insert'); }} active={pop === 'insert'} />}
@@ -286,6 +286,7 @@ export function NodeToolbar({ n, design, isRoot, onAddChild, onAddSibling, onEdi
 function ViewCard({ node }: { node: CNode }) {
   const t = useT();
   const root = useApp(currentRoot);
+  const home = useApp((s) => s.project?.cssHome);
   const target = node.props.target && root ? findNode(root, node.props.target) : null;
   const sel = node.props.selector;
   const first = useMemo(() => {
@@ -307,7 +308,11 @@ function ViewCard({ node }: { node: CNode }) {
       ? t('كود هذا العنصر معروض مع لغته. أضف وعدّل هنا: يُكتب في مكانه داخل الصفحة.', 'The code of this element, shown with its language. Add and edit here: it is written in its place in the page.')
       : target
         ? t('هذا الكود مكتوب في سمة العنصر؛ عدّله من بطاقة العنصر.', 'This code is written in an attribute of the element; edit it from the element card.')
-        : t('مجموعة يصنعها العرض: الكود في ملفاته وأماكنه كما هو.', 'A group made by the view: the code stays in its own files and places.');
+        : /::view:css$/.test(node.id)
+          ? t(`كل CSS الصفحة أينما كُتب. ما تضيفه هنا (+) يُكتب في ${home || 'أول ملف CSS مرتبط أو <style>'}. لجمعه في مكان واحد: ⋯ ← جمع CSS في مكان واحد.`, `All the page's CSS, wherever it is written. What you add here (+) is written in ${home || 'the first linked stylesheet or <style>'}. To put it in one place: ⋯ → Gather CSS in one place.`)
+          : /::view:js$/.test(node.id)
+            ? t('كل JavaScript الصفحة أينما كُتب. ما تضيفه هنا (+) يُكتب في أول سكربت للصفحة.', "All the page's JavaScript, wherever it is written. What you add here (+) is written in the page's first script.")
+            : t('مجموعة يصنعها العرض: الكود في ملفاته وأماكنه كما هو.', 'A group made by the view: the code stays in its own files and places.');
   return (
     <div className="pill mt-2 w-[min(420px,calc(100vw-24px))] p-3 text-[12.5px] max-md:mb-2 max-md:mt-0" onPointerDown={(e) => e.stopPropagation()} data-view-card>
       <p className="text-muted">{text}</p>

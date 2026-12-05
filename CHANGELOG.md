@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.13 — CSS written in several places, read and kept in one
+- **A rule's card shows the whole selector.**
+  - A CSS rule topic, from a `.css` file or a `<style>`, now lists its properties in its card. You edit them there, and the change is made where they are written.
+  - If the same selector is also written somewhere else (another `<style>`, a linked file, an `@media` block or a nested rule), the card has an **Also written elsewhere** section. It shows each of those rules and the **result**: the value each property ends up with, which place it comes from, and which values are overridden. Values that apply only under a condition (`@media`, `:hover`) are listed separately.
+- **Gather a selector into one rule.** **Gather them into this rule** merges that selector's rules from the other places into the chosen rule. The change is checked first: a rule that cannot be moved without changing the page stays where it is, and the reason is given. A `<style>` left empty is removed.
+- **Gather a page's CSS in one place** (map ⋯ → *Gather CSS in one place*).
+  - What is gathered: the page's `<style>` blocks, and optionally its `style=""` attributes (each becomes an `#id` rule, and the element gets an id) and its other linked stylesheets.
+  - Where it goes: one stylesheet (an existing one, or a new one that is created and linked) or the page's `<style>`.
+  - How: rules with the same selector are merged, and comments travel with their rule.
+  - Before anything is changed, every element of every page using those files is compared before and after, including states, `@media`, `::before`/`::after`, and classes JavaScript adds. Anything that would look different stays where it is, with the reason. **Check** shows the plan; **Apply** makes it, and `Ctrl+Z` undoes it.
+- **One home for new CSS.** The place you gather into becomes the project's CSS home. New styles go there from:
+  - the element card (when no other place is picked),
+  - the `+` of the language view's CSS group,
+  - typing a rule under that group.
+- **No second copy of a selector.** A new style for a selector that is already written at the chosen place is added into that rule: a property it already has is changed, a new one is added. A new rule is written only when a later rule in that place sets the same property and would otherwise win.
+- **The map follows the code.**
+  - A rule's declarations are shown from detail level 3, not only at full detail.
+  - While you type in the code, the topic you are typing in is selected on the map at once, and the editor keeps the focus.
+  - Each file is analysed on its own timer, so typing in a stylesheet no longer delays the page.
+- **CSS is found however it is loaded.**
+  - A `<link href="style.css?v=3">` (or with `#…`) is the project file.
+  - `@import` is followed (with `url()`, quotes and media; import loops are ignored), and the imported rules come before the sheet's own.
+  - Nested CSS is read: `&.big`, `.card .title`, and `@media` inside a rule. The parent rule keeps only its own properties, and nested rules show on the map.
+  - `el.setAttribute('class', …)` counts as a class the element can get.
+- **Preview.**
+  - `@import` is inlined (inside `@media` when it has one).
+  - `<link media>` is kept.
+  - `defer`, `async` and `type="module"` scripts keep their order and behaviour.
+
 ## 2.12 — One page, three languages, wherever they are written
 - **`<style>` and `<script>` are real code on the map.** Their contents are read with the CSS and JavaScript parsers, so a `<style>` topic opens into its rules and declarations and a `<script>` topic into its functions, variables, conditions and loops — the same topics a `.css` or `.js` file gets, instead of raw text in the element card. The topic says what it holds ("CSS · 3 rules", "JavaScript · 2 functions"), and its card lists them: a tap opens the topic on the map and its line in the code.
 - **Exact places, one source.** Every embedded topic points at its own characters in the page, so selecting it highlights the right lines and clicking in the code selects the right topic. Errors in embedded code are reported at their line in the page. Nothing is copied or merged: the page is still the only place this code lives.

@@ -71,6 +71,20 @@ export function Workspace({ id }: { id: string }) {
   const highlight = selNode?.ranges?.node && (!selNode.file || selNode.file === p?.activeFile) ? { from: selNode.ranges.node.start.index, to: selNode.ranges.node.end.index } : null;
   const traceLine = s.trace.active ? s.run.steps[s.trace.step]?.[0] ?? null : jumpLine;
 
+  // the map follows what is typed: once the code is analysed again, the topic at the caret is selected (and shown)
+  const typedAt = useRef<number | null>(null);
+  const onType = useCallback((off: number) => { typedAt.current = off; }, []);
+  const activeAnalysis = p ? s.analyses[p.activeFile] : undefined;
+  useEffect(() => {
+    const off = typedAt.current;
+    if (off === null || !activeAnalysis) return;
+    typedAt.current = null;
+    const st = useApp.getState(); const r = currentRoot(st);
+    if (!r || st.project?.mode !== 'code' || !document.activeElement?.closest('.cm-editor')) return;
+    const n = nodeAtOffset(r, off, st.project?.activeFile);
+    if (n && n.id !== st.selected && n.kind !== 'file') st.select(n.id);
+  }, [activeAnalysis]);
+
   const onCursor = useCallback((off: number) => {
     setJumpLine(null);
     const st = useApp.getState(); const r = currentRoot(st);
@@ -264,7 +278,7 @@ export function Workspace({ id }: { id: string }) {
                 </div>
                 <div className="min-h-0 flex-1">
                   <CodeEditor key={file.path} value={file.content} lang={file.lang} dark={s.settings.editorTheme === 'one-dark' || (s.settings.editorTheme === 'auto' && s.settings.theme === 'dark')}
-                    onChange={(c) => s.setCode(file.path, c)} onCursor={onCursor} highlight={highlight} traceLine={traceLine} diagnostics={s.analyses[file.path]?.diagnostics} />
+                    onChange={(c) => s.setCode(file.path, c)} onCursor={onCursor} onType={onType} highlight={highlight} traceLine={traceLine} diagnostics={s.analyses[file.path]?.diagnostics} />
                 </div>
               </section>
             )}

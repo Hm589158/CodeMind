@@ -39,6 +39,8 @@ function visibleAt(n: CNode, level: number, parent: CNode | null): boolean {
   let lv = LEVEL_OF[n.kind] ?? 5;
   if (n.kind === 'function' && parent && !['file', 'program', 'module'].includes(parent.kind)) lv = 2;
   if ((n.kind === 'variable' || n.kind === 'constant') && parent && ['file', 'program', 'module'].includes(parent.kind)) lv = 2;
+  // a CSS rule's declarations are what the rule is: shown with the logic level, not only at full detail
+  if (n.kind === 'statement' && parent?.kind === 'rule') lv = 3;
   if (n.props.inline) lv = 5; // a call inside a statement repeats that statement's text: shown only at full detail
   if (n.origin === 'map' || n.origin === 'ai' || n.origin === 'import') lv = Math.min(lv, 1); // user-made nodes are always visible
   return lv <= level;

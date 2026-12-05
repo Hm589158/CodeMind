@@ -87,6 +87,8 @@ export interface CodeEditorProps {
   dark: boolean;
   onChange?: (v: string) => void;
   onCursor?: (offset: number) => void;
+  /** where the caret is after the user typed (the map follows it once the code is analysed again) */
+  onType?: (offset: number) => void;
   highlight?: { from: number; to: number } | null;
   traceLine?: number | null;
   diagnostics?: Diagnostic[];
@@ -94,14 +96,14 @@ export interface CodeEditorProps {
   rtlUI?: boolean;
 }
 
-export function CodeEditor({ value, lang, dark, onChange, onCursor, highlight, traceLine, diagnostics, readOnly }: CodeEditorProps) {
+export function CodeEditor({ value, lang, dark, onChange, onCursor, onType, highlight, traceLine, diagnostics, readOnly }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const langC = useRef(new Compartment());
   const themeC = useRef(new Compartment());
   const roC = useRef(new Compartment());
-  const cbs = useRef({ onChange, onCursor });
-  cbs.current = { onChange, onCursor };
+  const cbs = useRef({ onChange, onCursor, onType });
+  cbs.current = { onChange, onCursor, onType };
   const external = useRef(false);
 
   useEffect(() => {
@@ -121,7 +123,7 @@ export function CodeEditor({ value, lang, dark, onChange, onCursor, highlight, t
           EditorView.contentAttributes.of({ dir: 'ltr', 'aria-label': 'code editor', tabindex: '0' }),
           EditorView.theme({ '&': { direction: 'ltr', textAlign: 'left', background: 'var(--panel)' }, '.cm-gutters': { background: 'var(--panel)', borderColor: 'var(--line)' } }),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged && !external.current) cbs.current.onChange?.(u.state.doc.toString());
+            if (u.docChanged && !external.current) { cbs.current.onChange?.(u.state.doc.toString()); cbs.current.onType?.(u.state.selection.main.head); }
             if (u.selectionSet && u.transactions.some((t) => t.isUserEvent('select') || t.isUserEvent('select.pointer'))) cbs.current.onCursor?.(u.state.selection.main.head);
           }),
         ],

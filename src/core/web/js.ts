@@ -302,6 +302,12 @@ function scan(text: string, src: ScriptSource, srcIndex: number, m: JsModel, sta
       const self = r.global === 'this' ? selfAt(k) : undefined;
       m.classChanges.push({ ...loc(r.from, toks[k + 2].e), op: toks[k + 1].v === '=' ? 'set' : 'add', classes: toks[k + 2].v.split(/\s+/).filter(Boolean), target: { lookup: r.lookup, name: r.name, self }, text: text.slice(r.from, toks[k + 2].e) });
     }
+    // el.setAttribute('class', '…') sets the classes like className = '…'
+    if (t.v === 'setAttribute' && toks[k - 1]?.v === '.' && toks[k + 1]?.v === '(' && toks[k + 2]?.t === 'str' && toks[k + 2].v.toLowerCase() === 'class' && toks[k + 3]?.v === ',' && toks[k + 4]?.t === 'str') {
+      const r = receiver(k - 1); if (!r) continue;
+      const self = r.global === 'this' ? selfAt(k) : undefined;
+      m.classChanges.push({ ...loc(r.from, toks[k + 4].e), op: 'set', classes: toks[k + 4].v.split(/\s+/).filter(Boolean), target: { lookup: r.lookup, name: r.name, self }, text: text.slice(r.from, toks[k + 4].e + 1) });
+    }
     if (/^(addClass|removeClass|toggleClass)$/.test(t.v) && toks[k - 1]?.v === '.' && toks[k + 1]?.v === '(' && toks[k + 2]?.t === 'str') {
       const r = receiver(k - 1); if (!r) continue;
       m.classChanges.push({ ...loc(r.from, toks[k + 2].e), op: t.v.replace('Class', '') as ClassChange['op'], classes: toks[k + 2].v.split(/\s+/).filter(Boolean), target: { lookup: r.lookup, name: r.name }, text: text.slice(r.from, toks[k + 2].e + 1) });

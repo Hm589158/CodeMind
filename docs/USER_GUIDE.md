@@ -111,7 +111,16 @@ While you type a topic, a small label under it says what it will become: **Idea 
   - A rule shared by several elements is changed once with **Save for all**. **This element only** leaves it as it is and writes an override.
   - **In preview** outlines the elements in the live page.
   - Line links open the code editor at that line.
-- **Code placement:** existing code is always edited where it is written: a file, a `<style>`/`<script>` block, or an attribute. Nothing is moved, merged or copied without you asking. New files are created and linked to the page when needed, and every change is one `Ctrl+Z`.
+- **Code placement:** existing code is always edited where it is written: a file, a `<style>`/`<script>` block, or an attribute. Nothing is moved or copied without you asking. A new style for a selector that is already written at the chosen place goes into that rule instead of a second one. New files are created and linked to the page when needed, and every change is one `Ctrl+Z`.
+- **A CSS rule's card** lists its properties, which you can edit there. When the same selector is also written somewhere else (another `<style>`, a stylesheet, an `@media` block or a nested rule), **Also written elsewhere** shows those rules and the result: the value each property ends up with, where it comes from, and what it overrides. **Gather them into this rule** merges them into this one when the page stays the same.
+- **CSS in one place** (map bar ⋯ → **Gather CSS in one place**, on an HTML page):
+  - What is moved: the page's `<style>` blocks, and if you want, its `style=""` attributes (each becomes an `#id` rule) and its other stylesheets.
+  - Where it goes: one stylesheet (new ones are created and linked) or the page's `<style>`.
+  - Rules with the same selector are merged, and comments go with their rule.
+  - **Check** compares every element of every page that uses those files, before and after, including `:hover`, `@media`, `::before`/`::after` and classes added by JavaScript. Anything that would look different stays where it is, with the reason.
+  - **Apply** makes the change (`Ctrl+Z` undoes it).
+  - The place you choose becomes the project's **CSS home**: new styles from the element card and rules added under the language view's CSS group are written there.
+- **Code ↔ map while typing:** the topic you are typing in is selected on the map as you type, and a rule's declarations show from detail level 3.
 - **`<style>` and `<script>` code:** these topics open into real CSS rules and declarations or JavaScript functions, variables and statements, and their card lists them. Select one and add, rename or edit as in a `.css`/`.js` file: the code is written in its place inside the page. Renaming a function also renames its calls in `on…=""` and the page's other scripts.
 - **Page views** (the view button in the map bar, on HTML pages):
   - **Source view** shows the page as written, then the stylesheets and scripts it links (editable from here; the changes go to those files).

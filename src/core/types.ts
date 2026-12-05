@@ -187,7 +187,8 @@ export function canRearrangeCode(n: CNode): boolean {
 
 /** Topics whose code can contain other code. */
 export function canHoldCode(n: CNode): boolean {
-  if (n.props.virtual) return !!n.props.target;
+  // a view's topic holds the code it stands for; a page view's CSS / JavaScript group holds new rules and code
+  if (n.props.virtual) return !!n.props.target || /::view:(css|js)$/.test(n.id);
   if (n.props.embed) return true; // a <style> / <script>: its CSS / JavaScript
   if (['file', 'program', 'module', 'class', 'struct', 'interface', 'function', 'method', 'constructor', 'if', 'elif', 'else', 'for', 'while', 'try', 'catch', 'finally', 'switch', 'case', 'rule'].includes(n.kind)) return true;
   if (n.kind === 'element') return !/^(meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr|title|script|style|textarea)$/i.test(n.props.tag || '');

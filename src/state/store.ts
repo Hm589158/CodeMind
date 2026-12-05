@@ -24,6 +24,8 @@ export interface Project {
   targetLang: string;
   cloudId?: string;
   cloudVersion?: number;
+  /** web projects: where new CSS goes (a stylesheet path, or "<style>" for the page's own) — set by "Gather CSS" */
+  cssHome?: string;
 }
 export interface Version { id: string; projectId: string; ts: number; label: string; auto?: boolean; files: ProjectFile[]; map: CNode | null }
 export interface Settings {
@@ -101,7 +103,8 @@ const analyzedCode = new WeakMap<FileAnalysis, string>(); // the text each analy
 export function hasCurrentAnalysis(analysis: FileAnalysis, file: ProjectFile) {
   return analyzedCode.get(analysis) === file.content;
 }
-let analyzeTimer: ReturnType<typeof setTimeout> | null = null;
+// one timer per file: code of two files changed together (a style and its <link>) is analysed again for both
+const analyzeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function blankProject(name: string, mode: 'code' | 'design', lang = 'python', content = ''): Project {
@@ -166,8 +169,9 @@ export const useApp = create<AppState>((set, get) => ({
     if (opts.history) get().pushHistory();
     const files = cur.files.map((f) => (f.path === path ? { ...f, content } : f));
     set({ project: { ...cur, files, updatedAt: Date.now() }, dirty: true });
-    if (analyzeTimer) clearTimeout(analyzeTimer);
-    if (get().view.liveSync || opts.history) analyzeTimer = setTimeout(() => get().analyzeNow(path), 300);
+    const prevTimer = analyzeTimers.get(path);
+    if (prevTimer) clearTimeout(prevTimer);
+    if (get().view.liveSync || opts.history) analyzeTimers.set(path, setTimeout(() => { analyzeTimers.delete(path); get().analyzeNow(path); }, 300));
     scheduleSave();
   },
 
@@ -350,6 +354,8 @@ export function topicLang(s: AppState, id: string, inside = false): string | und
   const own = s.analyses[p.activeFile];
   if (!own || own.language !== 'html') return own?.language || langFromFilename(p.activeFile)?.id;
   const root = currentRoot(s);
+  if (/::view:css$/.test(id)) return 'css';
+  if (/::view:js$/.test(id)) return 'javascript';
   let n = root ? findNode(root, id) : null;
   if (n?.props.virtual && n.props.target && root) n = findNode(root, n.props.target);
   if (!n) return own.language;

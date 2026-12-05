@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, Check, Plus, Trash2, ExternalLink, Eye, AlertTriangle, Code2, MapPin } from 'lucide-react';
 import { useT } from '../../shared/i18n';
+import { useApp } from '../../state/store';
 import type { WebModel, Certainty } from '../../core/web/model';
 import type { El } from '../../core/web/dom';
 import { elLabel } from '../../core/web/dom';
 import { ruleTargets, type Rule } from '../../core/web/css';
 import { specificity, parseSelectorList, specText } from '../../core/web/selector';
-import { affected, editRule, overrideForElement, places, replaceAt, type Scope, type Place, type DeclEdit } from '../../core/web/edit';
+import { affected, editRule, overrideForElement, places, replaceAt, styleBlocks, type Scope, type Place, type DeclEdit } from '../../core/web/edit';
 import { applyEdit, revealCode, selectElement, showInPreview, showOnMap } from './nav';
 import { CSS_PROPS } from '../../core/webLinks';
 
@@ -132,6 +133,10 @@ export function PlacePicker({ m, kind, place, setPlace, allowInline }: { m: WebM
 }
 /** The place offered first: where the page's code already is. */
 export function defaultPlace(m: WebModel, kind: 'css' | 'js'): Place {
+  // the project's home for CSS (chosen when gathering it in one place)
+  const home = kind === 'css' ? useApp.getState().project?.cssHome : undefined;
+  if (home === '<style>') return { kind: 'internal', ...(styleBlocks(m).length ? { block: 0 } : {}) };
+  if (home && m.files.some((f) => f.path === home)) return { kind: 'external', path: home };
   // where the page's code already is: a linked file, else a block of the page, else a project file, else a new file
   const all = places(m, kind);
   const linked = new Set((kind === 'css' ? m.css.sources : m.js.sources).filter((s) => s.kind === 'external').map((s) => s.path));

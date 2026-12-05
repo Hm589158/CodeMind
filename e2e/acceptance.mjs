@@ -614,6 +614,60 @@ try {
     step('Java constructor topic opens its card (no crash)', !crashed && param === 'name', `crashed=${crashed} param=${param}`);
   }
 
+  // 13p. CSS written in several places: the map follows typing, the rule card shows every place and gathers them,
+  // the page's CSS is gathered in one file (the page looks the same), and CSS added from the map goes there
+  await pg.goto(BASE + '#/projects'); await wait(800);
+  await pg.getByRole('button', { name: /Map from code/ }).click(); await wait(300);
+  await pg.getByRole('radio', { name: /HTML/ }).click();
+  await pg.getByRole('button', { name: /Start with an empty file/ }).click();
+  await pg.waitForURL(/workspace/); await wait(1500);
+  {
+    const ed7 = pg.locator('.cm-content').first();
+    await ed7.click(); await pg.keyboard.press('Control+a');
+    await pg.keyboard.insertText('<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    .btn { color: white; background: teal; }\n  </style>\n  <style>\n    .btn { padding: 4px; }\n  </style>\n</head>\n<body>\n  <button class="btn" style="margin: 2px">Buy</button>\n</body>\n</html>\n');
+    await wait(1600);
+    await pg.locator('.cm-line', { hasText: '.btn { padding' }).click(); await pg.keyboard.press('End'); await pg.keyboard.press('ArrowLeft'); await pg.keyboard.press('ArrowLeft');
+    await pg.keyboard.insertText(' border: 0;'); await wait(1600);
+    const selTyped = await pg.locator('.mm-topic.is-sel').innerText().catch(() => '');
+    const stillTyping = await pg.evaluate(() => !!document.activeElement?.closest('.cm-editor'));
+    step('the map shows what is typed in the code at once, and selects it (the editor keeps the focus)', selTyped.includes('border: 0') && stillTyping, `${selTyped} | ${stillTyping}`);
+    await pg.locator('.mm-topic', { hasText: /^\.btn/ }).first().click(); await wait(700);
+    const result = await pg.locator('[data-result-prop]').allInnerTexts();
+    step('the rule card shows the properties of the selector from every place it is written', result.length === 4 && result.some((x) => x.includes('padding')) && result.some((x) => x.includes('color')), result.join(' / ').replace(/\s+/g, ' '));
+    await pg.locator('[data-gather-rule]').click(); await wait(500);
+    await pg.locator('[data-gather-apply]').click(); await wait(1600);
+    const code1 = await ed7.innerText();
+    step('gathering a selector merges its rules into one (the empty <style> goes)', (code1.match(/\.btn \{/g) || []).length === 1 && (code1.match(/<style>/g) || []).length === 1 && code1.includes('border: 0'), code1.replace(/\n/g, ' ').slice(0, 220));
+    await pg.getByRole('button', { name: /^More$/ }).last().click(); await wait(200);
+    await pg.locator('[data-gather-open]').click(); await wait(400);
+    await pg.locator('[data-gather-dialog] input[type=checkbox]').nth(1).check();
+    await pg.locator('[data-gather-check]').click(); await wait(600);
+    const rep = await pg.locator('[data-gather-report]').innerText();
+    await pg.locator('[data-gather-apply]').click(); await wait(1800);
+    const code2 = await ed7.innerText();
+    const fileTopic = await pg.locator('.mm-topic', { hasText: /^style\.css/ }).count();
+    step('gathering the page\'s CSS: <style> and style="" moved to style.css, linked, shown on the map', !code2.includes('<style>') && !code2.includes('style="') && code2.includes('href="style.css"') && code2.includes('id="buy"') && fileTopic > 0 && /Checked/.test(rep), rep.replace(/\s+/g, ' ').slice(0, 200));
+    // a new style from the element card goes into the .btn rule already in style.css
+    await pg.locator('.mm-topic', { hasText: 'Buy' }).first().click(); await wait(500);
+    const card = pg.locator('.pill', { hasText: 'Element card' }).first();
+    await card.getByRole('tab', { name: /Style/ }).click(); await wait(300);
+    await card.getByRole('combobox', { name: 'CSS property' }).last().fill('font-weight');
+    await card.getByRole('textbox', { name: /Value of font-weight/ }).last().fill('bold');
+    await card.getByRole('button', { name: /^Add / }).last().click(); await wait(1600);
+    // a rule added to the CSS group of the language view goes to style.css too
+    await pg.getByRole('button', { name: /^Page view/ }).click(); await wait(200);
+    await pg.locator('[data-view="language"]').click(); await wait(900);
+    await pg.locator('.mm-topic[data-id$="::view:css"]').click(); await wait(500);
+    await pg.keyboard.press('Tab'); await wait(400);
+    await pg.keyboard.type('.note'); await pg.keyboard.press('Enter'); await wait(1800);
+    const noteOnMap = await pg.locator('.mm-topic', { hasText: /^\.note/ }).count();
+    await pg.getByRole('button', { name: /^Page view/ }).click(); await wait(200);
+    await pg.locator('[data-view="source"]').click(); await wait(700);
+    await pg.locator('.mm-topic', { hasText: /^\.btn/ }).first().click(); await wait(700);
+    const props = await pg.locator('[data-rule-css] .label').first().innerText().catch(() => '');
+    step('CSS added from the card and the map goes to the CSS home, into the existing rule — never a second .btn', noteOnMap > 0 && props.includes('(5)'), `${noteOnMap} | ${props}`);
+  }
+
   // 14. dashboard lists the projects
   await pg.goto(BASE + '#/dashboard');
   await wait(900);

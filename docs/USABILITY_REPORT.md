@@ -331,3 +331,36 @@ The user asked for HTML, CSS and JavaScript to be shown as one thing whatever fi
 
 Regression tests: `tests/embed.test.ts` (parsing, source mapping, virtual-document edits, the rename across the page, refusals, the three views and their relations) and five acceptance steps (a `<style>` read as CSS, a rename following into `onclick`, the language view, the relations view, a rule opened on the map from the element card). The view menu was checked on an iPhone SE: the map bar and the menu stay on screen.
 
+## Round 17: CSS written in several places
+
+The user reported three problems:
+- A property sometimes did not show in the card of the selector it belongs to.
+- What was typed in the code sometimes did not appear on the map until it was selected in the code.
+- CSS written inline, in `<style>` and in files could not be brought together, and it was unclear where CSS written on the map goes.
+
+An exploratory script went through each feature on a page with two `<style>` blocks for one selector, a `style=""`, a linked stylesheet and an `@import`, on a computer and at iPhone SE width. Every finding was fixed and checked again.
+
+| # | Problem | Fix |
+|---|---|---|
+| 156 | A rule topic's card did not list its properties, and said nothing about the same selector written elsewhere | The card lists the properties (editable where they are) and **Also written elsewhere**: every rule of the selector and the value each property ends up with |
+| 157 | `<link href="style.css?v=2">` was not matched to `style.css`, so its rules were missing everywhere | `?…` and `#…` are ignored when a link is resolved, in the model and in the preview |
+| 158 | Rules reached through `@import` were not read | Imports are followed (with media and loop protection), in cascade order, and inlined in the preview |
+| 159 | In nested CSS, the inner rules' properties were counted as the parent's | Nested rules, `&` and `@media` inside a rule are read as their own rules with the resolved selector |
+| 160 | `setAttribute('class', …)` was not seen as JavaScript giving a class | It is recorded like `className = …` |
+| 161 | A rule's declarations only appeared on the map at full detail, so typed properties seemed missing | Declarations show from level 3 |
+| 162 | Typing in the code did not move the map's selection | The topic at the cursor is selected after each analysis while the editor keeps the focus |
+| 163 | Typing in a stylesheet and then in the page cancelled one file's analysis | Each file has its own analysis timer |
+| 164 | CSS in `style=""`, `<style>` and files could not be brought together | **Gather CSS in one place**, checked against every element of every page that uses the files; what would change stays, with the reason |
+| 165 | New CSS from the map and the cards had no fixed place | The gather target becomes the CSS home; the element card and the language view's CSS group write there |
+| 166 | Adding under the language view's CSS group added nothing | The group holds code: the rule is written in the CSS home |
+| 167 | A new style for `.btn` created a second `.btn` rule in the same file | It is added into the existing rule when that gives the same result |
+| 168 | The gather dialog's checkboxes did not respond (the map captured the clicks) | The dialog is rendered outside the map |
+| 169 | Preview: `defer` scripts ran before the page and `<link media>` was dropped | Their order and media are kept |
+
+Regression tests:
+- `tests/gather.test.ts`: the selector view, the blocks of a sheet, and gathering into a file, into a `<style>` and into one rule, with every case checked to look the same.
+- `tests/linkage.test.ts`: `?v=`, `@import`, nesting, `setAttribute`, the preview, level-3 declarations, and the CSS group holding code.
+- `tests/webedit.test.ts`: adding into an existing rule.
+- Five acceptance steps.
+
+The dialog and the rule card were checked on an iPhone SE: no sideways scrolling, and the dialog fits the screen.

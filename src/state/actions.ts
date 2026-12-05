@@ -6,6 +6,7 @@ import type { EditOp, PatchResult } from '../core/sync';
 import { labelOf } from '../core/labels';
 import { blankNode as coreBlank } from '../core/blank';
 import type { Place } from '../core/addOptions';
+import { pageSources } from '../core/webViews';
 import { formatParams } from '../core/params';
 import { langFromFilename, LANG_BY_ID } from '../core/languages';
 import { trNow } from '../shared/i18n';
@@ -36,12 +37,24 @@ function editTarget(op: EditOp): { op: EditOp; a: FileAnalysis; file: ProjectFil
   const real = (id: string, add: boolean): CNode | null | false => {
     const n = root ? findNode(root, id) : null;
     if (!n?.props.virtual) return n;
+    if (add && !n.props.target && root && /::view:(css|js)$/.test(id)) return homeOf(root, id.endsWith(':css') ? 'css' : 'js') || false;
     return add && n.props.target ? (root && findNode(root, n.props.target)) || false : false;
+  };
+  /** Code added to the CSS / JavaScript group of a page view goes to the project's home for it (else where the page's code is). */
+  const homeOf = (root: CNode, lang: 'css' | 'js'): CNode | null => {
+    const page = s.analyses[p.activeFile]; if (!page) return null;
+    const srcs = pageSources(page, (x) => !!s.analyses[x]).filter((x) => x.kind === lang);
+    const fileRoot = (path: string) => (s.analyses[path] ? findNode(root, s.analyses[path].root.id) || s.analyses[path].root : null);
+    const home = lang === 'css' ? p.cssHome : undefined;
+    if (home === '<style>') { const h = srcs.find((x) => x.host); if (h) return h.host!; }
+    else if (home && srcs.some((x) => x.path === home)) return fileRoot(home);
+    const first = srcs[0];
+    return first ? (first.host || (first.path ? fileRoot(first.path) : null)) : null;
   };
   let target: CNode | null = null;
   if (op.type === 'add') {
     const t = real(op.parentId, true);
-    if (t === false) return refuse('لا يمكن إضافة كود هنا: اختر ملفًا أو <style> أو <script>.', 'Code cannot be added here: pick a file, a <style> or a <script>.');
+    if (t === false) return refuse('لا يمكن إضافة كود هنا: اختر ملفًا أو <style> أو <script> (أو أضفه من بطاقة العنصر).', 'Code cannot be added here: pick a file, a <style> or a <script> (or add it from the element card).');
     target = t; if (t && t.id !== op.parentId) op = { ...op, parentId: t.id };
   } else if ('id' in op) {
     const t = real(op.id, false);
@@ -252,7 +265,8 @@ export function insertPlace(ref: string, mode: 'child' | 'sibling'): Place | nul
     while (a && a.props.inline) a = findParent(root, a.id);
     c = (a && findParent(root, a.id)) || n;
   }
-  // a view's topic stands for the code it shows
+  // a view's topic stands for the code it shows; its CSS / JavaScript group is the top level of that code
+  if (c.props.virtual && /::view:(css|js)$/.test(c.id)) return { container: 'file', chain: ['file'], siblings: [] };
   if (c.props.virtual && c.props.target) c = findNode(root, c.props.target) || c;
   // inside a <style> / <script> the code is a document of its own: its top level is that element
   if (c.props.embed) return { container: 'file', chain: ['file'], siblings: c.children.map((k) => k.kind) };

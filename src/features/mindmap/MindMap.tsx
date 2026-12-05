@@ -1,8 +1,9 @@
+import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Minus, Plus, Maximize, Map as MapIcon, Presentation, ChevronLeft, ChevronRight, X, Search, FoldVertical, UnfoldVertical,
   GitFork, ArrowRightFromLine, ArrowLeftFromLine, Network, ListTree, Workflow, MoreHorizontal, Layers, Check, Tag, Link2,
-  FileCode2, Languages, Waypoints,
+  FileCode2, Languages, Waypoints, Merge,
 } from 'lucide-react';
 import { useApp, currentRoot } from '../../state/store';
 import { useT } from '../../shared/i18n';
@@ -21,6 +22,7 @@ import { ChildIcon, SiblingIcon } from './AddIcons';
 import { MiniMap } from './MiniMap';
 import { webModel, linkCounts } from '../../core/web/model';
 import { webRelations, type WebView } from '../../core/webViews';
+import { GatherCssDialog } from '../web/GatherCss';
 import { openCardTab } from '../web/nav';
 import { TopicMenu } from './TopicMenu';
 import { usePhone, useCoarse, isCoarse, haptic } from '../../shared/useDevice';
@@ -351,6 +353,7 @@ export function MindMap({ onInspect }: MindMapProps) {
   const signalDone = useRef(0);
   const [insertSignal, setInsertSignal] = useState<{ n: number; mode: 'child' | 'sibling'; seed?: string; useDefault?: boolean; submit?: boolean }>({ n: 0, mode: 'child' });
   const [barPop, setBarPop] = useState<'layout' | 'level' | 'view' | 'more' | null>(null);
+  const [gather, setGather] = useState(false);
   const phone = usePhone();
   const coarse = useCoarse();
   const [tip, setTip] = useState(() => { try { return design && localStorage.getItem('cm-tip') !== '1'; } catch { return design; } });
@@ -1014,6 +1017,11 @@ export function MindMap({ onInspect }: MindMapProps) {
                 <Link2 size={17} />{t('عرض روابط CSS و JS', 'Show CSS and JS links')}{s.settings.showWebLinks && <Check size={15} className="ms-auto text-brand" />}
               </button>
             )}
+            {!design && pageFile && (
+              <button className="menu-item" onClick={() => { setGather(true); setBarPop(null); }} data-gather-open>
+                <Merge size={17} />{t('جمع CSS في مكان واحد…', 'Gather CSS in one place…')}
+              </button>
+            )}
             <button className="menu-item" onClick={() => { setMini(!mini); setBarPop(null); }}><MapIcon size={17} />{t('الخريطة المصغرة', 'Mini map')}{mini && <Check size={15} className="ms-auto text-brand" />}</button>
           </BarPop>
         </div>
@@ -1028,6 +1036,11 @@ export function MindMap({ onInspect }: MindMapProps) {
         </div>
       )}
 
+      {gather && pageFile && createPortal(
+        // outside the canvas: the map's pointer and key handlers must not reach the dialog
+        <div onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+          <GatherCssDialog page={pageFile.path} onClose={() => setGather(false)} />
+        </div>, document.body)}
       {mini && present === null && <MiniMap laid={laid} view={view.current} wrap={wrap.current} onJump={(x, y) => { const el = wrap.current!; view.current = { ...view.current, x: el.clientWidth / 2 - x * view.current.k, y: el.clientHeight / 2 - y * view.current.k }; apply(true); }} />}
     </div>
   );

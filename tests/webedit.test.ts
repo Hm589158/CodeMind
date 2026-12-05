@@ -105,7 +105,18 @@ describe('scope and placement of new code', () => {
     const later = el(m, (e) => e.tag === 'button' && !e.id);
     const ext = addCss(m, later, { scope: { kind: 'class', name: 'btn' }, place: { kind: 'external', path: 'style.css' }, decls: [{ prop: 'padding', value: '8px' }] });
     expect(ext.edits.map((e) => e.path)).toEqual(['style.css']);
-    expect(ext.edits[0].content).toBe(CSS + '\n.btn {\n  padding: 8px;\n}\n');
+    // .btn is already written in style.css: the property goes into that rule, not into a second .btn
+    expect(ext.edits[0].content).toBe(CSS.replace('  background: var(--brand);\n', '  background: var(--brand);\n  padding: 8px;\n'));
+    expect(ext.warnings).toContain('Added to the .btn rule already in style.css.');
+    // a property the rule has is changed there
+    const again = addCss(m, later, { scope: { kind: 'class', name: 'btn' }, place: { kind: 'external', path: 'style.css' }, decls: [{ prop: 'color', value: 'black' }] });
+    expect(again.edits[0].content).toContain('  color: black; /* on brand */');
+    expect(again.edits[0].content.match(/\.btn \{/g)!.length).toBe(1);
+    // a later rule there sets the same property: merging up would lose to it, so a new rule is written at the end
+    const files2 = files.map((f) => (f.path === 'style.css' ? { ...f, content: CSS + '\n.btn.big { padding: 2px; }\n' } : f));
+    const m2 = webModel(files2, 'index.html')!;
+    const ext2 = addCss(m2, el(m2, (e) => e.tag === 'button' && !e.id), { scope: { kind: 'class', name: 'btn' }, place: { kind: 'external', path: 'style.css' }, decls: [{ prop: 'padding', value: '8px' }] });
+    expect(ext2.edits[0].content).toBe(CSS + '\n.btn.big { padding: 2px; }\n\n.btn {\n  padding: 8px;\n}\n');
     const internal = addCss(m, later, { scope: { kind: 'element' }, place: { kind: 'internal', block: 0 }, decls: [{ prop: 'opacity', value: '.5' }] });
     expect(internal.warnings).toContain('The element gets id="later".');
     expect(internal.edits[0].content).toContain('<button class="btn" id="later">Later</button>');

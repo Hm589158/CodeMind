@@ -31,6 +31,8 @@ export interface Rule {
   source: StyleSource;
   /** position in the cascade (source order) */
   order: number;
+  /** written inside another rule (CSS nesting): `selector` is the full selector it stands for */
+  nested?: boolean;
 }
 
 // ---------------------------------------------------------------- reading CSS text
@@ -68,14 +70,31 @@ export function declSpans(text: string, from: number, to: number): DeclSpan[] {
     else if (c === '(') depth++;
     else if (c === ')') depth = Math.max(0, depth - 1);
     else if (c === ';' && depth === 0) { flush(i); st = i + 1; }
-    else if (c === '{' || c === '}') { st = i + 1; } // nested rules: not declarations of this rule
+    else if (c === '{') {
+      // a nested rule (`.child { … }`, `&:hover { … }`, `@media … { … }`): its declarations are not this rule's
+      let d = 1, j = i + 1, qq = '';
+      while (j < to && d) {
+        const x = text[j];
+        if (qq) { if (x === '\\') j++; else if (x === qq) qq = ''; j++; continue; }
+        if (text.startsWith('/*', j)) { j = skipComment(text, j); continue; }
+        if (x === '"' || x === "'") qq = x; else if (x === '{') d++; else if (x === '}') d--;
+        j++;
+      }
+      i = j - 1; st = j;
+    } else if (c === '}') st = i + 1;
   }
   flush(to);
   return out;
 }
 
 /** Rules of a piece of CSS inside `text` (from..to), including those inside @media / @supports / @layer. */
-export function readRules(text: string, from: number, to: number, source: StyleSource, media?: string, out: Rule[] = []): Rule[] {
+/** The selector of a nested rule: `&` stands for the parent, otherwise it is a descendant of it. */
+export function nestSelector(parent: string, inner: string): string {
+  const p = parent.includes(',') ? `:is(${parent})` : parent;
+  return inner.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (x.includes('&') ? x.replace(/&/g, p) : `${p} ${x}`)).join(', ');
+}
+
+export function readRules(text: string, from: number, to: number, source: StyleSource, media?: string, out: Rule[] = [], parent?: string): Rule[] {
   let i = from, preStart = from;
   while (i < to) {
     if (text.startsWith('/*', i)) { i = skipComment(text, i); if (!text.slice(preStart, i).replace(/\/\*[\s\S]*?\*\//g, '').trim()) preStart = i; continue; }
@@ -95,8 +114,18 @@ export function readRules(text: string, from: number, to: number, source: StyleS
       const prelude = rawPre.replace(/\/\*[\s\S]*?\*\//g, '').trim();
       const lead = preStart + (rawPre.length - rawPre.replace(/^(\s|\/\*[\s\S]*?\*\/)+/, '').length);
       const bodyEnd = depth ? j : j - 1;
-      if (/^@(media|supports|layer|container|document)\b/i.test(prelude)) readRules(text, i + 1, bodyEnd, source, [media, prelude].filter(Boolean).join(' and '), out);
-      else if (prelude && !prelude.startsWith('@')) out.push({ selector: prelude.replace(/\s+/g, ' '), start: lead, end: j, bodyStart: i + 1, bodyEnd, decls: declSpans(text, i + 1, bodyEnd), media, source, order: 0 });
+      if (/^@(media|supports|layer|container|document)\b/i.test(prelude)) {
+        const inner = /^@layer\b/i.test(prelude) ? media : [media, prelude].filter(Boolean).join(' and ');
+        // nested in a rule: its own declarations belong to the parent selector, in that condition
+        if (parent) { const ds = declSpans(text, i + 1, bodyEnd); if (ds.length) out.push({ selector: parent, start: lead, end: j, bodyStart: i + 1, bodyEnd, decls: ds, media: inner, source, order: 0, nested: true }); }
+        readRules(text, i + 1, bodyEnd, source, inner, out, parent);
+      } else if (prelude && !prelude.startsWith('@')) {
+        const own = prelude.replace(/\s+/g, ' ');
+        const selector = parent ? nestSelector(parent, own) : own;
+        out.push({ selector, start: lead, end: j, bodyStart: i + 1, bodyEnd, decls: declSpans(text, i + 1, bodyEnd), media, source, order: 0, ...(parent ? { nested: true } : {}) });
+        // CSS nesting: rules written inside this one
+        if (text.slice(i + 1, bodyEnd).includes('{')) readRules(text, i + 1, bodyEnd, source, media, out, selector);
+      }
       i = j; preStart = j;
       continue;
     }
@@ -122,8 +151,10 @@ export function cssProblems(text: string, from = 0, to = text.length): number {
 export interface ProjFile { path: string; content: string; lang?: string }
 const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '');
 /** project path of a file referenced from the page (relative to it) */
-export function resolvePath(page: string, href: string): string {
-  if (/^([a-z][\w+.-]*:|\/\/)/i.test(href)) return href;
+export function resolvePath(page: string, href0: string): string {
+  if (/^([a-z][\w+.-]*:|\/\/)/i.test(href0)) return href0;
+  // `style.css?v=2`, `app.js#x`: the file is style.css / app.js
+  const href = href0.replace(/[?#].*$/, '');
   const parts = (href.startsWith('/') ? href.slice(1) : dirOf(page) + href.replace(/^\.\//, '')).split('/');
   const out: string[] = [];
   for (const p of parts) { if (p === '..') out.pop(); else if (p !== '.' && p !== '') out.push(p); }
@@ -144,6 +175,21 @@ export function styleModel(dom: Dom, pagePath: string, files: ProjFile[]): Style
   const missing: string[] = [];
   let order = 0, ruleOrder = 0;
   const take = (rs: Rule[]) => { for (const r of rs) { r.order = ruleOrder++; rules.push(r); } };
+  // a stylesheet: the files it @imports come first (in their order), then its own rules
+  const reading = new Set<string>();
+  const readSheet = (path: string, text: string, from: number, to: number, el: El, media: string | undefined, kind: 'external' | 'internal') => {
+    if (kind === 'external') { if (reading.has(path)) return; reading.add(path); }
+    for (const im of imports(text, from, to)) {
+      const ip = resolvePath(kind === 'external' ? path : pagePath, im.href);
+      const f = findFile(files, ip);
+      if (!f) { if (!/^([a-z][\w+.-]*:|\/\/)/i.test(im.href)) missing.push(im.href); continue; }
+      readSheet(f.path, f.content, 0, f.content.length, el, [media, im.media].filter(Boolean).join(' and ') || undefined, 'external');
+    }
+    const src: StyleSource = { kind, path, start: from, end: to, el, media, order: order++ };
+    sources.push(src);
+    take(readRules(text, from, to, src, media));
+    if (kind === 'external') reading.delete(path);
+  };
   for (const el of dom.all) {
     if (el.tag === 'link' && /(^|\s)stylesheet(\s|$)/i.test(attr(el, 'rel') || '')) {
       const href = attr(el, 'href');
@@ -151,13 +197,9 @@ export function styleModel(dom: Dom, pagePath: string, files: ProjFile[]): Style
       const path = resolvePath(pagePath, href);
       const f = findFile(files, path);
       if (!f) { if (!/^([a-z][\w+.-]*:|\/\/)/i.test(href)) missing.push(href); continue; }
-      const src: StyleSource = { kind: 'external', path: f.path, start: 0, end: f.content.length, el, media: attr(el, 'media') || undefined, order: order++ };
-      sources.push(src);
-      take(readRules(f.content, 0, f.content.length, src, src.media));
+      readSheet(f.path, f.content, 0, f.content.length, el, attr(el, 'media') || undefined, 'external');
     } else if (el.tag === 'style') {
-      const src: StyleSource = { kind: 'internal', path: pagePath, start: el.innerStart, end: el.innerEnd, el, media: attr(el, 'media') || undefined, order: order++ };
-      sources.push(src);
-      take(readRules(dom.text, el.innerStart, el.innerEnd, src, src.media));
+      readSheet(pagePath, dom.text, el.innerStart, el.innerEnd, el, attr(el, 'media') || undefined, 'internal');
     }
   }
   // style="" comes after every stylesheet in the cascade (and beats them by specificity)
@@ -172,6 +214,19 @@ export function styleModel(dom: Dom, pagePath: string, files: ProjFile[]): Style
     inline.set(el, r);
   }
   return { sources, rules, inline, missing };
+}
+
+/** `@import "x.css";` / `@import url(x.css) screen;` at the top of a stylesheet. */
+export function imports(text: string, from = 0, to = text.length): { href: string; media?: string }[] {
+  const out: { href: string; media?: string }[] = [];
+  const re = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?\s*([^;]*);/gi;
+  re.lastIndex = from;
+  for (let m: RegExpExecArray | null; (m = re.exec(text)) && m.index < to;) {
+    // only before the first rule
+    if (text.slice(from, m.index).replace(/\/\*[\s\S]*?\*\//g, '').includes('{')) break;
+    out.push({ href: m[1], media: m[2].trim() || undefined });
+  }
+  return out;
 }
 
 /** Where an attribute's value is in the page text (inside its quotes). */
@@ -324,3 +379,21 @@ export function varUses(sm: StyleModel, name: string): { declared: { decl: DeclS
   for (const r of all) for (const d of r.decls) { if (d.prop === name) declared.push({ decl: d, rule: r }); if (re.test(d.value)) used.push({ decl: d, rule: r }); }
   return { declared, used };
 }
+
+/**
+ * What the page looks like for an element, as text: the winning value of every property, in every state and
+ * screen condition, and of its ::before/::after parts. Two versions of the code with the same signature for
+ * every element style the page the same way (used to check that moving CSS changes nothing).
+ */
+export function styleSignature(el: El, dom: Dom, sm: StyleModel): string {
+  const { base, cond, pseudo } = candidates(el, dom, sm);
+  const show = (w: Map<string, Cand>) => [...w].map(([k, c]) => `${k}=${c.decl.value.trim()}${c.decl.important ? '!' : ''}`).sort().join(';');
+  const parts = [show(resolveCascade(base))];
+  const whens = [...new Set(cond.map((c) => c.when.join('&')))].sort();
+  for (const w of whens) parts.push(`[${w}]` + show(resolveCascade([...base, ...cond.filter((c) => c.when.join('&') === w)])));
+  const pe = new Map<string, Cand[]>();
+  for (const x of pseudo) for (const d of x.rule.decls) { const l = pe.get(x.pseudoEl) || []; l.push({ decl: d, rule: x.rule, spec: x.spec, match: 'yes', when: [] }); pe.set(x.pseudoEl, l); }
+  for (const [k, l] of [...pe].sort()) parts.push(`${k}` + show(resolveCascade(l)));
+  return parts.join(' | ');
+}
+

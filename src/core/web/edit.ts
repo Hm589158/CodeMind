@@ -32,6 +32,8 @@ export class Patch {
   text(path: string): string | undefined { return this.files.find((f) => f.path === path)?.content; }
   splice(path: string, s: number, e: number, t: string) { const l = this.sp.get(path) || []; l.push({ s, e, t, seq: this.seq++ }); this.sp.set(path, l); }
   insert(path: string, at: number, t: string) { this.splice(path, at, at, t); }
+  /** forget the splices made inside [s, e) (that part of the file is about to be replaced as a whole) */
+  dropWithin(path: string, s: number, e: number) { const l = this.sp.get(path); if (l) this.sp.set(path, l.filter((x) => x.s < s || x.e > e)); }
   get empty() { return !this.sp.size; }
   build(): FileEdit[] {
     const out: FileEdit[] = [];
@@ -118,7 +120,7 @@ export function affected(m: WebModel, el: El, scope: Scope): { el: El; match: Ma
 }
 
 /** Give the element an id / a class (in its opening tag). */
-function addToTag(p: Patch, m: WebModel, el: El, name: 'id' | 'class', value: string) {
+export function addToTag(p: Patch, m: WebModel, el: El, name: 'id' | 'class', value: string) {
   const path = m.page.path;
   if (name === 'class') {
     const r = valueRange(m.dom.text, el, 'class');
@@ -159,7 +161,7 @@ export const scriptBlocks = (m: WebModel) => m.dom.all.filter((e) => e.tag === '
 const relHref = (page: string, path: string) => { const d = page.includes('/') ? page.slice(0, page.lastIndexOf('/') + 1) : ''; return path.startsWith(d) ? path.slice(d.length) : '../'.repeat(d.split('/').length - 1) + path; };
 
 /** Link a stylesheet / script file to the page when it is not yet (a <link> in <head>, a <script> before </body>). */
-function link(p: Patch, m: WebModel, kind: 'css' | 'js', path: string, warnings: string[]) {
+export function link(p: Patch, m: WebModel, kind: 'css' | 'js', path: string, warnings: string[]) {
   const linked = kind === 'css'
     ? m.css.sources.some((s) => s.kind === 'external' && s.path === path) || m.dom.all.some((e) => e.tag === 'link' && resolvePath(m.page.path, attr(e, 'href') || '') === path)
     : m.dom.all.some((e) => e.tag === 'script' && resolvePath(m.page.path, attr(e, 'src') || '') === path);
@@ -174,14 +176,14 @@ function link(p: Patch, m: WebModel, kind: 'css' | 'js', path: string, warnings:
 }
 
 /** Append a block of code to a file (a blank line between it and what is there). */
-function appendToFile(p: Patch, path: string, block: string) {
+export function appendToFile(p: Patch, path: string, block: string) {
   const cur = p.text(path) ?? '';
   const trimmed = cur.replace(/\s+$/, '');
   p.splice(path, trimmed.length, cur.length, (trimmed ? '\n\n' : '') + block + '\n');
 }
 
 /** Insert code at the end of a <style> / <script> block, indented like the code already in it. */
-function appendToBlock(p: Patch, m: WebModel, el: El, block: string) {
+export function appendToBlock(p: Patch, m: WebModel, el: El, block: string) {
   const text = m.dom.text;
   const inner = text.slice(el.innerStart, el.innerEnd);
   const firstCode = /\n([ \t]*)\S/.exec(inner)?.[1];
@@ -192,7 +194,7 @@ function appendToBlock(p: Patch, m: WebModel, el: El, block: string) {
 }
 
 /** A new <style> / <script> in the page. */
-function newBlock(p: Patch, m: WebModel, tag: 'style' | 'script', block: string) {
+export function newBlock(p: Patch, m: WebModel, tag: 'style' | 'script', block: string) {
   const at = tag === 'style' ? headClose(m) : bodyClose(m);
   const body = `<${tag}>\n${block.split('\n').map((l) => (l ? '  ' + l : l)).join('\n')}\n</${tag}>`;
   if (at !== null) { const b = beforeClose(m.dom.text, at, body); p.insert(m.page.path, b.at, b.text); }
@@ -291,6 +293,7 @@ export function editRule(m: WebModel, rule: Rule, next: DeclEdit[]): EditResult 
 /** Change the selector of a rule where it is written. */
 export function editSelector(m: WebModel, rule: Rule, selector: string): EditResult {
   if (!isValidSelector(selector)) return { edits: [], warnings: [], error: `"${selector}" is not a valid CSS selector.` };
+  if (rule.nested) return { edits: [], warnings: [], error: `"${rule.selector}" is written inside another rule (CSS nesting): change its selector in the code.` };
   const p = new Patch(m.files);
   const text = rule.source.path === m.page.path ? m.dom.text : p.text(rule.source.path) ?? '';
   const pre = text.slice(rule.start, rule.bodyStart - 1);
@@ -302,7 +305,7 @@ export function editSelector(m: WebModel, rule: Rule, selector: string): EditRes
 
 export interface AddCss { scope: Scope; place: Place; decls: { prop: string; value: string; important?: boolean }[] }
 
-/** Add a style for a scope at a place. Existing rules are never changed or merged into. */
+/** Add a style for a scope at a place: into the rule of that selector already there (when that ends the same), else a new rule. */
 export function addCss(m: WebModel, el: El, o: AddCss): EditResult {
   const warnings: string[] = [];
   const p = new Patch(m.files);
@@ -325,6 +328,18 @@ export function addCss(m: WebModel, el: El, o: AddCss): EditResult {
   if (!isValidSelector(sc.selector)) return { edits: [], warnings, error: `"${sc.selector}" is not a valid CSS selector.` };
   if (sc.addId) { if (m.dom.all.some((e) => e.id === sc.addId && e !== el)) warnings.push(`Another element already has the id "${sc.addId}".`); addToTag(p, m, el, 'id', sc.addId); warnings.push(`The element gets id="${sc.addId}".`); }
   if (sc.addClass) { addToTag(p, m, el, 'class', sc.addClass); warnings.push(`The element gets the class "${sc.addClass}".`); }
+  // the selector is already written at this place: its properties go into that rule, not into a second one
+  const into = sameRuleAt(m, sc.selector, o.place, decls.map((d) => d.prop.trim().toLowerCase()));
+  if (into && decls.length) {
+    const next: DeclEdit[] = into.decls.map((d, k) => ({ prop: d.prop, value: d.value, important: d.important, orig: k }));
+    for (const d of decls) {
+      const i = next.findIndex((x) => x.prop.toLowerCase() === d.prop.trim().toLowerCase());
+      if (i >= 0) next[i] = { ...next[i], value: d.value.trim(), important: d.important }; else next.push({ prop: d.prop.trim(), value: d.value.trim(), important: d.important });
+    }
+    patchDecls(p, into.source.path === m.page.path ? m.dom.text : p.text(into.source.path) ?? '', into.source.path, into, next);
+    warnings.push(`Added to the ${sc.selector} rule already in ${into.source.kind === 'external' ? into.source.path : 'the <style>'}.`);
+    return done(p, m.files, warnings, sc.selector);
+  }
   const block = ruleText(sc.selector, decls);
   placeCode(p, m, 'css', o.place, block, warnings);
   return done(p, m.files, warnings, sc.selector);
@@ -427,6 +442,20 @@ export function overrideForElement(m: WebModel, el: El, decls: { prop: string; v
     }
   }
   return addCss(m, el, { scope: { kind: 'element' }, place, decls });
+}
+const normSel = (s: string) => s.replace(/\s+/g, ' ').replace(/\s*([>+~,])\s*/g, '$1').trim();
+/**
+ * The last plain rule of a selector at a place, when properties added to it end up exactly as they would in a new
+ * rule appended there: no later rule at that place sets one of them.
+ */
+export function sameRuleAt(m: WebModel, selector: string, place: Place, props: string[]): Rule | undefined {
+  if (place.kind === 'inline') return undefined;
+  const sel = normSel(selector);
+  const here = m.css.rules.filter((r) => r.source.kind !== 'inline' && samePlace(r, place, m));
+  const t = [...here].reverse().find((r) => !r.media && !r.nested && normSel(r.selector) === sel);
+  if (!t) return undefined;
+  const later = here.filter((r) => r.start > t.start);
+  return later.some((r) => r.decls.some((d) => props.includes(d.prop.toLowerCase()))) ? undefined : t;
 }
 function samePlace(r: Rule, place: Place, m: WebModel): boolean {
   if (place.kind === 'external') return r.source.kind === 'external' && r.source.path === place.path;

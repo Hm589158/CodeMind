@@ -1,5 +1,6 @@
 import type { ProjectFile } from '../../state/store';
 import { parseHtml } from '../../core/web/dom';
+import { resolvePath, imports } from '../../core/web/css';
 
 const base = (p: string) => p.split('/').pop() || p;
 /** A file next to the page (not a web address): it can only come from the project. */
@@ -62,18 +63,45 @@ export function buildPreview(files: ProjectFile[], active: ProjectFile | undefin
   if (!active) return { html: '', note: 'no-html' };
   const page = active.lang === 'html' ? active : files.find((f) => f.lang === 'html');
   if (!page) return { html: '', note: 'no-html' };
-  const find = (href: string, lang: string) => files.find((f) => f.lang === lang && (f.path === href.replace(/^\.\//, '') || base(f.path) === base(href)));
+  // `css/site.css?v=2` is the project file css/site.css (relative to the page), else a file of that name
+  const find = (href: string, lang: string, from = page.path) => {
+    const path = resolvePath(from, href);
+    return files.find((f) => f.lang === lang && f.path === path) || files.find((f) => f.lang === lang && base(f.path) === base(path));
+  };
+  // a stylesheet with the files it @imports put in place (the preview cannot load them)
+  const sheet = (css: ProjectFile, seen: Set<string> = new Set()): string => {
+    if (seen.has(css.path)) return '';
+    seen.add(css.path);
+    let text = css.content;
+    for (const im of imports(text).reverse()) {
+      const f = find(im.href, 'css', css.path);
+      if (!f) continue;
+      const re = new RegExp(`@import\\s+(?:url\\(\\s*)?["']?${im.href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?\\s*\\)?[^;]*;`);
+      const inner = sheet(f, seen);
+      text = text.replace(re, () => (im.media ? `@media ${im.media} {\n${inner}\n}` : inner));
+    }
+    return text;
+  };
   let html = (opts.inspect ? markElements(page.content) : page.content)
     .replace(/<link\b[^>]*\brel=["']?stylesheet["']?[^>]*>/gi, (tag) => {
       const href = tag.match(/\bhref=["']?([^"'\s>]+)/i)?.[1];
       const css = href && find(href, 'css');
-      if (css) return `<style>\n${css.content}\n</style>`;
+      const media = tag.match(/\bmedia=["']([^"']+)["']/i)?.[1];
+      if (css) return `<style${media ? ` media="${media}"` : ''}>\n${sheet(css)}\n</style>`;
       return href && isLocal(href) ? `<!-- ${href} is not in the project -->` : tag;
     })
-    .replace(/<script\b([^>]*)\bsrc=["']?([^"'\s>]+)["']?([^>]*)>\s*<\/script>/gi, (tag, _a, src) => {
+    .replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (tag, attrs: string, body: string) => {
+      if (!/@import/i.test(body)) return tag;
+      return `<style${attrs}>${sheet({ path: page.path, content: body, lang: 'css' } as ProjectFile)}</style>`;
+    })
+    .replace(/<script\b([^>]*)\bsrc=["']?([^"'\s>]+)["']?([^>]*)>\s*<\/script>/gi, (tag, a1: string, src: string, a2: string) => {
       const js = find(src, 'javascript');
-      if (js) return `<script>\n${js.content.replace(/<\/script/gi, '<\\/script')}\n</script>`;
-      return isLocal(src) ? `<!-- ${src} is not in the project -->` : tag;
+      if (!js) return isLocal(src) ? `<!-- ${src} is not in the project -->` : tag;
+      const attrs = `${a1} ${a2}`;
+      const module = /\btype=["']?module/i.test(attrs);
+      // defer / async keep their timing (a script in <head> that runs after the page is read): loaded as a data: script
+      if (!module && /\b(defer|async)\b/i.test(attrs)) return `<script ${/\basync\b/i.test(attrs) ? 'async' : 'defer'} src="data:text/javascript;charset=utf-8,${encodeURIComponent(js.content)}"></script>`;
+      return `<script${module ? ' type="module"' : ''}>\n${js.content.replace(/<\/script/gi, '<\\/script')}\n</script>`;
     });
   // a stylesheet being edited without being linked from the page is still applied
   if (active.lang === 'css' && !page.content.includes(base(active.path))) {
